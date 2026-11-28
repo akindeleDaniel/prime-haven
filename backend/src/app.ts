@@ -11,9 +11,11 @@ import { propertyRouter } from "./routes/properties.js";
 import { ImageService } from "./images/service.js";
 import { CloudinaryHttpProvider } from "./images/cloudinary.js";
 import { imageRouter } from "./routes/images.js";
+import { publicRouter } from "./routes/public.js";
+import { PublicDiscoveryService } from "./public/service.js";
 
 export function createApp(config: Pick<Environment, "appOrigin" | "bffSharedSecret"> = getEnvironment(), service = new AuthService(prisma), properties = new PropertyService(prisma),
-  images = new ImageService(prisma, new CloudinaryHttpProvider(), config.bffSharedSecret)): Express {
+  images = new ImageService(prisma, new CloudinaryHttpProvider(), config.bffSharedSecret), discovery = new PublicDiscoveryService(prisma)): Express {
   const app = express();
 
   app.disable("x-powered-by");
@@ -26,7 +28,7 @@ export function createApp(config: Pick<Environment, "appOrigin" | "bffSharedSecr
   app.use("/api/v1", trustedTransport(config), (request, response, next) => {
     const parse = request.path === "/agent/properties" || request.path.startsWith("/agent/properties/") || request.path === "/admin/properties" || request.path.startsWith("/admin/properties/") || request.path.startsWith("/properties/") ? propertyJson : authJson;
     parse(request, response, next);
-  }, imageRouter(service, images), propertyRouter(service, properties), authRouter(service));
+  }, publicRouter(discovery), imageRouter(service, images), propertyRouter(service, properties), authRouter(service));
   app.use((_request, _response) => { throw new ApiError(404, "NOT_FOUND", "Resource not found."); });
   app.use(errorHandler);
 

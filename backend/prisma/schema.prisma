@@ -69,6 +69,7 @@ model User {
   properties          Property[]   @relation("PropertyOwner")
   verifiedProperties  Property[]   @relation("PropertyVerifier")
   uploadedAssets      CloudinaryAsset[]
+  updatedSiteSettings SiteSettings[]
 }
 
 model PasswordResetToken {
@@ -247,9 +248,31 @@ model Property {
   auditEvents       AuditLog[]
   images            PropertyImage[]
   assets            CloudinaryAsset[]
+  views             PropertyViewAggregate?
 
   @@index([ownerId, status, updatedAt, id])
   @@index([status, submittedAt, id])
+  @@index([status, publishedAt, id])
+  @@index([status, priceNaira, id])
+}
+
+model PropertyViewAggregate {
+  propertyId String @id @db.Uuid
+  viewCount BigInt @default(0)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+}
+
+model SiteSettings {
+  id Int @id @default(1)
+  contactEmail String
+  phone String
+  whatsappNumber String
+  address String
+  socialLinks Json?
+  updatedById String? @db.Uuid
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  updater User? @relation(fields: [updatedById], references: [id], onDelete: Restrict)
 }
 
 enum AssetState {

@@ -8,7 +8,7 @@ import { gallerySchema } from "../images/validation.js";
 import { submissionSchema, statusSchema, moderationSchema, parseAdminQuery } from "./validation.js";
 import { propertyEtag, generatePropertySlug } from "./identity.js";
 
-export const propertyInclude = { amenities: { include: { amenity: true } }, images: { include: { asset: true }, orderBy: { position: "asc" as const } } } as const;
+export const propertyInclude = { amenities: { include: { amenity: true } }, images: { include: { asset: true }, orderBy: { position: "asc" as const } }, views: { select: { viewCount: true } } } as const;
 const include = propertyInclude;
 type Row = Prisma.PropertyGetPayload<{ include: typeof include }>;
 const options = { maxWait: 15000, timeout: 15000 };
@@ -35,7 +35,7 @@ export function propertyProjection(row: Row) {
     amenities: row.amenities.map(({ amenity }) => ({ id: amenity.id, name: amenity.name, isActive: amenity.isActive })),
     slug: row.slug, publishedAt: row.publishedAt, submittedAt: row.submittedAt, archivedAt: row.archivedAt,
     rejectionReason: row.rejectionReason, verified: row.verified, verifiedById: row.verifiedById, verifiedAt: row.verifiedAt,
-    featured: row.featured, featuredAt: row.featuredAt, viewCount: "0", createdAt: row.createdAt, updatedAt: row.updatedAt,
+    featured: row.featured, featuredAt: row.featuredAt, viewCount: row.views?.viewCount.toString() ?? "0", createdAt: row.createdAt, updatedAt: row.updatedAt,
     missingRequirements: missingRequirements(content).filter(field => field.path !== "gallery" || row.images.length < 3 || !row.images.some(image => image.isCover)) };
 }
 const projection = propertyProjection;
