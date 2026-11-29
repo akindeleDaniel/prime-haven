@@ -37,12 +37,17 @@ enum AuditAction {
   PROPERTY_APPROVED
   PROPERTY_REJECTED
   PROPERTY_STATUS_CHANGED
+  INQUIRY_CREATED
+  INQUIRY_STATUS_CHANGED
+  INQUIRY_NOTE_ADDED
+  INQUIRY_NOTIFICATION_RETRIED
 }
 
 enum AuditSubjectType {
   USER
   SECURITY
   PROPERTY
+  INQUIRY
 }
 
 model User {
@@ -70,6 +75,7 @@ model User {
   verifiedProperties  Property[]   @relation("PropertyVerifier")
   uploadedAssets      CloudinaryAsset[]
   updatedSiteSettings SiteSettings[]
+  inquiryNotes        InquiryNote[]
 }
 
 model PasswordResetToken {
@@ -120,6 +126,7 @@ model AuditLog {
   actorId          String?          @db.Uuid
   affectedUserId   String?          @db.Uuid
   propertyId       String?          @db.Uuid
+  inquiryId        String?          @db.Uuid
   action           AuditAction
   subjectType      AuditSubjectType
   subjectReference String
@@ -128,6 +135,7 @@ model AuditLog {
   actor            User?            @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
   affectedUser     User?            @relation("AuditAffectedUser", fields: [affectedUserId], references: [id], onDelete: SetNull)
   property         Property?        @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  inquiry          Inquiry?         @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
 
   @@index([action, createdAt])
   @@index([affectedUserId, createdAt])
@@ -249,6 +257,7 @@ model Property {
   images            PropertyImage[]
   assets            CloudinaryAsset[]
   views             PropertyViewAggregate?
+  inquiries         Inquiry[]
 
   @@index([ownerId, status, updatedAt, id])
   @@index([status, submittedAt, id])
@@ -344,4 +353,90 @@ model PropertyAmenity {
   amenity    Amenity  @relation(fields: [amenityId], references: [id], onDelete: Restrict)
   @@id([propertyId, amenityId])
   @@index([amenityId, propertyId])
+}
+
+
+enum InquiryType {
+  GENERAL
+  VIEWING_REQUEST
+}
+enum InquiryStatus {
+  NEW
+  CONTACTED
+  VIEWING_SCHEDULED
+  CLOSED
+}
+enum NotificationRecipient {
+  OWNING_AGENT
+  ADMINISTRATOR
+  VISITOR
+}
+enum NotificationStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  UNKNOWN
+  CANCELLED
+}
+model Inquiry {
+  id String @id @default(uuid()) @db.Uuid
+  propertyId String? @db.Uuid
+  propertyTitleSnapshot String?
+  propertySlugSnapshot String?
+  propertyReferenceSnapshot String?
+  name String?
+  phone String?
+  email String?
+  message String?
+  inquiryType InquiryType
+  preferredViewingDate DateTime? @db.Date
+  preferredViewingTimeSlot String?
+  consentAcceptedAt DateTime @db.Timestamptz(3)
+  status InquiryStatus @default(NEW)
+  version Int @default(1)
+  anonymizedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  property Property? @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  notes InquiryNote[]
+  notifications InquiryNotification[]
+  auditEvents AuditLog[]
+  @@index([propertyId, createdAt, id])
+  @@index([status, createdAt, id])
+  @@index([createdAt, id])
+}
+model InquiryDuplicateGuard {
+  id String @id @default(uuid()) @db.Uuid
+  senderHmac String
+  messageHmac String
+  createdAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  @@unique([senderHmac, messageHmac])
+  @@index([expiresAt])
+}
+model InquiryNote {
+  id String @id @default(uuid()) @db.Uuid
+  inquiryId String @db.Uuid
+  authorId String @db.Uuid
+  body String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  inquiry Inquiry @relation(fields: [inquiryId], references: [id], onDelete: Restrict)
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  @@index([inquiryId, createdAt, id])
+}
+model InquiryNotification {
+  id String @id @default(uuid()) @db.Uuid
+  inquiryId String @db.Uuid
+  recipientKind NotificationRecipient
+  status NotificationStatus @default(PENDING)
+  sendToken String?
+  startedAt DateTime? @db.Timestamptz(3)
+  sentAt DateTime? @db.Timestamptz(3)
+  lastErrorCode String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  inquiry Inquiry @relation(fields: [inquiryId], references: [id], onDelete: Restrict)
+  @@unique([inquiryId, recipientKind])
+  @@index([status, startedAt])
 }

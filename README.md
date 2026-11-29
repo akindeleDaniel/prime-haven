@@ -94,3 +94,11 @@ of 72 UTF-8 bytes; oversized passwords are rejected rather than truncated
 opaque IDs where appropriate and timestamps. Persistent domain AuditLog and remaining PH-AUTH-001 flows
 remain partially implemented: account creation/activation and password recovery/change events persist;
 general audit browsing and remaining PH-AUTH-001 flows remain later work. This does not establish full roadmap acceptance.
+
+### Inquiry delivery operations
+
+Inquiry storage commits before initial email delivery. Inquiry notifications reuse the existing ZeptoMail environment variables; the administrator recipient is the validated SiteSettings.contactEmail. Missing configuration leaves a recoverable failed notification and never discards the inquiry. No contact values are invented or seeded.
+
+Administrators inspect per-inquiry notifications through the approved API: sends interrupted for over two minutes become UNKNOWN; Pending records older than two minutes can be manually recovered. UNKNOWN retries require explicit acknowledgement of possible duplicate delivery. Retry resolves the current property owner; already dispatched mail cannot be recalled. No automatic retry scheduler is installed.
+
+Duplicate protection uses contextual HMACs derived from BFF_SHARED_SECRET. Before rotating that secret, pause/drain inquiry admission for ten minutes so live guards cannot be bypassed. Future retention/deletion work must follow the parent-lock and token-cancellation protocol documented in DOC-08 Section 1.12. Automated anonymisation and verified deletion are not enabled by this slice.

@@ -18,6 +18,7 @@ import { createApp } from "../src/app.js";
 import { loginRateLimit, requireAuthentication, requireRoles } from "../src/auth/middleware.js";
 import { getEnvironment } from "../src/config/environment.js";
 import { type InvitationEmail, ZeptoMailInvitationMailer } from "../src/auth/email.js";
+import { InquiryService } from "../src/inquiries/service.js";
 import { PublicDiscoveryService } from "../src/public/service.js";
 import { PropertyService } from "../src/properties/service.js";
 import { generatePropertySlug } from "../src/properties/identity.js";
@@ -36,6 +37,7 @@ let time = Date.now();
 let db: ReturnType<typeof createDatabaseClient>;
 let service: AuthService;
 let images: ImageService;
+let inquiries: InquiryService;
 let imageTime = Date.now();
 const cloudinary = new MockCloudinary();
 let backend: Server;
@@ -77,7 +79,7 @@ before(async () => {
   namespaceCreated = true;
   url.searchParams.set("schema", schema);
   db = createDatabaseClient(url.toString());
-  for (const migration of ["20261127010000_auth_foundation", "20261127020000_agent_invitations", "20261128010000_password_recovery", "20261128020000_property_drafts", "20261128030000_property_images", "20261128040000_property_moderation", "20261128050000_public_discovery"]) {
+  for (const migration of ["20261127010000_auth_foundation", "20261127020000_agent_invitations", "20261128010000_password_recovery", "20261128020000_property_drafts", "20261128030000_property_images", "20261128040000_property_moderation", "20261128050000_public_discovery", "20261129010000_inquiries"]) {
     const sql = await readFile(`prisma/migrations/${migration}/migration.sql`, "utf8");
     for (const statement of sql.split(";").filter(part => part.trim())) await db.$executeRawUnsafe(statement);
   }
@@ -95,12 +97,14 @@ before(async () => {
   assert(created[0].status === "fulfilled");
   adminId = created[0].value;
   images = new ImageService(db, cloudinary, key, () => new Date(imageTime));
-  backend = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, service, new PropertyService(db), images, new PublicDiscoveryService(db)));
+  inquiries = new InquiryService(db, key, { sendInquiry: async () => {} }, () => new Date(time));
+  backend = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, service, new PropertyService(db), images, new PublicDiscoveryService(db), inquiries));
   api = await listen(backend);
 }, { timeout: 30_000 });
 
 after(async () => {
   await service?.waitForResetDeliveries();
+  await inquiries?.notifications.waitForDeliveries();
   if (next && next.exitCode === null && next.signalCode === null) { const exited = once(next, "exit"); next.kill(); await exited; }
   await close(backend);
   if (db) await db.$disconnect();
@@ -981,6 +985,25 @@ test("real Next BFF sets secure host-only cookie, strips secrets, enforces CSRF 
   assert.equal((await fetch(viewUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).status,403);
   assert.equal((await fetch(viewUrl,{method:"POST",headers,body:JSON.stringify({viewCount:999})})).status,400);
   const viewed=await fetch(viewUrl,{method:"POST",headers,body:"{}"});assert.equal(viewed.status,200);assert.equal((await viewed.json()).data.viewCount,"1");
+  const inquiryInput={propertyId:pending.id,name:"Fictional BFF visitor",phone:"08012345678",email:"bff-visitor@example.test",message:"Fictional BFF inquiry about this property",inquiryType:"GENERAL",consent:true,website:""};
+  const inquiryUrl=bff+"/api/v1/public/inquiries";
+  assert.equal((await fetch(inquiryUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(inquiryInput)})).status,403);
+  const inquiryCreated=await fetch(inquiryUrl,{method:"POST",headers,body:JSON.stringify(inquiryInput)});assert.equal(inquiryCreated.status,201);
+  const inquiryId=(await inquiryCreated.json()).data.id;await inquiries.notifications.waitForDeliveries();
+  const inquiryPath=bff+"/api/v1/inquiries/"+inquiryId;
+  assert.equal((await fetch(inquiryPath)).status,401);
+  const inquiryRead=await fetch(inquiryPath,{headers:submissionHeaders});assert.equal(inquiryRead.status,200);
+  const inquiryData=(await inquiryRead.json()).data;assert.equal(inquiryData.email,"bff-visitor@example.test");assert(!JSON.stringify(inquiryData).includes("sendToken"));
+  const inquiryStatus=await fetch(inquiryPath+"/status",{method:"PATCH",headers:{...submissionHeaders,"If-Match":inquiryRead.headers.get("ETag")!},body:JSON.stringify({status:"CONTACTED"})});assert.equal(inquiryStatus.status,200);
+  const noteResponse=await fetch(inquiryPath+"/notes",{method:"POST",headers:submissionHeaders,body:JSON.stringify({body:"Fictional private BFF note"})});assert.equal(noteResponse.status,201);
+  assert.equal((await fetch(inquiryPath+"/notes",{headers:submissionHeaders})).status,200);
+  assert.equal((await fetch(bff+"/api/v1/agent/inquiries?status=CONTACTED",{headers:submissionHeaders})).status,200);
+  assert.equal((await fetch(bff+"/api/v1/admin/inquiries",{headers:moderationHeaders})).status,200);
+  assert.equal((await fetch(bff+"/api/v1/admin/inquiries/"+inquiryId+"/notifications",{headers:submissionHeaders})).status,403);
+  const notificationsResponse=await fetch(bff+"/api/v1/admin/inquiries/"+inquiryId+"/notifications",{headers:moderationHeaders});assert.equal(notificationsResponse.status,200);
+  const notificationData=(await notificationsResponse.json()).data;assert.equal(notificationData.length,3);assert(!JSON.stringify(notificationData).includes("sendToken"));
+  const failedNotification=notificationData.find((item:{status:string})=>item.status==="FAILED");assert(failedNotification);
+  const retryResponse=await fetch(bff+"/api/v1/admin/inquiries/"+inquiryId+"/notifications/"+failedNotification.id+"/retries",{method:"POST",headers:moderationHeaders,body:"{}"});assert.equal(retryResponse.status,202);
   const unpublished=await fetch(statusUrl,{method:"PATCH",headers:{...moderationHeaders,"If-Match":underOfferData.etag},body:JSON.stringify({status:"DRAFT",reason:"Fictional test unpublication"})});assert.equal(unpublished.status,200);
   const unavailable=await fetch(bff+"/api/v1/public/properties/"+published.slug);assert.equal(unavailable.status,200);assert.match(unavailable.headers.get("X-Robots-Tag")!,/noindex/);
   assert.deepEqual((await unavailable.json()).data,{availability:"UNAVAILABLE",noindex:true,message:"This property is unavailable."});
