@@ -1,7 +1,7 @@
 import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { boundedBody, configuration, failure, NO_STORE } from "./auth";
-type Operation = "submit" | "agentList" | "adminList" | "read" | "status" | "notes" | "addNote" | "notifications" | "retry";
+type Operation = "submit" | "agentList" | "adminList" | "read" | "status" | "notes" | "addNote" | "notifications" | "retry" | "delete";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 function fields(input: unknown, keys: string[]) {
@@ -31,7 +31,7 @@ function collection(input: unknown, maximum: number, project: (value: unknown) =
 export async function handleInquiries(request: NextRequest, operation: Operation, id?: string, notificationId?: string) {
   let config: ReturnType<typeof configuration>;
   try { config = configuration(); } catch { return failure(503, "SERVICE_UNAVAILABLE", "Server transport is not configured."); }
-  const mutation = ["submit", "status", "addNote", "retry"].includes(operation), publicRequest = operation === "submit";
+  const mutation = ["submit", "status", "addNote", "retry", "delete"].includes(operation), publicRequest = operation === "submit";
   const origin = request.headers.get("origin"), site = request.headers.get("sec-fetch-site");
   if ((origin && origin !== config.origin) || (site && !["same-origin", "none"].includes(site)) ||
     (mutation && (origin !== config.origin || request.headers.get("x-prime-haven-csrf") !== "1"))) return failure(403, "CSRF_REJECTED", "Request origin could not be verified.");
@@ -54,14 +54,15 @@ export async function handleInquiries(request: NextRequest, operation: Operation
     try { body = await boundedBody(request); } catch (error) { return failure(error instanceof RangeError ? 413 : 400, "INVALID_REQUEST", "Invalid request body."); }
     headers.set("Content-Type", "application/json"); headers.set("Origin", config.origin); headers.set("X-Prime-Haven-CSRF", "1");
   }
-  if (operation === "status" && request.headers.get("if-match")) headers.set("If-Match", request.headers.get("if-match")!);
+  if (["status", "delete"].includes(operation) && request.headers.get("if-match")) headers.set("If-Match", request.headers.get("if-match")!);
   const path = publicRequest ? "/public/inquiries" : operation === "agentList" ? "/agent/inquiries" : operation === "adminList" ? "/admin/inquiries"
-    : operation === "notifications" ? `/admin/inquiries/${id}/notifications` : operation === "retry" ? `/admin/inquiries/${id}/notifications/${notificationId}/retries`
+    : operation === "delete" ? `/admin/inquiries/${id}` : operation === "notifications" ? `/admin/inquiries/${id}/notifications` : operation === "retry" ? `/admin/inquiries/${id}/notifications/${notificationId}/retries`
     : `/inquiries/${id}${operation === "status" ? "/status" : ["notes", "addNote"].includes(operation) ? "/notes" : ""}`;
   try {
     const upstream = await fetch(config.api + "/api/v1" + path + (query.size ? `?${query.toString()}` : ""), {
-      method: operation === "status" ? "PATCH" : mutation ? "POST" : "GET", headers, body, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000),
+      method: operation === "delete" ? "DELETE" : operation === "status" ? "PATCH" : mutation ? "POST" : "GET", headers, body, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000),
     });
+    if (operation === "delete" && upstream.status === 204) return new NextResponse(null, { status: 204, headers: NO_STORE });
     const json: unknown = await upstream.json();
     if (!object(json)) throw new Error("Invalid inquiry response");
     let payload: unknown;

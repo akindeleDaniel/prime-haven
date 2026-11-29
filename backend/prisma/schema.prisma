@@ -67,6 +67,7 @@ enum AuditSubjectType {
 }
 
 model User {
+  inquiryDeletionVerifications InquiryDeletionVerification[]
   version             Int           @default(1)
   id                  String        @id @default(uuid()) @db.Uuid
   name                String
@@ -424,11 +425,28 @@ model Inquiry {
   notes InquiryNote[]
   notifications InquiryNotification[]
   auditEvents AuditLog[]
+  deletionVerifications InquiryDeletionVerification[]
+  duplicateGuard InquiryDuplicateGuard?
   @@index([propertyId, createdAt, id])
   @@index([status, createdAt, id])
   @@index([createdAt, id])
 }
+// Issued only by protected operator tooling after out-of-band verification.
+// The reference is a one-use capability, never stored in plaintext or audit logs.
+model InquiryDeletionVerification {
+  referenceHash String @id
+  inquiryId String @db.Uuid
+  administratorId String @db.Uuid
+  inquiryVersion Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  inquiry Inquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  administrator User @relation(fields: [administratorId], references: [id], onDelete: Restrict)
+  @@index([expiresAt])
+}
 model InquiryDuplicateGuard {
+  inquiryId String? @unique @db.Uuid
+  inquiry Inquiry? @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
   id String @id @default(uuid()) @db.Uuid
   senderHmac String
   messageHmac String

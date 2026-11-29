@@ -1,3 +1,4 @@
+import { InquiryPrivacyService } from "./privacy.js";
 import { createHmac, randomUUID } from "node:crypto";
 import type { PrismaClient, Prisma } from "../generated/prisma/client.js";
 import type { CurrentUser } from "../auth/service.js";
@@ -13,9 +14,11 @@ import { canonicalMessage, noteSchema, pageSchema, parseList, parseSubmission, p
 const pagination = (page: number, pageSize: number, total: number) => ({ page, pageSize, total, totalPages: Math.ceil(total / pageSize) });
 export class InquiryService {
   readonly notifications: InquiryNotifications;
+  readonly privacy: InquiryPrivacyService;
   constructor(private db: PrismaClient, private duplicateKey: string, mailer: InquiryMailer = new ZeptoMailInquiryMailer(), private clock = () => new Date()) {
     if (duplicateKey.length < 32) throw new Error("Inquiry duplicate protection requires a strong server key.");
     this.notifications = new InquiryNotifications(db, mailer, clock);
+    this.privacy = new InquiryPrivacyService(db, clock);
   }
   async submit(input: unknown) {
     const now = this.clock(), data = parseSubmission(input, now);
@@ -46,6 +49,7 @@ export class InquiryService {
         preferredViewingDate: data.preferredViewingDate ? new Date(data.preferredViewingDate) : null, preferredViewingTimeSlot: data.preferredViewingTimeSlot,
         notifications: { create: [...(data.propertyId ? ["OWNING_AGENT" as const] : []), "ADMINISTRATOR" as const, "VISITOR" as const].map(recipientKind => ({ recipientKind, createdAt: now })) },
       }, include: { notifications: { select: { id: true } } } });
+      await tx.inquiryDuplicateGuard.update({ where: { id: guards[0]!.id }, data: { inquiryId: row.id } });
       await audit(tx, row, null, "INQUIRY_CREATED");
       return { id: row.id, notificationIds: row.notifications.map(item => item.id) };
     }, transactionOptions);

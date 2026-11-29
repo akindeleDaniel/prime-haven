@@ -17,7 +17,11 @@
     "test": "node --import tsx --test tests/*.test.ts",
     "type-check:tools": "tsc --noEmit --project tsconfig.tools.json",
     "images:cleanup": "tsx scripts/cleanup-images.ts",
-    "settings:init": "tsx scripts/initialize-settings.ts"
+    "settings:init": "tsx scripts/initialize-settings.ts",
+    "privacy:retention": "tsx scripts/privacy.ts retention",
+    "privacy:verify-deletion": "tsx scripts/privacy.ts verify-deletion",
+    "privacy:export": "tsx scripts/privacy.ts export",
+    "privacy:restore": "tsx scripts/privacy.ts restore"
   },
   "keywords": [],
   "author": "",

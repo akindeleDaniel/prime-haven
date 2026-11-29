@@ -14,6 +14,10 @@ export function inquiryRouter(auth: AuthService, service: InquiryService) {
   router.get("/agent/inquiries", async (request, response) => { response.json(await service.list(currentUser(request), bearer(request)!, params(request.originalUrl))); });
   router.use("/admin/inquiries", requireAuthentication(auth), requireRoles("ADMINISTRATOR"));
   router.get("/admin/inquiries", async (request, response) => { response.json(await service.list(currentUser(request), bearer(request)!, params(request.originalUrl), true)); });
+  router.delete("/admin/inquiries/:id", async (request, response) => {
+    noQuery(request.originalUrl); await service.privacy.deleteVerified(currentUser(request), bearer(request)!, request.params.id, request.body, request.get("If-Match"));
+    response.status(204).end();
+  });
   router.get("/admin/inquiries/:id/notifications", async (request, response) => {
     noQuery(request.originalUrl); response.json({ data: await service.notifications.list(currentUser(request), bearer(request)!, request.params.id) });
   });

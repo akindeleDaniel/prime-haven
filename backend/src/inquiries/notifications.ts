@@ -26,9 +26,9 @@ export class InquiryNotifications {
   }
   private async prepare(inquiryId: string, id: string, retry?: { actor: CurrentUser; token: string; acknowledge: boolean }) {
     return this.db.$transaction(async tx => {
-      const now = this.clock();
-      if (retry) await staff(tx, retry.actor, retry.token, now, true);
+      if (retry) await staff(tx, retry.actor, retry.token, this.clock(), true);
       const { row, ownerId } = await lockInquiry(tx, inquiryId, true);
+      const now = this.clock();
       ensurePrivateWritable(row, now);
       await tx.$queryRaw`SELECT id FROM "InquiryNotification" WHERE id = ${id}::uuid FOR UPDATE`;
       const notification = await tx.inquiryNotification.findUnique({ where: { id } });
@@ -56,6 +56,32 @@ export class InquiryNotifications {
     }, transactionOptions);
   }
   private async deliver(claim: Claim) {
+    // A queued claim may have been cancelled/deleted or reached retention before I/O starts.
+    // Once the provider call starts it cannot be recalled; never hold database locks across it.
+    const permitted = await this.db.$transaction(async tx => {
+      let scope: Awaited<ReturnType<typeof lockInquiry>>;
+      try { scope = await lockInquiry(tx, claim.inquiryId, true); }
+      catch (error) { if (error instanceof ApiError && error.status === 404) return false; throw error; }
+      const notification = await tx.inquiryNotification.findUnique({ where: { id: claim.id } });
+      if (!notification || notification.status !== "SENDING" || notification.sendToken !== claim.sendToken) return false;
+      if (privacyDue(scope.row, this.clock())) {
+        await tx.inquiryNotification.update({ where: { id: claim.id }, data: { status: "CANCELLED", sendToken: null, startedAt: null, sentAt: null, lastErrorCode: null } });
+        return false;
+      }
+      let recipient = scope.row.email;
+      if (notification.recipientKind === "ADMINISTRATOR") recipient = (await tx.siteSettings.findUnique({ where: { id: 1 } }))?.contactEmail ?? null;
+      else if (notification.recipientKind === "OWNING_AGENT") {
+        const owner = scope.ownerId ? await tx.user.findUnique({ where: { id: scope.ownerId } }) : null;
+        recipient = owner?.role === "AGENT" && owner.accountStatus === "ACTIVE" && owner.passwordActivatedAt && owner.passwordHash ? owner.email : null;
+      }
+      const currentRecipient = email.safeParse(recipient);
+      if (!currentRecipient.success || currentRecipient.data !== claim.message.recipientEmail) {
+        await tx.inquiryNotification.update({ where: { id: claim.id }, data: { status: "FAILED", sendToken: null, sentAt: null, lastErrorCode: "RECIPIENT_UNAVAILABLE" } });
+        return false;
+      }
+      return true;
+    }, transactionOptions);
+    if (!permitted) return;
     let status: "SENT" | "FAILED" | "UNKNOWN" = "SENT", errorCode: string | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -65,7 +91,9 @@ export class InquiryNotifications {
     } catch (error) { status = error instanceof EmailDeliveryError && error.uncertain ? "UNKNOWN" : "FAILED"; errorCode = status === "UNKNOWN" ? "DELIVERY_UNCERTAIN" : "DELIVERY_FAILED"; }
     finally { if (timer) clearTimeout(timer); }
     await this.db.$transaction(async tx => {
-      const { row } = await lockInquiry(tx, claim.inquiryId);
+      let row;
+      try { row = (await lockInquiry(tx, claim.inquiryId)).row; }
+      catch (error) { if (error instanceof ApiError && error.status === 404) return; throw error; }
       const restricted = privacyDue(row, this.clock());
       await tx.inquiryNotification.updateMany({ where: { id: claim.id, status: "SENDING", sendToken: claim.sendToken }, data: {
         status: restricted ? "CANCELLED" : status, sendToken: null, sentAt: !restricted && status === "SENT" ? this.clock() : null,

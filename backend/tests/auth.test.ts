@@ -81,7 +81,7 @@ before(async () => {
   namespaceCreated = true;
   url.searchParams.set("schema", schema);
   db = createDatabaseClient(url.toString());
-  for (const migration of ["20261127010000_auth_foundation", "20261127020000_agent_invitations", "20261128010000_password_recovery", "20261128020000_property_drafts", "20261128030000_property_images", "20261128040000_property_moderation", "20261128050000_public_discovery", "20261129010000_inquiries", "20261129020000_administration"]) {
+  for (const migration of ["20261127010000_auth_foundation", "20261127020000_agent_invitations", "20261128010000_password_recovery", "20261128020000_property_drafts", "20261128030000_property_images", "20261128040000_property_moderation", "20261128050000_public_discovery", "20261129010000_inquiries", "20261129020000_administration", "20261129030000_inquiry_privacy"]) {
     const sql = await readFile(`prisma/migrations/${migration}/migration.sql`, "utf8");
     for (const statement of sql.split(";").filter(part => part.trim())) await db.$executeRawUnsafe(statement);
   }
@@ -1044,6 +1044,21 @@ test("real Next BFF sets secure host-only cookie, strips secrets, enforces CSRF 
   assert.equal((await fetch(bff+"/api/v1/admin/agents/"+bffAgentId+"/account-status",{method:"PATCH",headers:{...adminCookie,"If-Match":inactiveData.etag},body:JSON.stringify({accountStatus:"ACTIVE"})})).status,200);
   const auditResponse=await fetch(bff+"/api/v1/admin/audit-logs?action=PROPERTY_DELETED&pageSize=1",{headers:adminCookie});assert.equal(auditResponse.status,200);
   const auditData=(await auditResponse.json()).data;assert.equal(auditData.length,1);assert(!("propertyId" in auditData[0]));
+
+  await inquiries.notifications.waitForDeliveries();
+  const deletionRead=await fetch(inquiryPath,{headers:adminCookie});assert.equal(deletionRead.status,200);
+  const deletionEtag=deletionRead.headers.get("ETag")!;
+  const deletionUrl=bff+"/api/v1/admin/inquiries/"+inquiryId;
+  const invalidDeletionBody=JSON.stringify({verification:{confirmed:true,reference:"x".repeat(43)}});
+  assert.equal((await fetch(deletionUrl,{method:"DELETE",headers:{...adminCookie,Origin:"https://evil.test","If-Match":deletionEtag},body:invalidDeletionBody})).status,403);
+  assert.equal((await fetch(deletionUrl,{method:"DELETE",headers:headers,body:invalidDeletionBody})).status,401);
+  assert.equal((await fetch(deletionUrl,{method:"DELETE",headers:{...submissionHeaders,"If-Match":deletionEtag},body:invalidDeletionBody})).status,403);
+  assert.equal((await fetch(deletionUrl,{method:"DELETE",headers:{...adminCookie,"If-Match":deletionEtag},body:invalidDeletionBody})).status,422);
+  const deletionProof=await inquiries.privacy.authorizeDeletion(adminId,inquiryId,deletionEtag);
+  assert.equal(await db.inquiryDuplicateGuard.count({where:{inquiryId}}),1);
+  const deletedInquiry=await fetch(deletionUrl,{method:"DELETE",headers:{...adminCookie,"If-Match":deletionEtag},body:JSON.stringify({verification:{confirmed:true,reference:deletionProof.reference}})});
+  assert.equal(deletedInquiry.status,204);assert.match(deletedInquiry.headers.get("Cache-Control")!,/no-store/);assert.equal(deletedInquiry.headers.get("X-Session-Token"),null);
+  assert.equal((await fetch(inquiryPath,{headers:adminCookie})).status,404);assert.equal(await db.inquiryDuplicateGuard.count({where:{inquiryId}}),0);
 
   assert.equal((await fetch(bff+"/api/v1/auth/sign-out",{method:"POST",headers:{...headers,Cookie:sessionCookie},body:"{}"})).status,204);
   const replay = await fetch(bff+"/api/v1/me", {headers:{Cookie:sessionCookie}});
