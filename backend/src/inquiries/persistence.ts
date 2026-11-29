@@ -1,20 +1,11 @@
 import { createHash } from "node:crypto";
 import type { Inquiry, InquiryNotification, Prisma } from "../generated/prisma/client.js";
-import { hashToken, type CurrentUser } from "../auth/service.js";
 import { ApiError } from "../http/errors.js";
 import { privacyDue } from "./validation.js";
 
 export const transactionOptions = { maxWait: 15000, timeout: 15000 };
 export const notFound = () => new ApiError(404, "NOT_FOUND", "Inquiry not found.");
-export async function staff(tx: Prisma.TransactionClient, actor: CurrentUser, token: string, now: Date, admin = false) {
-  await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${actor.id}::uuid FOR UPDATE`;
-  const user = await tx.user.findUnique({ where: { id: actor.id } });
-  const session = await tx.session.findUnique({ where: { tokenHash: hashToken(token) } });
-  if (!user || user.accountStatus !== "ACTIVE" || !user.passwordHash || !user.passwordActivatedAt || !session || session.userId !== user.id || session.revokedAt || session.idleExpiresAt <= now || session.absoluteExpiresAt <= now)
-    throw new ApiError(401, "UNAUTHENTICATED", "Sign in is required.");
-  if ((admin && user.role !== "ADMINISTRATOR") || !["AGENT", "ADMINISTRATOR"].includes(user.role)) throw new ApiError(403, "FORBIDDEN", "This role cannot perform the operation.");
-  return user;
-}
+export { staff } from "../auth/authorization.js";
 // All writers, future deletion and privacy cleanup must lock Property -> Inquiry -> children.
 export async function lockInquiry(tx: Prisma.TransactionClient, id: string, lockOwner = false) {
   const initial = await tx.inquiry.findUnique({ where: { id }, select: { propertyId: true } });

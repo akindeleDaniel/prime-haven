@@ -43,7 +43,7 @@ before(async () => {
   assert.match(schema, /^discovery_test_[a-f0-9]{16}$/);
   await prisma.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`); created = true;
   url.searchParams.set("schema", schema); db = createDatabaseClient(url.toString());
-  for (const migration of ["20261127010000_auth_foundation", "20261127020000_agent_invitations", "20261128010000_password_recovery", "20261128020000_property_drafts", "20261128030000_property_images", "20261128040000_property_moderation", "20261128050000_public_discovery", "20261129010000_inquiries"]) {
+  for (const migration of ["20261127010000_auth_foundation", "20261127020000_agent_invitations", "20261128010000_password_recovery", "20261128020000_property_drafts", "20261128030000_property_images", "20261128040000_property_moderation", "20261128050000_public_discovery", "20261129010000_inquiries", "20261129020000_administration"]) {
     const sql = await readFile(`prisma/migrations/${migration}/migration.sql`, "utf8");
     for (const statement of sql.split(";").filter(value => value.trim())) await db.$executeRawUnsafe(statement);
   }

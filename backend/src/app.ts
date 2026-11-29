@@ -1,3 +1,5 @@
+import { AdministrationService } from "./admin/service.js";
+import { administrationRouter } from "./routes/admin.js";
 import express, { type Express } from "express";
 import { healthRouter } from "./routes/health.js";
 import { getEnvironment, type Environment } from "./config/environment.js";
@@ -18,7 +20,7 @@ import { inquiryRouter } from "./routes/inquiries.js";
 
 export function createApp(config: Pick<Environment, "appOrigin" | "bffSharedSecret"> = getEnvironment(), service = new AuthService(prisma), properties = new PropertyService(prisma),
   images = new ImageService(prisma, new CloudinaryHttpProvider(), config.bffSharedSecret), discovery = new PublicDiscoveryService(prisma),
-  inquiries = new InquiryService(prisma, config.bffSharedSecret)): Express {
+  inquiries = new InquiryService(prisma, config.bffSharedSecret), administration = new AdministrationService(prisma)): Express {
   const app = express();
 
   app.disable("x-powered-by");
@@ -29,9 +31,9 @@ export function createApp(config: Pick<Environment, "appOrigin" | "bffSharedSecr
   const authJson = express.json({ limit: "8kb", strict: true });
   const propertyJson = express.json({ limit: "32kb", strict: true });
   app.use("/api/v1", trustedTransport(config), (request, response, next) => {
-    const parse = request.path === "/agent/properties" || request.path.startsWith("/agent/properties/") || request.path === "/admin/properties" || request.path.startsWith("/admin/properties/") || request.path.startsWith("/properties/") ? propertyJson : authJson;
+    const parse = request.path === "/agent/properties" || request.path.startsWith("/agent/properties/") || request.path === "/admin/properties" || request.path.startsWith("/admin/properties/") || request.path.startsWith("/properties/") || request.path === "/admin/settings" ? propertyJson : authJson;
     parse(request, response, next);
-  }, inquiryRouter(service, inquiries), publicRouter(discovery), imageRouter(service, images), propertyRouter(service, properties), authRouter(service));
+  }, inquiryRouter(service, inquiries), publicRouter(discovery), imageRouter(service, images), propertyRouter(service, properties), administrationRouter(service, administration), authRouter(service));
   app.use((_request, _response) => { throw new ApiError(404, "NOT_FOUND", "Resource not found."); });
   app.use(errorHandler);
 

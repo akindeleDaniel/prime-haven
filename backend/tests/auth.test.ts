@@ -1,3 +1,5 @@
+import { initializeFictionalSettings } from "../src/admin/settings.js";
+import { AdministrationService } from "../src/admin/service.js";
 import "dotenv/config";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -79,7 +81,7 @@ before(async () => {
   namespaceCreated = true;
   url.searchParams.set("schema", schema);
   db = createDatabaseClient(url.toString());
-  for (const migration of ["20261127010000_auth_foundation", "20261127020000_agent_invitations", "20261128010000_password_recovery", "20261128020000_property_drafts", "20261128030000_property_images", "20261128040000_property_moderation", "20261128050000_public_discovery", "20261129010000_inquiries"]) {
+  for (const migration of ["20261127010000_auth_foundation", "20261127020000_agent_invitations", "20261128010000_password_recovery", "20261128020000_property_drafts", "20261128030000_property_images", "20261128040000_property_moderation", "20261128050000_public_discovery", "20261129010000_inquiries", "20261129020000_administration"]) {
     const sql = await readFile(`prisma/migrations/${migration}/migration.sql`, "utf8");
     for (const statement of sql.split(";").filter(part => part.trim())) await db.$executeRawUnsafe(statement);
   }
@@ -98,7 +100,7 @@ before(async () => {
   adminId = created[0].value;
   images = new ImageService(db, cloudinary, key, () => new Date(imageTime));
   inquiries = new InquiryService(db, key, { sendInquiry: async () => {} }, () => new Date(time));
-  backend = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, service, new PropertyService(db), images, new PublicDiscoveryService(db), inquiries));
+  backend = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, service, new PropertyService(db), images, new PublicDiscoveryService(db), inquiries, new AdministrationService(db, () => new Date(time))));
   api = await listen(backend);
 }, { timeout: 30_000 });
 
@@ -283,7 +285,7 @@ test("resending revokes prior invitation and acceptance activates exactly once",
   const firstAgent = (await created.json()).data.agent;
   const firstEmail = sentInvitationEmails.at(-1)!;
   const firstRow = await db.invitation.findUniqueOrThrow({ where: { tokenHash: hashToken(firstEmail.token) } });
-  const resent = await apiFetch(`/admin/agents/${firstAgent.id}/invitations`, { method: "POST", headers: { Authorization: `Bearer ${adminSession.token}` }, body: "{}" });
+  const resent = await apiFetch(`/admin/agents/${firstAgent.id}/invitations`, { method: "POST", headers: { Authorization: `Bearer ${adminSession.token}`, "If-Match": firstAgent.etag }, body: "{}" });
   assert.equal(resent.status, 202);
   const secondEmail = sentInvitationEmails.at(-1)!;
   assert.notEqual(firstEmail.token, secondEmail.token);
@@ -888,7 +890,7 @@ test("real Next BFF sets secure host-only cookie, strips secrets, enforces CSRF 
   const bffAgentId = createResult.data.agent.id as string;
   const firstInvitationToken = sentInvitationEmails.at(-1)!.token;
   assert(!JSON.stringify(createResult).includes(firstInvitationToken));
-  const resend = await fetch(bff+`/api/v1/admin/agents/${bffAgentId}/invitations`, { method:"POST",headers:adminCookie,body:"{}" });
+  const resend = await fetch(bff+`/api/v1/admin/agents/${bffAgentId}/invitations`, { method:"POST",headers:{...adminCookie,"If-Match":createResult.data.agent.etag},body:"{}" });
   assert.equal(resend.status,202);
   const replacementToken = sentInvitationEmails.at(-1)!.token;
   assert.notEqual(replacementToken, firstInvitationToken);
@@ -1008,6 +1010,40 @@ test("real Next BFF sets secure host-only cookie, strips secrets, enforces CSRF 
   const unavailable=await fetch(bff+"/api/v1/public/properties/"+published.slug);assert.equal(unavailable.status,200);assert.match(unavailable.headers.get("X-Robots-Tag")!,/noindex/);
   assert.deepEqual((await unavailable.json()).data,{availability:"UNAVAILABLE",noindex:true,message:"This property is unavailable."});
   assert.equal((await fetch(bff+"/api/v1/public/properties/"+propertyDraft.id)).status,404);
+
+  // Remaining administration routes through the real built Next.js BFF.
+  assert.equal((await fetch(bff+"/api/v1/admin/agents",{headers:propertyHeaders})).status,403);
+  const agentsResponse=await fetch(bff+"/api/v1/admin/agents?activated=true&pageSize=1",{headers:adminCookie});assert.equal(agentsResponse.status,200);
+  assert(!JSON.stringify(await agentsResponse.json()).includes("passwordHash"));
+  const accountResponse=await fetch(bff+"/api/v1/admin/agents/"+bffAgentId,{headers:adminCookie});assert.equal(accountResponse.status,200);
+  await initializeFictionalSettings(db);
+  const settingsResponse=await fetch(bff+"/api/v1/admin/settings",{headers:adminCookie});assert.equal(settingsResponse.status,200);
+  const settingsEtag=settingsResponse.headers.get("etag")!;
+  assert.equal((await fetch(bff+"/api/v1/admin/settings",{method:"PATCH",headers:{...adminCookie,Origin:"https://evil.test","If-Match":settingsEtag},body:JSON.stringify({address:"Fictional agency address"})})).status,403);
+  const settingsChanged=await fetch(bff+"/api/v1/admin/settings",{method:"PATCH",headers:{...adminCookie,"If-Match":settingsEtag},body:JSON.stringify({address:"Fictional agency address"})});assert.equal(settingsChanged.status,200);
+  assert.equal((await fetch(bff+"/api/v1/public/settings")).status,200);
+  const amenityResponse=await fetch(bff+"/api/v1/admin/amenities",{method:"POST",headers:adminCookie,body:JSON.stringify({name:"Fictional BFF amenity"})});assert.equal(amenityResponse.status,201);
+  const amenityData=(await amenityResponse.json()).data;
+  assert.equal((await fetch(bff+"/api/v1/admin/amenities/"+amenityData.id,{method:"PATCH",headers:{...adminCookie,"If-Match":amenityData.etag},body:JSON.stringify({isActive:false})})).status,200);
+  assert.equal((await fetch(bff+"/api/v1/admin/amenities?isActive=false",{headers:adminCookie})).status,200);
+  const badgeUrl=bff+"/api/v1/admin/properties/"+propertyDraft.id+"/badges";
+  const badgeResponse=await fetch(badgeUrl,{method:"PATCH",headers:{...adminCookie,"If-Match":galleryResult.etag},body:JSON.stringify({verified:true})});assert.equal(badgeResponse.status,200);
+  const badgeData=(await badgeResponse.json()).data;assert(badgeData.verified);
+  const directEdit=await fetch(bff+"/api/v1/admin/properties/"+propertyDraft.id,{method:"PATCH",headers:{...adminCookie,"If-Match":badgeData.etag},body:JSON.stringify({content:{priceNaira:"2000000"}})});assert.equal(directEdit.status,200);
+  const directData=(await directEdit.json()).data;assert(!directData.verified);
+  const ownerChange=await fetch(bff+"/api/v1/admin/properties/"+propertyDraft.id+"/owner",{method:"PATCH",headers:{...adminCookie,"If-Match":directData.etag},body:JSON.stringify({ownerId:bffSubmissionFixture.user.id})});assert.equal(ownerChange.status,200);
+  assert.equal((await fetch(bff+"/api/v1/agent/properties/"+propertyDraft.id,{headers:propertyHeaders})).status,404);
+  const copiedData=(await propertyCopy.json()).data;
+  assert.equal((await fetch(bff+"/api/v1/admin/properties/"+copiedData.id,{method:"DELETE",headers:{...adminCookie,"If-Match":copiedData.etag}})).status,204);
+  const ownDelete=await fetch(bff+"/api/v1/agent/properties",{method:"POST",headers:propertyHeaders,body:"{}"});const ownDeleteData=(await ownDelete.json()).data;
+  assert.equal((await fetch(bff+"/api/v1/agent/properties/"+ownDeleteData.id,{method:"DELETE",headers:{...propertyHeaders,"If-Match":ownDeleteData.etag}})).status,204);
+  const statusAccount=(await accountResponse.json()).data;
+  const deactivate=await fetch(bff+"/api/v1/admin/agents/"+bffAgentId+"/account-status",{method:"PATCH",headers:{...adminCookie,"If-Match":statusAccount.etag},body:JSON.stringify({accountStatus:"DEACTIVATED",mode:"NORMAL"})});assert.equal(deactivate.status,200);
+  const inactiveData=(await deactivate.json()).data;
+  assert.equal((await fetch(bff+"/api/v1/me",{headers:propertyHeaders})).status,401);
+  assert.equal((await fetch(bff+"/api/v1/admin/agents/"+bffAgentId+"/account-status",{method:"PATCH",headers:{...adminCookie,"If-Match":inactiveData.etag},body:JSON.stringify({accountStatus:"ACTIVE"})})).status,200);
+  const auditResponse=await fetch(bff+"/api/v1/admin/audit-logs?action=PROPERTY_DELETED&pageSize=1",{headers:adminCookie});assert.equal(auditResponse.status,200);
+  const auditData=(await auditResponse.json()).data;assert.equal(auditData.length,1);assert(!("propertyId" in auditData[0]));
 
   assert.equal((await fetch(bff+"/api/v1/auth/sign-out",{method:"POST",headers:{...headers,Cookie:sessionCookie},body:"{}"})).status,204);
   const replay = await fetch(bff+"/api/v1/me", {headers:{Cookie:sessionCookie}});

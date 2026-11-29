@@ -1,3 +1,5 @@
+import { agentInclude, agentProjection } from "./agents.js";
+import { precondition } from "../admin/common.js";
 import { createHash, randomBytes } from "node:crypto";
 import type { PrismaClient, User, Prisma } from "../generated/prisma/client.js";
 import { ApiError } from "../http/errors.js";
@@ -25,7 +27,8 @@ export async function revokeUserSessions(tx: Prisma.TransactionClient, userId: s
 }
 
 async function lockAdministrator(tx: Prisma.TransactionClient, actorId: string, subjectId?: string): Promise<void> {
-  for (const id of [...new Set([actorId, ...(subjectId ? [subjectId] : [])])].sort()) {
+  if (subjectId && (await tx.user.findUnique({ where: { id: subjectId }, select: { role: true } }))?.role !== "AGENT") throw new ApiError(409, "INVALID_TRANSITION", "This agent cannot receive an invitation.");
+  for (const id of [...new Set([actorId, ...(subjectId ? [subjectId] : [])])]) {
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${id}::uuid FOR UPDATE`;
   }
   const actor = await tx.user.findUnique({ where: { id: actorId } });
@@ -136,14 +139,16 @@ export class AuthService {
     return status;
   }
 
-  private async issueInvitation(userId: string, actorId: string): Promise<{ user: { id: string; name: string; email: string }; invitation: { id: string; token: string; expiresAt: Date } }> {
+  private async issueInvitation(userId: string, actorId: string, ifMatch?: string): Promise<{ user: { id: string; name: string; email: string }; invitation: { id: string; token: string; expiresAt: Date } }> {
     return this.db.$transaction(async tx => {
       await lockAdministrator(tx, actorId, userId);
-      const user = await tx.user.findUnique({ where: { id: userId } });
+      const user = await tx.user.findUnique({ where: { id: userId }, include: agentInclude });
       if (!user || user.role !== "AGENT" || user.accountStatus !== "ACTIVE" || user.passwordHash !== null || user.passwordActivatedAt !== null) {
         throw new ApiError(409, "INVALID_TRANSITION", "This agent cannot receive an invitation.");
       }
       const now = this.clock();
+      precondition(agentProjection(user, now).etag, ifMatch);
+      await tx.user.update({ where: { id: userId }, data: { version: { increment: 1 } } });
       await tx.invitation.updateMany({ where: { userId, consumedAt: null, revokedAt: null }, data: { revokedAt: now } });
       const token = randomBytes(32).toString("base64url");
       const expiresAt = new Date(now.getTime() + 48 * 60 * 60 * 1000);
@@ -181,13 +186,13 @@ export class AuthService {
     }
     securityEvent("AGENT_INVITATION_CREATED", created.id);
     const delivery = await this.sendInvitation({ id: created.id, name: created.name, email: created.email }, { id: created.invitationId, token, expiresAt });
-    return { agent: { id: created.id, name: created.name, email: created.email, phone: created.phone, accountStatus: created.accountStatus,
-      passwordActivatedAt: null, invitation: { expiresAt, status: "PENDING" as const }, createdAt: created.createdAt, updatedAt: created.updatedAt }, invitationDelivery: delivery };
+    const agent = await this.db.user.findUniqueOrThrow({ where: { id: created.id }, include: agentInclude });
+    return { agent: agentProjection(agent, this.clock()), invitationDelivery: delivery };
   }
 
-  async resendAgentInvitation(actorId: string, id: unknown) {
+  async resendAgentInvitation(actorId: string, id: unknown, ifMatch?: string) {
     const userId = parseInput(agentIdSchema, id);
-    const issue = await this.issueInvitation(userId, actorId);
+    const issue = await this.issueInvitation(userId, actorId, ifMatch);
     securityEvent("AGENT_INVITATION_RESENT", userId);
     const delivery = await this.deliverInvitation(issue);
     return { agentId: userId, delivery };
@@ -208,7 +213,7 @@ export class AuthService {
         !invitation || invitation.tokenHash !== tokenHash || invitation.revokedAt || invitation.consumedAt || invitation.expiresAt <= now) return null;
       const consumed = await tx.invitation.updateMany({ where: { id: invitation.id, consumedAt: null, revokedAt: null, expiresAt: { gt: now } }, data: { consumedAt: now } });
       if (consumed.count !== 1) return null;
-      await tx.user.update({ where: { id: user.id }, data: { passwordHash, passwordActivatedAt: now } });
+      await tx.user.update({ where: { id: user.id }, data: { passwordHash, passwordActivatedAt: now, version: { increment: 1 } } });
       await revokeUserSessions(tx, user.id, now);
       await tx.auditLog.create({ data: { actorId: user.id, affectedUserId: user.id, action: "PASSWORD_ACTIVATED", subjectType: "USER", subjectReference: user.id, summary: "Agent password activated." } });
       return user.id;

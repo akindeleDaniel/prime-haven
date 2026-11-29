@@ -24,6 +24,12 @@ enum InvitationDeliveryStatus {
 }
 
 enum AuditAction {
+  SIGN_IN_SUCCEEDED
+  SIGN_IN_FAILED
+  SIGNED_OUT
+  PROFILE_UPDATED
+  INQUIRY_ANONYMIZED
+  INQUIRY_DELETED
   AGENT_CREATED
   INVITATION_ISSUED
   PASSWORD_ACTIVATED
@@ -41,6 +47,14 @@ enum AuditAction {
   INQUIRY_STATUS_CHANGED
   INQUIRY_NOTE_ADDED
   INQUIRY_NOTIFICATION_RETRIED
+  ACCOUNT_DEACTIVATED
+  ACCOUNT_REACTIVATED
+  PROPERTY_BADGES_CHANGED
+  PROPERTY_REASSIGNED
+  PROPERTY_DELETED
+  SETTINGS_UPDATED
+  AMENITY_CREATED
+  AMENITY_UPDATED
 }
 
 enum AuditSubjectType {
@@ -48,9 +62,12 @@ enum AuditSubjectType {
   SECURITY
   PROPERTY
   INQUIRY
+  SETTINGS
+  AMENITY
 }
 
 model User {
+  version             Int           @default(1)
   id                  String        @id @default(uuid()) @db.Uuid
   name                String
   email               String        @unique
@@ -139,6 +156,9 @@ model AuditLog {
 
   @@index([action, createdAt])
   @@index([affectedUserId, createdAt])
+  @@index([createdAt, id])
+  @@index([actorId, createdAt, id])
+  @@index([subjectType, subjectReference, createdAt, id])
 }
 
 enum PropertyPurpose {
@@ -273,6 +293,7 @@ model PropertyViewAggregate {
 }
 
 model SiteSettings {
+  version Int @default(1)
   id Int @id @default(1)
   contactEmail String
   phone String
@@ -338,6 +359,7 @@ model PropertyImage {
 }
 
 model Amenity {
+  version   Int              @default(1)
   id        String           @id @default(uuid()) @db.Uuid
   name      String           @unique
   isActive  Boolean          @default(true)

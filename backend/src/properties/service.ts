@@ -7,6 +7,8 @@ import { replaceGallery } from "../images/gallery.js";
 import { gallerySchema } from "../images/validation.js";
 import { submissionSchema, statusSchema, moderationSchema, parseAdminQuery } from "./validation.js";
 import { propertyEtag, generatePropertySlug } from "./identity.js";
+import { featuredLock, lockUsers } from "../admin/common.js";
+import { badgeSchema, ownerSchema } from "../admin/validation.js";
 
 export const propertyInclude = { amenities: { include: { amenity: true } }, images: { include: { asset: true }, orderBy: { position: "asc" as const } }, views: { select: { viewCount: true } } } as const;
 const include = propertyInclude;
@@ -60,11 +62,11 @@ export class PropertyService {
     if (errors.length) throw new ApiError(422, "VALIDATION_FAILED", "Complete all submission requirements.", errors);
   }
   private async administratorProperty(tx: Prisma.TransactionClient, actor: CurrentUser, token: string, id: string) {
-    await this.agent(tx, actor, token, "ADMINISTRATOR");
-    // Lock owner before Property, matching agent/deactivation lock order. Recheck after locking.
+    // Administrator -> Agent owner -> Property, matching notification claim order.
     const initial = await tx.property.findUnique({ where: { id }, select: { ownerId: true } });
     if (!initial) throw notFound();
-    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${initial.ownerId}::uuid FOR SHARE`;
+    await lockUsers(tx, [actor.id, initial.ownerId]);
+    await this.agent(tx, actor, token, "ADMINISTRATOR");
     await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${id}::uuid FOR UPDATE`;
     const row = await tx.property.findUnique({ where: { id }, include });
     if (!row) throw notFound();
@@ -75,6 +77,7 @@ export class PropertyService {
     const id = parseId(inputId), data = parseInput(submissionSchema, input);
     const content = normalizeContent({}, data.content);
     return this.db.$transaction(async tx => {
+      await featuredLock(tx);
       await this.agent(tx, actor, token);
       const previous = await this.owned(tx, actor.id, id);
       this.precondition(previous, ifMatch);
@@ -118,6 +121,7 @@ export class PropertyService {
   async changeStatus(actor: CurrentUser, token: string, inputId: unknown, input: unknown, ifMatch?: string, admin = false) {
     const id = parseId(inputId), data = parseInput(moderationSchema, admin ? input : parseInput(statusSchema, input));
     return this.db.$transaction(async tx => {
+      await featuredLock(tx);
       let previous: Row;
       if (admin) previous = await this.administratorProperty(tx, actor, token, id);
       else { await this.agent(tx, actor, token); previous = await this.owned(tx, actor.id, id); }
@@ -144,6 +148,91 @@ export class PropertyService {
         ...(isPublic && !previous.publishedAt ? { publishedAt: new Date(), slug: generatePropertySlug(previous.title!, previous.reference) } : {}) }, include });
       await this.audit(tx, actor.id, row, admin && from === "PENDING_REVIEW" ? to === "PUBLISHED" ? "PROPERTY_APPROVED" : to === "DRAFT" ? "PROPERTY_REJECTED" : "PROPERTY_STATUS_CHANGED" : "PROPERTY_STATUS_CHANGED");
       return !admin && to === "ARCHIVED" ? { id: row.id, status: "ARCHIVED" as const } : projection(row);
+    }, options);
+  }
+
+  async adminEdit(actor: CurrentUser, token: string, inputId: unknown, input: unknown, ifMatch?: string, admin = true) {
+    const id = parseId(inputId);
+    const schema = writeSchema.extend({ gallery: gallerySchema.shape.gallery.optional() }).refine(value => Object.keys(value).length > 0);
+    const data = parseInput(schema, input);
+    return this.db.$transaction(async tx => {
+      let previous: Row;
+      if (admin) previous = await this.administratorProperty(tx, actor, token, id);
+      else { await this.agent(tx, actor, token); previous = await this.owned(tx, actor.id, id);
+        if (!["DRAFT", "CLOSED"].includes(previous.status)) throw new ApiError(409, "INVALID_TRANSITION", "This status requires complete submission before editing."); }
+      this.precondition(previous, ifMatch);
+      const oldContent = contentOf(previous), content = normalizeContent(oldContent, data.content ?? {});
+      if (data.amenityIds) {
+        const amenities = await this.amenities(tx, data.amenityIds, previous.amenities.map(item => item.amenityId));
+        await tx.propertyAmenity.deleteMany({ where: { propertyId: id } });
+        await tx.propertyAmenity.createMany({ data: amenities.map(item => ({ ...item, propertyId: id })) });
+      }
+      if (data.gallery) await replaceGallery(tx, id, data.gallery, new Date());
+      const material: (keyof Content)[] = ["priceNaira", "purpose", "propertyType", "state", "city", "neighbourhood", "exactAddress"];
+      const clear = material.some(key => oldContent[key] !== content[key]);
+      if (!["DRAFT", "ARCHIVED"].includes(previous.status)) this.complete(content, await tx.property.findUniqueOrThrow({ where: { id }, include }));
+      const row = await tx.property.update({ where: { id }, data: { ...databaseContent(content), version: { increment: 1 },
+        ...(clear ? { verified: false, verifiedById: null, verifiedAt: null } : {}) }, include });
+      await this.audit(tx, actor.id, row, "PROPERTY_EDITED");
+      return projection(row);
+    }, options);
+  }
+  async badges(actor: CurrentUser, token: string, inputId: unknown, input: unknown, ifMatch?: string) {
+    const id = parseId(inputId), data = parseInput(badgeSchema, input);
+    return this.db.$transaction(async tx => {
+      await featuredLock(tx);
+      const previous = await this.administratorProperty(tx, actor, token, id);
+      this.precondition(previous, ifMatch);
+      if (data.featured === true) {
+        const owner = await tx.user.findUniqueOrThrow({ where: { id: previous.ownerId } });
+        if (!["PUBLISHED", "UNDER_OFFER"].includes(previous.status) || !previous.slug || !previous.publishedAt || owner.role !== "AGENT" || owner.accountStatus !== "ACTIVE" || !owner.passwordActivatedAt || !owner.passwordHash)
+          throw new ApiError(409, "NOT_PUBLIC", "Only eligible public properties may be Featured.");
+        this.complete(contentOf(previous), previous);
+        if (await tx.property.count({ where: { featured: true, id: { not: id } } }) >= 6) throw new ApiError(409, "FEATURED_LIMIT", "At most six properties may be Featured.");
+      }
+      const row = await tx.property.update({ where: { id }, data: { version: { increment: 1 },
+        ...(data.verified === undefined ? {} : { verified: data.verified, verifiedById: data.verified ? actor.id : null, verifiedAt: data.verified ? new Date() : null }),
+        ...(data.featured === undefined ? {} : { featured: data.featured, featuredAt: data.featured ? previous.featuredAt ?? new Date() : null }) }, include });
+      await tx.auditLog.create({ data: { actorId: actor.id, propertyId: id, action: "PROPERTY_BADGES_CHANGED", subjectType: "PROPERTY", subjectReference: row.reference, summary: `Badges: Verified ${previous.verified} -> ${row.verified}; Featured ${previous.featured} -> ${row.featured}.` } });
+      return projection(row);
+    }, options);
+  }
+  async reassign(actor: CurrentUser, token: string, inputId: unknown, input: unknown, ifMatch?: string) {
+    const id = parseId(inputId), data = parseInput(ownerSchema, input);
+    return this.db.$transaction(async tx => {
+      const initial = await tx.property.findUnique({ where: { id }, select: { ownerId: true } });
+      if (!initial) throw notFound();
+      const target = await tx.user.findUnique({ where: { id: data.ownerId }, select: { role: true } });
+      if (target?.role !== "AGENT") throw new ApiError(409, "OWNER_INELIGIBLE", "Select an active, activated Agent.");
+      await lockUsers(tx, [actor.id, initial.ownerId, data.ownerId]);
+      await this.agent(tx, actor, token, "ADMINISTRATOR");
+      await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${id}::uuid FOR UPDATE`;
+      const previous = await tx.property.findUnique({ where: { id }, include });
+      if (!previous) throw notFound();
+      if (previous.ownerId !== initial.ownerId) throw new ApiError(409, "STALE_RESOURCE", "Ownership changed; reload before continuing.");
+      this.precondition(previous, ifMatch);
+      const owner = await tx.user.findUnique({ where: { id: data.ownerId } });
+      if (!owner || owner.role !== "AGENT" || owner.accountStatus !== "ACTIVE" || !owner.passwordActivatedAt || !owner.passwordHash) throw new ApiError(409, "OWNER_INELIGIBLE", "Select an active, activated Agent.");
+      const row = await tx.property.update({ where: { id }, data: { ownerId: owner.id, version: { increment: 1 } }, include });
+      await tx.auditLog.create({ data: { actorId: actor.id, propertyId: id, action: "PROPERTY_REASSIGNED", subjectType: "PROPERTY", subjectReference: row.reference, summary: `Property reassigned from ${previous.ownerId} to ${row.ownerId}.` } });
+      return projection(row);
+    }, options);
+  }
+  async remove(actor: CurrentUser, token: string, inputId: unknown, ifMatch?: string, admin = true) {
+    const id = parseId(inputId);
+    await this.db.$transaction(async tx => {
+      let row: Row;
+      if (admin) row = await this.administratorProperty(tx, actor, token, id);
+      else { await this.agent(tx, actor, token); row = await this.owned(tx, actor.id, id); }
+      this.precondition(row, ifMatch);
+      if (row.status !== "DRAFT" || row.publishedAt || row.slug) throw new ApiError(409, "INVALID_TRANSITION", "Only never-published drafts may be permanently deleted.");
+      if (await tx.inquiry.count({ where: { propertyId: id } })) throw new ApiError(409, "DEPENDENT_RECORDS", "Properties with dependent business records cannot be deleted.");
+      const assets = await tx.cloudinaryAsset.findMany({ where: { propertyId: id }, select: { id: true }, orderBy: { id: "asc" } });
+      for (const asset of assets) await tx.$queryRaw`SELECT id FROM "CloudinaryAsset" WHERE id = ${asset.id}::uuid FOR UPDATE`;
+      await tx.propertyImage.deleteMany({ where: { propertyId: id } });
+      await tx.cloudinaryAsset.updateMany({ where: { propertyId: id, lifecycle: { not: "DELETED" } }, data: { lifecycle: "DELETE_PENDING", deleteAfter: new Date() } });
+      await tx.auditLog.create({ data: { actorId: actor.id, propertyId: id, action: "PROPERTY_DELETED", subjectType: "PROPERTY", subjectReference: row.reference, summary: "Never-published property draft permanently deleted; assets queued for recoverable cleanup." } });
+      await tx.property.delete({ where: { id } });
     }, options);
   }
 

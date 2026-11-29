@@ -1,0 +1,22 @@
+import type { PrismaClient } from "../generated/prisma/client.js";
+import { settingsSchema } from "../public/validation.js";
+import { resourceEtag } from "./common.js";
+export const fictionalSettings = {
+  contactEmail: "hello@primehaven.example", phone: "+2340000000000", whatsappNumber: "+2340000000000",
+  address: "12 Concept Avenue, Fictional District, Lagos. Concept project: listings are fictional", socialLinks: [],
+};
+export function settingsProjection(row: { contactEmail: string; phone: string; whatsappNumber: string; address: string; socialLinks: unknown; updatedAt: Date; updatedById: string | null; version: number }) {
+  const data = settingsSchema.parse({ contactEmail: row.contactEmail, phone: row.phone, whatsappNumber: row.whatsappNumber, address: row.address, socialLinks: row.socialLinks ?? [] });
+  return { ...data, updatedAt: row.updatedAt, updatedById: row.updatedById, etag: resourceEtag("settings", row.version) };
+}
+// Controlled local initialization only; never replace existing owner configuration.
+export async function initializeFictionalSettings(db: PrismaClient) {
+  return db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(706003::bigint)`;
+    const existing = await tx.siteSettings.findUnique({ where: { id: 1 } });
+    if (existing) return { created: false };
+    await tx.siteSettings.create({ data: { id: 1, ...fictionalSettings } });
+    await tx.auditLog.create({ data: { action: "SETTINGS_UPDATED", subjectType: "SETTINGS", subjectReference: "site-settings", summary: "Fictional website settings initialized locally." } });
+    return { created: true };
+  });
+}

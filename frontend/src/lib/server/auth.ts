@@ -1,3 +1,4 @@
+import { agentProjection } from "./admin-projections";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -78,6 +79,7 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
   catch (error) { return error instanceof RangeError ? failure(413, "PAYLOAD_TOO_LARGE", "Request body is too large.") : failure(400, "INVALID_REQUEST", "Invalid request body."); }
 
   const headers = new Headers({ "X-BFF-Key": config.key });
+  if (operation === "resend-invitation" && request.headers.get("if-match")) headers.set("If-Match", request.headers.get("if-match")!);
   // No inbound Authorization, Cookie, forwarding headers or caller-selected URL is relayed.
   if (token && !["accept-invitation", "password-reset-requests", "password-resets"].includes(operation)) headers.set("Authorization", `Bearer ${token}`);
   if (mutate) {
@@ -122,8 +124,8 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
       operation === "resend-invitation" && data && typeof data === "object" && "delivery" in data ? data.delivery : null;
     if (!data || typeof data !== "object" || !["PENDING", "SENT", "FAILED"].includes(String(delivery))) return failure(502, "UPSTREAM_ERROR", "Invalid authentication response.");
     if (operation === "create-agent") {
-      const agent = "agent" in data ? data.agent : null;
-      if (!isSafeAgent(agent)) return failure(502, "UPSTREAM_ERROR", "Invalid authentication response.");
+      const agent = agentProjection("agent" in data ? data.agent : null);
+      if (!agent) return failure(502, "UPSTREAM_ERROR", "Invalid authentication response.");
       response = NextResponse.json({ data: { agent, invitationDelivery: delivery } }, { status: upstream.status, headers: NO_STORE });
     } else {
       const agentId = "agentId" in data ? data.agentId : null;
@@ -137,6 +139,7 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
     const etag = upstream.headers.get("ETag");
     if (etag) response.headers.set("ETag", etag);
   }
+  if (operation === "create-agent" && upstream.ok && upstream.headers.get("etag")) response.headers.set("ETag", upstream.headers.get("etag")!);
   const cookieOptions = { httpOnly: true, secure: config.secure, sameSite: "strict" as const, path: "/" };
   if (operation === "sign-in" && upstream.ok) {
     const created = upstream.headers.get("X-Session-Token");
@@ -150,16 +153,4 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
     response.cookies.set(config.cookie, "", { ...cookieOptions, expires: new Date(0), maxAge: 0 });
   }
   return response;
-}
-
-function isSafeAgent(value: unknown): value is Record<string, unknown> {
-  if (!value || typeof value !== "object") return false;
-  const agent = value as Record<string, unknown>;
-  const invitation = agent.invitation;
-  return ["id", "name", "email", "phone"].every(key => typeof agent[key] === "string") &&
-    agent.accountStatus === "ACTIVE" && agent.passwordActivatedAt === null &&
-    typeof agent.createdAt === "string" && Number.isFinite(Date.parse(agent.createdAt)) &&
-    typeof agent.updatedAt === "string" && invitation !== null && typeof invitation === "object" &&
-    "expiresAt" in invitation && typeof invitation.expiresAt === "string" && Number.isFinite(Date.parse(invitation.expiresAt)) &&
-    "status" in invitation && ["NONE", "PENDING", "EXPIRED", "ACCEPTED"].includes(String(invitation.status));
 }

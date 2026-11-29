@@ -48,11 +48,13 @@ export function authRouter(service: AuthService): Router {
   });
   router.post("/admin/agents", requireAuthentication(service), requireRoles("ADMINISTRATOR"), async (request, response) => {
     const input = parseInput(agentCreateSchema, request.body);
-    response.status(201).json({ data: await service.createAgent(currentUser(request).id, input) });
+    const result = await service.createAgent(currentUser(request).id, input);
+    response.setHeader("ETag", result.agent.etag);
+    response.status(201).json({ data: result });
   });
   router.post("/admin/agents/:id/invitations", requireAuthentication(service), requireRoles("ADMINISTRATOR"), async (request, response) => {
     parseInput(emptySchema, request.body ?? {});
-    response.status(202).json({ data: await service.resendAgentInvitation(currentUser(request).id, request.params.id) });
+    response.status(202).json({ data: await service.resendAgentInvitation(currentUser(request).id, request.params.id, request.get("If-Match")) });
   });
   return router;
 }

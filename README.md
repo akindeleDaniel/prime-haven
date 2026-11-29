@@ -6,8 +6,7 @@ Fictional Nigerian property portfolio project. Concept project: listings are fic
 
 Implemented: User/Session models, first-admin initialization, bcrypt hashing, sign-in/out, current user,
 PostgreSQL session expiration/revocation, agent invitations/activation and explicit Next.js BFF handlers.
-Password recovery and authenticated password change are implemented. Account deactivation, listings and
-authentication UI remain outside these slices.
+Password recovery/change, property workflows, public discovery, inquiries and the administration backend are implemented locally. Frontend interfaces remain subject to Figma approval.
 
 1. Install each app's lockfile with `npm ci` in `backend` and `frontend`.
 2. Copy the `.env.example` files to `backend/.env` and `frontend/.env.local`. Use local `prime_haven_dev`
@@ -23,11 +22,12 @@ authentication UI remain outside these slices.
 4. From an interactive local terminal in `backend`, run `npm run admin:init`. Enter name, email,
    international phone and the hidden password twice. There is no default password/public registration.
    Bootstrap refuses if any Administrator exists, including an inactive one; it never replaces accounts.
-5. Run `npm run dev` in both apps. Defaults: Next.js `http://localhost:3000`, Express `http://localhost:3001`.
+5. From `backend`, run `npm run settings:init` to initialize missing website settings with fictional, non-operational agency contacts. This local-only command preserves existing settings. After initialization, administrators can update approved contact/social fields through the authenticated settings API.
+6. Run `npm run dev` in both apps. Defaults: Next.js `http://localhost:3000`, Express `http://localhost:3001`.
    Explicit `AUTH_ALLOW_LOCAL_HTTP=true` permits only loopback HTTP. Deployed origins require HTTPS.
 
 The current workspace's ignored local environment files have matching transport configuration. The real local
-administrator remains for the owner to initialize interactively; automated tests create accounts only inside an
+administrator is initialized interactively only when none exists; automated tests create accounts only inside an
 isolated test schema. Invitation records are committed before email delivery; delivery failure leaves the account
 unactivated and available for an administrator to resend.
 
@@ -36,7 +36,8 @@ POST requires JSON, exact configured `Origin` and `X-Prime-Haven-CSRF: 1`. Sign-
 sign-out: `{}`. Use same-origin fetch credentials. The custom-header/origin scheme avoids an extra
 CSRF-token endpoint; SameSite provides additional protection. Express has no browser CORS allowance.
 Administrator invitation handlers use `/api/v1/admin/agents` and `/api/v1/admin/agents/{id}/invitations`;
-public activation uses `/api/v1/auth/invitation-acceptances`. They use the same BFF origin/CSRF checks.
+resending requires the current AgentAccount ETag in `If-Match`.
+Public activation uses `/api/v1/auth/invitation-acceptances`. They use the same BFF origin/CSRF checks.
 
 Recovery uses `POST /api/v1/auth/password-reset-requests` with `{email}` and always returns the same
 202 message for valid known/unknown/ineligible emails. Eligible active, activated accounts receive a
@@ -56,12 +57,12 @@ See [the implemented authentication transport contract](docs/08_API_CONTRACTS.md
 
 ## Verification
 
-Property image flow (Drafts only): POST `/api/v1/properties/{id}/uploads` with
+Property image flow: POST `/api/v1/properties/{id}/uploads` with
 `{fileName,byteSize,mimeType}`, PUT raw image bytes to the returned uploadUrl using the returned
 parameters.uploadAuthorization as X-Upload-Authorization, then POST an empty JSON object to
 `/api/v1/properties/{id}/uploads/{assetId}/verification`. All calls use the existing session and CSRF rules.
 PUT `/api/v1/properties/{id}/images` with `{gallery:[{assetId,caption,altText?,isCover}]}` and current If-Match
-to attach/reorder/select cover/remove; the full array replaces the gallery atomically.
+to attach/reorder/select cover/remove; the full array replaces the gallery atomically. Agent public edits use complete submission; Closed gallery edits and administrator direct edits enforce merged completeness.
 
 Cloudinary cloud name, API key and secret belong only in backend environment variables. The bounded byte
 gateway enforces the ten-minute capability and 5,000,000-byte limit before the provider call. Automated
@@ -74,9 +75,9 @@ The first property slice supports `GET/POST /api/v1/agent/properties`,
 `GET/PATCH /api/v1/agent/properties/{id}` and `POST /api/v1/agent/properties/{id}/duplicates`.
 Use an active, activated Agent session, the same CSRF headers on writes, and the returned ETag as If-Match
 for PATCH. Empty create bodies create incomplete drafts; supplied values must be valid. List filters are
-page/pageSize/status/rejectedOnly/sort; this slice returns only owned Drafts. Duplicate copies content and
+page/pageSize/status/rejectedOnly/sort; returns currently owned non-archived properties. Duplicate copies content and
 amenities into a new neutral Draft with a fresh reference. Draft slugs stay null until first publication.
-See DOC-08 Section 1.8 for bounds and scope. Images, submissions, moderation, public discovery and UI are not implemented.
+See DOC-08 Section 1.8 for bounds and scope. Images, submission/moderation and public discovery are also implemented; UI remains separate.
 
 From `frontend`: `npm run lint`, `npx tsc --noEmit`, `npm run build`.
 Then from `backend`: `npm run type-check`, `npm run type-check:tools`, `npm run build`, `npm test`.
@@ -93,7 +94,7 @@ of 72 UTF-8 bytes; oversized passwords are rejected rather than truncated
 ([bcrypt documentation](https://github.com/dcodeIO/bcrypt.js)). Security logs contain only event codes,
 opaque IDs where appropriate and timestamps. Persistent domain AuditLog and remaining PH-AUTH-001 flows
 remain partially implemented: account creation/activation and password recovery/change events persist;
-general audit browsing and remaining PH-AUTH-001 flows remain later work. This does not establish full roadmap acceptance.
+administrator audit browsing is implemented; profile/security-event coverage and roadmap acceptance remain separate. This does not establish full roadmap acceptance.
 
 ### Inquiry delivery operations
 
@@ -102,3 +103,11 @@ Inquiry storage commits before initial email delivery. Inquiry notifications reu
 Administrators inspect per-inquiry notifications through the approved API: sends interrupted for over two minutes become UNKNOWN; Pending records older than two minutes can be manually recovered. UNKNOWN retries require explicit acknowledgement of possible duplicate delivery. Retry resolves the current property owner; already dispatched mail cannot be recalled. No automatic retry scheduler is installed.
 
 Duplicate protection uses contextual HMACs derived from BFF_SHARED_SECRET. Before rotating that secret, pause/drain inquiry admission for ten minutes so live guards cannot be bypassed. Future retention/deletion work must follow the parent-lock and token-cancellation protocol documented in DOC-08 Section 1.12. Automated anonymisation and verified deletion are not enabled by this slice.
+
+### Administration operations
+
+Explicit BFF handlers cover agent roster/detail/account status, property ownership/badges/direct edits/deletion, settings, amenities and audit queries. Mutations require the current resource ETag (creation excepted), same-origin CSRF headers and a current Administrator session. Agent deletion uses the same never-published Draft/dependency rules.
+
+Normal deactivation requires every property, including Archived records, to be reassigned. Emergency deactivation revokes sessions and returns public properties to Draft with Featured cleared; reactivation restores neither sessions nor publication. Reassignment preserves listing identity/status/badges and transfers inquiry access/future notification responsibility. Already dispatched provider requests cannot be recalled.
+
+Featured selection is serialized globally at six properties. Permanent deletion preserves audit references and schedules assets for existing recoverable cleanup; it never performs immediate Cloudinary deletion. No real provider operations are needed for automated tests. Audit queries expose only safe immutable event fields.

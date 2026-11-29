@@ -16,7 +16,8 @@
     "admin:init": "tsx scripts/bootstrap-admin.ts",
     "test": "node --import tsx --test tests/*.test.ts",
     "type-check:tools": "tsc --noEmit --project tsconfig.tools.json",
-    "images:cleanup": "tsx scripts/cleanup-images.ts"
+    "images:cleanup": "tsx scripts/cleanup-images.ts",
+    "settings:init": "tsx scripts/initialize-settings.ts"
   },
   "keywords": [],
   "author": "",

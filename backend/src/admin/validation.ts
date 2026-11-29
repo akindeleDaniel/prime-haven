@@ -1,0 +1,25 @@
+import { z } from "zod";
+import { AuditAction, AuditSubjectType } from "../generated/prisma/client.js";
+import { parseInput } from "../auth/validation.js";
+import { settingsSchema } from "../public/validation.js";
+import { pageSchema, queryValues } from "../inquiries/validation.js";
+export const nonEmptyPatch = (value: object) => Object.keys(value).length > 0;
+const text = (min: number, max: number) => z.string().trim().min(min).max(max).refine(value => !/[\u0000-\u001f\u007f]/.test(value));
+export const accountSchema = z.strictObject({ accountStatus: z.enum(["ACTIVE", "DEACTIVATED"]), mode: z.enum(["NORMAL", "EMERGENCY"]).optional(), reason: text(1, 1000).optional() }).superRefine((data, ctx) => {
+  if (data.accountStatus === "DEACTIVATED" && !data.mode) ctx.addIssue({ code: "custom", path: ["mode"], message: "Select normal or emergency deactivation." });
+  if (data.accountStatus === "DEACTIVATED" && data.mode === "EMERGENCY" && !data.reason) ctx.addIssue({ code: "custom", path: ["reason"], message: "Emergency reason is required." });
+  if (data.accountStatus === "ACTIVE" && (data.mode || data.reason)) ctx.addIssue({ code: "custom", path: ["mode"], message: "Reactivation does not accept deactivation fields." });
+});
+export const ownerSchema = z.strictObject({ ownerId: z.string().uuid() });
+export const badgeSchema = z.strictObject({ verified: z.boolean().optional(), featured: z.boolean().optional() }).refine(nonEmptyPatch);
+export const settingsPatch = settingsSchema.partial().refine(nonEmptyPatch);
+export const amenityCreate = z.strictObject({ name: text(1, 120) });
+export const amenityPatch = amenityCreate.partial().extend({ isActive: z.boolean().optional() }).refine(nonEmptyPatch);
+const agentQuery = pageSchema.extend({ accountStatus: z.enum(["ACTIVE", "DEACTIVATED"]).optional(), activated: z.enum(["true", "false"]).optional(), sort: z.enum(["created_desc", "name_asc"]).default("created_desc") });
+const amenityQuery = pageSchema.extend({ isActive: z.enum(["true", "false"]).optional() });
+const auditQuery = pageSchema.extend({ actorId: z.string().uuid().optional(), action: z.enum(AuditAction).optional(), subjectType: z.enum(AuditSubjectType).optional(),
+  subjectReference: text(1, 120).optional(), from: z.string().datetime({ offset: true }).optional(), to: z.string().datetime({ offset: true }).optional(), sort: z.enum(["created_desc", "created_asc"]).default("created_desc")
+}).refine(value => !value.from || !value.to || Date.parse(value.from) < Date.parse(value.to), { path: ["to"] });
+export const parseAgentQuery = (params: URLSearchParams) => parseInput(agentQuery, queryValues(params));
+export const parseAmenityQuery = (params: URLSearchParams) => parseInput(amenityQuery, queryValues(params));
+export const parseAuditQuery = (params: URLSearchParams) => parseInput(auditQuery, queryValues(params));
