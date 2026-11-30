@@ -91,6 +91,7 @@ model User {
   subjectAuditEvents  AuditLog[]    @relation("AuditAffectedUser")
   properties          Property[]   @relation("PropertyOwner")
   verifiedProperties  Property[]   @relation("PropertyVerifier")
+  profileAsset        CloudinaryAsset? @relation("ProfilePhoto")
   uploadedAssets      CloudinaryAsset[]
   updatedSiteSettings SiteSettings[]
   inquiryNotes        InquiryNote[]
@@ -314,6 +315,9 @@ enum AssetState {
 }
 
 model CloudinaryAsset {
+  profileForId       String?    @unique @db.Uuid
+  profileFor         User?      @relation("ProfilePhoto", fields: [profileForId], references: [id], onDelete: Restrict)
+  cleanupToken       String?    @db.Uuid
   id                 String     @id @default(uuid()) @db.Uuid
   propertyId         String?    @db.Uuid
   uploadedById       String     @db.Uuid
@@ -340,6 +344,7 @@ model CloudinaryAsset {
   property           Property?  @relation(fields: [propertyId], references: [id], onDelete: SetNull)
   uploadedBy         User       @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
   image              PropertyImage?
+  @@index([uploadedById, lifecycle])
   @@index([lifecycle, deleteAfter])
   @@index([propertyId])
 }

@@ -22,7 +22,7 @@ export class AdministrationService {
   async agents(actor: CurrentUser, token: string, params: URLSearchParams) {
     const query = parseAgentQuery(params);
     return this.db.$transaction(async tx => {
-      await staff(tx, actor, token, this.clock(), true);
+      await staff(tx, actor, token, this.clock, true);
       const where: Prisma.UserWhereInput = { role: "AGENT", accountStatus: query.accountStatus,
         ...(query.activated ? { passwordActivatedAt: query.activated === "true" ? { not: null } : null } : {}) };
       const rows = await tx.user.findMany({ where, include: agentInclude, take: query.pageSize, skip: (query.page - 1) * query.pageSize,
@@ -33,7 +33,7 @@ export class AdministrationService {
   async agent(actor: CurrentUser, token: string, inputId: unknown) {
     const id = parseId(inputId);
     return this.db.$transaction(async tx => {
-      await staff(tx, actor, token, this.clock(), true);
+      await staff(tx, actor, token, this.clock, true);
       const row = await tx.user.findFirst({ where: { id, role: "AGENT" }, include: agentInclude });
       if (!row) throw missing(); return agentProjection(row, this.clock());
     }, options);
@@ -45,7 +45,7 @@ export class AdministrationService {
       const target = await tx.user.findUnique({ where: { id }, select: { role: true } });
       if (target?.role !== "AGENT") throw missing();
       await featuredLock(tx); await lockUsers(tx, [actor.id, id]);
-      const now = this.clock(); await staff(tx, actor, token, now, true);
+      const now = this.clock(); await staff(tx, actor, token, this.clock, true);
       const row = await tx.user.findFirst({ where: { id, role: "AGENT" }, include: agentInclude });
       if (!row) throw missing();
       precondition(agentProjection(row, now).etag, ifMatch);
@@ -76,7 +76,7 @@ export class AdministrationService {
   }
   async settings(actor: CurrentUser, token: string) {
     return this.db.$transaction(async tx => {
-      await staff(tx, actor, token, this.clock(), true);
+      await staff(tx, actor, token, this.clock, true);
       const row = await tx.siteSettings.findUnique({ where: { id: 1 } });
       if (!row) throw new ApiError(503, "SETTINGS_UNAVAILABLE", "Initialize website settings before use.");
       return settingsProjection(row);
@@ -86,7 +86,7 @@ export class AdministrationService {
     const data = parseInput(settingsPatch, input);
     return this.db.$transaction(async tx => {
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(706003::bigint)`;
-      await staff(tx, actor, token, this.clock(), true);
+      await staff(tx, actor, token, this.clock, true);
       await tx.$queryRaw`SELECT id FROM "SiteSettings" WHERE id = 1 FOR UPDATE`;
       const row = await tx.siteSettings.findUnique({ where: { id: 1 } });
       if (!row) throw new ApiError(503, "SETTINGS_UNAVAILABLE", "Initialize website settings before use.");
@@ -100,7 +100,7 @@ export class AdministrationService {
   async amenities(actor: CurrentUser, token: string, params: URLSearchParams) {
     const query = parseAmenityQuery(params);
     return this.db.$transaction(async tx => {
-      await staff(tx, actor, token, this.clock(), true);
+      await staff(tx, actor, token, this.clock, true);
       const where = query.isActive ? { isActive: query.isActive === "true" } : {};
       const rows = await tx.amenity.findMany({ where, orderBy: [{ name: "asc" }, { id: "asc" }], take: query.pageSize, skip: (query.page - 1) * query.pageSize });
       return { data: rows.map(amenityProjection), pagination: pagination(query.page, query.pageSize, await tx.amenity.count({ where })) };
@@ -110,7 +110,7 @@ export class AdministrationService {
     const data = parseInput(amenityCreate, input);
     try { return await this.db.$transaction(async tx => {
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(706004::bigint)`;
-      await staff(tx, actor, token, this.clock(), true);
+      await staff(tx, actor, token, this.clock, true);
       if (await tx.amenity.count({ where: { name: { equals: data.name, mode: "insensitive" } } })) throw new ApiError(409, "NAME_IN_USE", "An amenity with this name already exists.");
       const row = await tx.amenity.create({ data });
       await tx.auditLog.create({ data: { actorId: actor.id, action: "AMENITY_CREATED", subjectType: "AMENITY", subjectReference: row.id, summary: "Amenity created." } });
@@ -121,7 +121,7 @@ export class AdministrationService {
     const id = parseId(inputId), data = parseInput(amenityPatch, input);
     try { return await this.db.$transaction(async tx => {
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(706004::bigint)`;
-      await staff(tx, actor, token, this.clock(), true);
+      await staff(tx, actor, token, this.clock, true);
       await tx.$queryRaw`SELECT id FROM "Amenity" WHERE id = ${id}::uuid FOR UPDATE`;
       const row = await tx.amenity.findUnique({ where: { id } }); if (!row) throw missing();
       precondition(amenityProjection(row).etag, ifMatch);
@@ -134,7 +134,7 @@ export class AdministrationService {
   async auditLogs(actor: CurrentUser, token: string, params: URLSearchParams) {
     const query = parseAuditQuery(params);
     return this.db.$transaction(async tx => {
-      await staff(tx, actor, token, this.clock(), true);
+      await staff(tx, actor, token, this.clock, true);
       const where: Prisma.AuditLogWhereInput = { actorId: query.actorId, action: query.action, subjectType: query.subjectType, subjectReference: query.subjectReference,
         createdAt: { ...(query.from ? { gte: new Date(query.from) } : {}), ...(query.to ? { lt: new Date(query.to) } : {}) } };
       const rows = await tx.auditLog.findMany({ where, select: { id: true, actorId: true, action: true, subjectType: true, subjectReference: true, summary: true, createdAt: true },

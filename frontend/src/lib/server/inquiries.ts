@@ -14,7 +14,7 @@ function fields(input: unknown, keys: string[]) {
   }
   return result;
 }
-function inquiry(value: unknown) {
+export function inquiry(value: unknown) {
   if (!object(value) || !["NEW", "CONTACTED", "VIEWING_SCHEDULED", "CLOSED"].includes(String(value.status))) throw new Error("Invalid inquiry status");
   return { ...fields(value, ["id", "propertyId", "name", "phone", "email", "message", "inquiryType", "preferredViewingDate", "preferredViewingTimeSlot", "consentAcceptedAt", "status", "anonymizedAt", "createdAt", "updatedAt", "etag"]),
     propertySnapshot: value.propertySnapshot === null ? null : fields(value.propertySnapshot, ["title", "slug", "reference"]) };

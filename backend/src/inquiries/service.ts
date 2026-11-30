@@ -57,7 +57,7 @@ export class InquiryService {
     return { id: result.id, status: "NEW" as const, message: "Your inquiry has been received." };
   }
   private async authorized(tx: Prisma.TransactionClient, actor: CurrentUser, token: string, id: string, admin = false) {
-    const user = await staff(tx, actor, token, this.clock(), admin);
+    const user = await staff(tx, actor, token, this.clock, admin);
     const scope = await lockInquiry(tx, id);
     if (user.role !== "ADMINISTRATOR" && scope.ownerId !== user.id) throw notFound();
     return scope.row;
@@ -69,7 +69,7 @@ export class InquiryService {
   async list(actor: CurrentUser, token: string, params: URLSearchParams, admin = false) {
     const query = parseList(params, admin);
     return this.db.$transaction(async tx => {
-      const user = await staff(tx, actor, token, this.clock(), admin);
+      const user = await staff(tx, actor, token, this.clock, admin);
       if (!admin && user.role !== "AGENT") throw new ApiError(403, "FORBIDDEN", "An Agent account is required.");
       if (!admin && query.propertyId && !await tx.property.findFirst({ where: { id: query.propertyId, ownerId: user.id }, select: { id: true } })) throw notFound();
       const where: Prisma.InquiryWhereInput = { status: query.status, propertyId: query.propertyId, inquiryType: query.inquiryType,

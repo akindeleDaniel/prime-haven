@@ -50,7 +50,7 @@ export class InquiryPrivacyService {
   async deleteVerified(actor: CurrentUser, token: string, inputId: unknown, input: unknown, ifMatch?: string) {
     const id = parseId(inputId), data = parseInput(deletionSchema, input);
     await this.db.$transaction(async tx => {
-      await staff(tx, actor, token, this.clock(), true);
+      await staff(tx, actor, token, this.clock, true);
       const { row } = await lockInquiry(tx, id);
       precondition(inquiryEtag(row), ifMatch);
       const consumed = await tx.inquiryDeletionVerification.deleteMany({ where: { referenceHash: hashToken(data.verification.reference), inquiryId: id, administratorId: actor.id, inquiryVersion: row.version, expiresAt: { gt: this.clock() } } });

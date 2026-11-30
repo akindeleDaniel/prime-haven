@@ -3,7 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
-type Operation = "sign-in" | "sign-out" | "me" | "create-agent" | "resend-invitation" | "accept-invitation" | "password-reset-requests" | "password-resets" | "change-password";
+type Operation = "profile" | "photo" | "sign-in" | "sign-out" | "me" | "create-agent" | "resend-invitation" | "accept-invitation" | "password-reset-requests" | "password-resets" | "change-password";
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 export const NO_STORE = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Vary": "Cookie" };
 
@@ -58,6 +58,7 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
   let config: ReturnType<typeof configuration>;
   try { config = configuration(); } catch { return failure(503, "SERVICE_UNAVAILABLE", "Authentication is not configured."); }
   const mutate = operation !== "me";
+  const photo = operation === "photo";
   const adminOperation = operation === "create-agent" || operation === "resend-invitation";
   const origin = request.headers.get("origin");
   const fetchSite = request.headers.get("sec-fetch-site");
@@ -66,28 +67,36 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
     return failure(403, "CSRF_REJECTED", "Request origin could not be verified.");
   }
   if (request.nextUrl.search) return failure(400, "INVALID_REQUEST", "Query parameters are not supported.");
-  if (mutate && request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
-    return failure(415, "UNSUPPORTED_MEDIA_TYPE", "Use application/json.");
+  if (mutate && request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== (photo ? "multipart/form-data" : "application/json")) {
+    return failure(415, "UNSUPPORTED_MEDIA_TYPE", photo ? "Use multipart/form-data." : "Use application/json.");
   }
   const cookieOccurrences = (request.headers.get("cookie") ?? "").split(";").filter(part => part.trim().split("=", 1)[0] === config.cookie).length;
   const cookies = request.cookies.getAll(config.cookie);
   if (cookieOccurrences > 1) return failure(400, "INVALID_REQUEST", "Ambiguous session cookie.");
   const candidate = cookies[0]?.value;
   const token = candidate && TOKEN.test(candidate) ? candidate : undefined;
-  let body: string | undefined;
-  try { if (mutate) body = await boundedBody(request); }
+  let body: string | Uint8Array<ArrayBuffer> | undefined;
+  try {
+    if (photo) {
+      const reader = request.body?.getReader(), chunks: Uint8Array[] = []; let size = 0;
+      if (!reader) return failure(400, "INVALID_REQUEST", "A file is required.");
+      while (true) { const part = await reader.read(); if (part.done) break; size += part.value.length;
+        if (size > 5016384) { await reader.cancel(); throw new RangeError("Body too large"); } chunks.push(part.value); }
+      body = new Uint8Array(Buffer.concat(chunks));
+    } else if (mutate) body = await boundedBody(request);
+  }
   catch (error) { return error instanceof RangeError ? failure(413, "PAYLOAD_TOO_LARGE", "Request body is too large.") : failure(400, "INVALID_REQUEST", "Invalid request body."); }
 
   const headers = new Headers({ "X-BFF-Key": config.key });
-  if (operation === "resend-invitation" && request.headers.get("if-match")) headers.set("If-Match", request.headers.get("if-match")!);
+  if (["resend-invitation", "profile", "photo"].includes(operation) && request.headers.get("if-match")) headers.set("If-Match", request.headers.get("if-match")!);
   // No inbound Authorization, Cookie, forwarding headers or caller-selected URL is relayed.
   if (token && !["accept-invitation", "password-reset-requests", "password-resets"].includes(operation)) headers.set("Authorization", `Bearer ${token}`);
   if (mutate) {
     headers.set("Origin", config.origin);
     headers.set("X-Prime-Haven-CSRF", "1");
-    headers.set("Content-Type", "application/json");
+    headers.set("Content-Type", photo ? request.headers.get("content-type")! : "application/json");
   }
-  const routePath = operation === "me" ? "/me"
+  const routePath = operation === "me" || operation === "profile" ? "/me" : photo ? "/me/photo"
     : operation === "change-password" ? "/me/password"
     : operation === "create-agent" ? "/admin/agents"
       : operation === "resend-invitation" ? `/admin/agents/${agentId ?? ""}/invitations`
@@ -98,8 +107,8 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
   const path = routePath;
   let upstream: Response;
   try {
-    upstream = await fetch(`${config.api}/api/v1${path}`, { method: operation === "change-password" ? "PUT" : mutate ? "POST" : "GET", headers, body,
-      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15_000) });
+    upstream = await fetch(`${config.api}/api/v1${path}`, { method: photo || operation === "change-password" ? "PUT" : operation === "profile" ? "PATCH" : mutate ? "POST" : "GET", headers, body,
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(photo ? 45_000 : 15_000) });
   } catch (error) {
     return error instanceof Error && error.name === "TimeoutError" ? failure(504, "UPSTREAM_TIMEOUT", "Authentication timed out.") : failure(502, "UPSTREAM_ERROR", "Authentication service is unavailable.");
   }
@@ -149,7 +158,7 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
     }
     response.cookies.set(config.cookie, created, { ...cookieOptions, expires });
   }
-  if ((["sign-out", "password-resets", "change-password"].includes(operation) && upstream.status === 204) || upstream.status === 401 && (operation === "me" || adminOperation || operation === "change-password")) {
+  if ((["sign-out", "password-resets", "change-password"].includes(operation) && upstream.status === 204) || upstream.status === 401 && (["me", "profile", "photo"].includes(operation) || adminOperation || operation === "change-password")) {
     response.cookies.set(config.cookie, "", { ...cookieOptions, expires: new Date(0), maxAge: 0 });
   }
   return response;

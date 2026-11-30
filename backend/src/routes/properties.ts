@@ -7,6 +7,15 @@ import { ApiError } from "../http/errors.js";
 
 export function propertyRouter(auth: AuthService, service: PropertyService): Router {
   const router = Router();
+  router.get("/agent/dashboard", requireAuthentication(auth), requireRoles("AGENT"), async (req, res) => {
+    if (req.originalUrl.includes("?")) throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
+    res.json({ data: await service.dashboard(currentUser(req), bearer(req)!) });
+  });
+  router.get("/properties/:id/preview", requireAuthentication(auth), requireRoles("AGENT", "ADMINISTRATOR"), async (req, res) => {
+    if (req.originalUrl.includes("?")) throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
+    res.setHeader("X-Robots-Tag", "noindex, nofollow");
+    res.json({ data: await service.preview(currentUser(req), bearer(req)!, req.params.id) });
+  });
   router.use("/agent/properties", requireAuthentication(auth), requireRoles("AGENT"));
   router.get("/agent/properties", async (request, response) => {
     response.json(await service.list(currentUser(request), bearer(request)!, new URL(request.originalUrl, "http://localhost").searchParams));

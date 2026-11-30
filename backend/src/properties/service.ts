@@ -1,3 +1,4 @@
+import { inquiryProjection } from "../inquiries/persistence.js";
 import type { PrismaClient, Prisma, NigerianState } from "../generated/prisma/client.js";
 import { ApiError } from "../http/errors.js";
 import { hashToken, type CurrentUser } from "../auth/service.js";
@@ -186,7 +187,7 @@ export class PropertyService {
       if (data.featured === true) {
         const owner = await tx.user.findUniqueOrThrow({ where: { id: previous.ownerId } });
         if (!["PUBLISHED", "UNDER_OFFER"].includes(previous.status) || !previous.slug || !previous.publishedAt || owner.role !== "AGENT" || owner.accountStatus !== "ACTIVE" || !owner.passwordActivatedAt || !owner.passwordHash)
-          throw new ApiError(409, "NOT_PUBLIC", "Only eligible public properties may be Featured.");
+          throw new ApiError(409, "INVALID_TRANSITION", "Only eligible public properties may be Featured.");
         this.complete(contentOf(previous), previous);
         if (await tx.property.count({ where: { featured: true, id: { not: id } } }) >= 6) throw new ApiError(409, "FEATURED_LIMIT", "At most six properties may be Featured.");
       }
@@ -203,7 +204,7 @@ export class PropertyService {
       const initial = await tx.property.findUnique({ where: { id }, select: { ownerId: true } });
       if (!initial) throw notFound();
       const target = await tx.user.findUnique({ where: { id: data.ownerId }, select: { role: true } });
-      if (target?.role !== "AGENT") throw new ApiError(409, "OWNER_INELIGIBLE", "Select an active, activated Agent.");
+      if (target?.role !== "AGENT") throw new ApiError(422, "OWNER_INELIGIBLE", "Select an active, activated Agent.");
       await lockUsers(tx, [actor.id, initial.ownerId, data.ownerId]);
       await this.agent(tx, actor, token, "ADMINISTRATOR");
       await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${id}::uuid FOR UPDATE`;
@@ -267,6 +268,28 @@ export class PropertyService {
   private async audit(tx: Prisma.TransactionClient, actorId: string, property: { id: string; reference: string }, action: "PROPERTY_CREATED" | "PROPERTY_EDITED" | "PROPERTY_DUPLICATED" | "PROPERTY_SUBMITTED" | "PROPERTY_APPROVED" | "PROPERTY_REJECTED" | "PROPERTY_STATUS_CHANGED") {
     await tx.auditLog.create({ data: { actorId, propertyId: property.id, action, subjectType: "PROPERTY",
       subjectReference: property.reference, summary: { PROPERTY_CREATED: "Property draft created.", PROPERTY_EDITED: "Property content saved.", PROPERTY_DUPLICATED: "Property duplicated as a new draft.", PROPERTY_SUBMITTED: "Property submitted for review.", PROPERTY_APPROVED: "Property approved for publication.", PROPERTY_REJECTED: "Property returned to draft with a reason.", PROPERTY_STATUS_CHANGED: "Property status changed." }[action] } });
+  }
+  async dashboard(actor: CurrentUser, token: string) {
+    return this.db.$transaction(async tx => {
+      await this.agent(tx, actor, token);
+      const groups = await tx.property.groupBy({ by: ["status"], where: { ownerId: actor.id, status: { not: "ARCHIVED" } }, _count: { _all: true } });
+      const countsByStatus = Object.fromEntries(["DRAFT", "PENDING_REVIEW", "PUBLISHED", "UNDER_OFFER", "CLOSED"].map(status => [status, groups.find(group => group.status === status)?._count._all ?? 0]));
+      const rejectedCount = await tx.property.count({ where: { ownerId: actor.id, status: "DRAFT", rejectionReason: { not: null } } });
+      const inquiries = await tx.inquiry.findMany({ where: { property: { ownerId: actor.id } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 5 });
+      return { countsByStatus, rejectedCount, latestInquiries: inquiries.map(row => inquiryProjection(row, new Date())) };
+    }, options);
+  }
+  async preview(actor: CurrentUser, token: string, inputId: unknown) {
+    const id = parseId(inputId);
+    return this.db.$transaction(async tx => {
+      let row: Row;
+      if (actor.role === "ADMINISTRATOR") row = await this.administratorProperty(tx, actor, token, id);
+      else { await this.agent(tx, actor, token); row = await this.owned(tx, actor.id, id); }
+      const owner = await tx.user.findUniqueOrThrow({ where: { id: row.ownerId }, select: { name: true, phone: true, photoUrl: true, biography: true } });
+      return { status: row.status, isPreview: true, content: contentOf(row), reference: row.reference,
+        gallery: row.images.map(image => ({ id: image.id, url: image.asset.deliveryUrl, width: image.asset.width, height: image.asset.height, position: image.position, isCover: image.isCover, caption: image.caption, altText: image.altText })),
+        amenities: row.amenities.map(({ amenity }) => ({ id: amenity.id, name: amenity.name })), agent: owner, conceptNotice: "Concept project: listings are fictional" };
+    }, options);
   }
   async create(actor: CurrentUser, token: string, input: unknown) {
     const data = parseInput(writeSchema, input);

@@ -136,6 +136,6 @@ export class PublicDiscoveryService {
       if (!row) throw notFound();
       const counter = await tx.propertyViewAggregate.upsert({ where: { propertyId: row.id }, create: { propertyId: row.id, viewCount: 1n }, update: { viewCount: { increment: 1 } } });
       return { viewCount: counter.viewCount.toString() };
-    }, { timeout: 15000 });
+    }, { maxWait: 15000, timeout: 15000 });
   }
 }

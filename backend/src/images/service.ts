@@ -132,28 +132,28 @@ export class ImageService {
   }
   async cleanup(limit = 25) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Cleanup batch must be 1-100.");
-    const candidates = await this.db.cloudinaryAsset.findMany({ where: { deleteAfter: { lte: this.clock() }, image: null }, orderBy: [{ deleteAfter: "asc" }, { id: "asc" }], take: limit });
+    const candidates = await this.db.cloudinaryAsset.findMany({ where: { deleteAfter: { lte: this.clock() }, image: null, profileForId: null }, orderBy: [{ deleteAfter: "asc" }, { id: "asc" }], take: limit });
     let deleted = 0, failed = 0;
     for (const candidate of candidates) {
       const claimed = await this.db.$transaction(async tx => {
+        if (!candidate.propertyId) await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${candidate.uploadedById}::uuid FOR UPDATE`;
         if (candidate.propertyId) await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${candidate.propertyId}::uuid FOR UPDATE`;
         await tx.$queryRaw`SELECT id FROM "CloudinaryAsset" WHERE id = ${candidate.id}::uuid FOR UPDATE`;
         const asset = await tx.cloudinaryAsset.findUnique({ where: { id: candidate.id }, include: { image: true } });
-        if (!asset || asset.image || !asset.deleteAfter || asset.deleteAfter > this.clock()) return null;
+        if (!asset || asset.image || asset.profileForId || !asset.deleteAfter || asset.deleteAfter > this.clock()) return null;
         if (["UPLOADING", "READY"].includes(asset.lifecycle) && asset.authorizedUntil.getTime() + 3600_000 > this.clock().getTime()) return null;
-        await tx.cloudinaryAsset.update({ where: { id: asset.id }, data: { lifecycle: "DELETE_PENDING", deletedAt: null } });
-        return asset;
+        return tx.cloudinaryAsset.update({ where: { id: asset.id }, data: { lifecycle: "DELETE_PENDING", deletedAt: null, cleanupToken: randomUUID(), deleteAfter: new Date(this.clock().getTime() + 120000) } });
       }, options);
       if (!claimed) continue;
       try {
         await this.provider.destroy(claimed.cloudinaryPublicId);
-        await this.db.cloudinaryAsset.updateMany({ where: { id: claimed.id, lifecycle: "DELETE_PENDING" }, data: {
-          lifecycle: "DELETED", deletedAt: this.clock(), lastErrorCode: null, deleteAfter: new Date(this.clock().getTime() + DAY) } });
-        deleted++;
+        const result = await this.db.cloudinaryAsset.updateMany({ where: { id: claimed.id, lifecycle: "DELETE_PENDING", cleanupToken: claimed.cleanupToken }, data: {
+          lifecycle: "DELETED", cleanupToken: null, deletedAt: this.clock(), lastErrorCode: null, deleteAfter: new Date(this.clock().getTime() + DAY) } });
+        deleted += result.count;
       } catch {
-        await this.db.cloudinaryAsset.updateMany({ where: { id: claimed.id, lifecycle: "DELETE_PENDING" }, data: {
-          lastErrorCode: "CLOUDINARY_DELETE_FAILED", deleteAfter: new Date(this.clock().getTime() + 300_000) } });
-        failed++;
+        const result = await this.db.cloudinaryAsset.updateMany({ where: { id: claimed.id, lifecycle: "DELETE_PENDING", cleanupToken: claimed.cleanupToken }, data: {
+          cleanupToken: null, lastErrorCode: "CLOUDINARY_DELETE_FAILED", deleteAfter: new Date(this.clock().getTime() + 300_000) } });
+        failed += result.count;
       }
     }
     return { examined: candidates.length, deleted, failed };

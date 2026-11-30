@@ -6,7 +6,7 @@ import { CloudinaryHttpProvider } from "../src/images/cloudinary.js";
 try {
   await confirmLocalDevelopmentDatabase(prisma, process.env.DATABASE_URL!);
   if (!process.argv.includes("--execute")) {
-    console.log(JSON.stringify({ due: await prisma.cloudinaryAsset.count({ where: { deleteAfter: { lte: new Date() }, image: null } }), executed: false }));
+    console.log(JSON.stringify({ due: await prisma.cloudinaryAsset.count({ where: { deleteAfter: { lte: new Date() }, image: null, profileForId: null } }), executed: false }));
   } else {
     console.log(JSON.stringify(await new ImageService(prisma, new CloudinaryHttpProvider(), process.env.BFF_SHARED_SECRET!).cleanup()));
   }

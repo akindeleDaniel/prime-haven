@@ -26,7 +26,7 @@ export class InquiryNotifications {
   }
   private async prepare(inquiryId: string, id: string, retry?: { actor: CurrentUser; token: string; acknowledge: boolean }) {
     return this.db.$transaction(async tx => {
-      if (retry) await staff(tx, retry.actor, retry.token, this.clock(), true);
+      if (retry) await staff(tx, retry.actor, retry.token, this.clock, true);
       const { row, ownerId } = await lockInquiry(tx, inquiryId, true);
       const now = this.clock();
       ensurePrivateWritable(row, now);
@@ -103,7 +103,7 @@ export class InquiryNotifications {
   async list(actor: CurrentUser, token: string, inputId: unknown) {
     const id = parseId(inputId);
     return this.db.$transaction(async tx => {
-      const now = this.clock(); await staff(tx, actor, token, now, true); await lockInquiry(tx, id);
+      const now = this.clock(); await staff(tx, actor, token, this.clock, true); await lockInquiry(tx, id);
       await tx.inquiryNotification.updateMany({ where: { inquiryId: id, status: "SENDING", startedAt: { lte: new Date(now.getTime() - RECOVERY_MS) } },
         data: { status: "UNKNOWN", sendToken: null, lastErrorCode: "DELIVERY_UNCERTAIN" } });
       return (await tx.inquiryNotification.findMany({ where: { inquiryId: id }, orderBy: { recipientKind: "asc" }, take: 3 })).map(notificationProjection);

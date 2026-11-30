@@ -27,7 +27,7 @@ function signed(parameters: Record<string, string>, secret: string) {
 export class CloudinaryHttpProvider implements CloudinaryProvider {
   async upload(publicId: string, bytes: Buffer): Promise<void> {
     const settings = config();
-    const parameters = { public_id: publicId, asset_folder: "properties", overwrite: "false", allowed_formats: "jpg,png,webp", timestamp: String(Math.floor(Date.now() / 1000)) };
+    const parameters = { public_id: publicId, asset_folder: publicId.startsWith("profiles/") ? "profiles" : "properties", overwrite: "false", allowed_formats: "jpg,png,webp", timestamp: String(Math.floor(Date.now() / 1000)) };
     const form = new FormData();
     for (const [key, value] of Object.entries(parameters)) form.set(key, value);
     form.set("api_key", settings.key); form.set("signature", signed(parameters, settings.secret));

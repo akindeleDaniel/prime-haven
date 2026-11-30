@@ -1,3 +1,4 @@
+import { ProfileService } from "../src/auth/profile.js";
 import { initializeFictionalSettings } from "../src/admin/settings.js";
 import { AdministrationService } from "../src/admin/service.js";
 import "dotenv/config";
@@ -81,7 +82,7 @@ before(async () => {
   namespaceCreated = true;
   url.searchParams.set("schema", schema);
   db = createDatabaseClient(url.toString());
-  for (const migration of ["20261127010000_auth_foundation", "20261127020000_agent_invitations", "20261128010000_password_recovery", "20261128020000_property_drafts", "20261128030000_property_images", "20261128040000_property_moderation", "20261128050000_public_discovery", "20261129010000_inquiries", "20261129020000_administration", "20261129030000_inquiry_privacy"]) {
+  for (const migration of ["20261127010000_auth_foundation", "20261127020000_agent_invitations", "20261128010000_password_recovery", "20261128020000_property_drafts", "20261128030000_property_images", "20261128040000_property_moderation", "20261128050000_public_discovery", "20261129010000_inquiries", "20261129020000_administration", "20261129030000_inquiry_privacy", "20261130010000_backend_stabilization"]) {
     const sql = await readFile(`prisma/migrations/${migration}/migration.sql`, "utf8");
     for (const statement of sql.split(";").filter(part => part.trim())) await db.$executeRawUnsafe(statement);
   }
@@ -100,7 +101,7 @@ before(async () => {
   adminId = created[0].value;
   images = new ImageService(db, cloudinary, key, () => new Date(imageTime));
   inquiries = new InquiryService(db, key, { sendInquiry: async () => {} }, () => new Date(time));
-  backend = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, service, new PropertyService(db), images, new PublicDiscoveryService(db), inquiries, new AdministrationService(db, () => new Date(time))));
+  backend = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, service, new PropertyService(db), images, new PublicDiscoveryService(db), inquiries, new AdministrationService(db, () => new Date(time)), new ProfileService(db, cloudinary)));
   api = await listen(backend);
 }, { timeout: 30_000 });
 
@@ -176,6 +177,9 @@ test("login/me/logout use a hashed opaque token and only safe response fields", 
   assert.equal((await apiFetch("/auth/sign-out", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: "{}" })).status, 204);
   assert.equal((await apiFetch("/me", { headers: { Authorization: `Bearer ${token}` } })).status, 401);
   assert.equal((await apiFetch("/auth/sign-out", { method: "POST", body: "{}" })).status, 204);
+  const events = await db.auditLog.findMany({ where: { affectedUserId: adminId, action: { in: ["SIGN_IN_SUCCEEDED", "SIGNED_OUT"] } } });
+  assert(events.some(event => event.action === "SIGN_IN_SUCCEEDED")); assert(events.some(event => event.action === "SIGNED_OUT"));
+  assert(!JSON.stringify(events).includes(token)); assert(!JSON.stringify(events).includes("admin@example.test"));
 });
 
 test("five concurrent failures persist a 15-minute lock; expiry resets failures", async () => {
@@ -302,7 +306,7 @@ test("resending revokes prior invitation and acceptance activates exactly once",
   assert(acceptedUser.passwordActivatedAt);
   assert.equal(await db.auditLog.count({ where: { affectedUserId: firstAgent.id, action: "PASSWORD_ACTIVATED" } }), 1);
   assert.equal((await service.login(acceptedUser.email, password)).user.id, acceptedUser.id);
-  await assert.rejects(service.resendAgentInvitation(adminSession.user.id, firstAgent.id), denied(409));
+  await assert.rejects(service.resendAgentInvitation(adminSession.user.id, firstAgent.id, undefined, adminSession.token), denied(409));
 });
 
 test("expired or deactivated invitations cannot activate an account", async () => {
@@ -355,6 +359,9 @@ test("Express rejects hostile origin/transport, unexpected keys, malformed JSON/
     assert(!JSON.stringify(error).includes("test-password"));
   }
   assert.equal((await apiFetch("/me?role=ADMINISTRATOR")).status, 400);
+  const encodingHeaders: Record<string, string>[] = [{"Content-Type":"application/json;charset=iso-8859-1"}, {"Content-Encoding":"unsupported"}];
+  for (const headers of encodingHeaders)
+    assert.equal((await apiFetch("/auth/sign-in", {method:"POST",headers,body:"{}"})).status,415);
   assert.equal((await apiFetch("/auth/sign-in", { method: "POST", body: JSON.stringify({ padding: "x".repeat(9000) }) })).status, 413);
 });
 
@@ -926,6 +933,21 @@ test("real Next BFF sets secure host-only cookie, strips secrets, enforces CSRF 
   assert.equal(propertyRead.status,200); assert.match(propertyRead.headers.get("Cache-Control")!,/no-store/);
   const propertyEdit = await fetch(bff+"/api/v1/agent/properties/"+propertyDraft.id,{method:"PATCH",headers:{...propertyHeaders,"If-Match":propertyDraft.etag},body:JSON.stringify({content:{priceNaira:"123456789012345"}})});
   assert.equal(propertyEdit.status,200); assert.equal((await propertyEdit.json()).data.content.priceNaira,"123456789012345");
+  const dashboard = await fetch(bff+"/api/v1/agent/dashboard", {headers:propertyHeaders});
+  assert.equal(dashboard.status,200); assert.equal((await dashboard.json()).data.countsByStatus.DRAFT,1);
+  const preview = await fetch(bff+"/api/v1/properties/"+propertyDraft.id+"/preview", {headers:propertyHeaders});
+  assert.equal(preview.status,200); assert.equal(preview.headers.get("X-Robots-Tag"),"noindex, nofollow");
+  assert.equal((await preview.json()).data.isPreview,true);
+  const ownProfile = await fetch(bff+"/api/v1/me", {headers:propertyHeaders});
+  const profileHeaders = {...propertyHeaders,"If-Match":ownProfile.headers.get("ETag")!};
+  assert.equal((await fetch(bff+"/api/v1/me",{method:"PATCH",headers:{...profileHeaders,Origin:"https://evil.test"},body:JSON.stringify({biography:"Fictional profile"})})).status,403);
+  const profileUpdate = await fetch(bff+"/api/v1/me",{method:"PATCH",headers:profileHeaders,body:JSON.stringify({biography:"Fictional profile"})});
+  assert.equal(profileUpdate.status,200); assert.equal((await profileUpdate.json()).data.biography,"Fictional profile");
+  const photoBytes = await sharp({create:{width:2,height:2,channels:3,background:"#334455"}}).png().toBuffer();
+  const photoForm = new FormData(); photoForm.set("file",new Blob([new Uint8Array(photoBytes)],{type:"image/png"}),"portrait.png");
+  const photoHeaders = {Origin:origin,"X-Prime-Haven-CSRF":"1",Cookie:propertyCookie,"If-Match":profileUpdate.headers.get("ETag")!};
+  const photoUpload = await fetch(bff+"/api/v1/me/photo",{method:"PUT",headers:photoHeaders,body:photoForm});
+  assert.equal(photoUpload.status,200); assert((await photoUpload.json()).data.photoUrl); assert.equal(photoUpload.headers.get("X-Session-Token"),null);
   const propertyCopy = await fetch(bff+"/api/v1/agent/properties/"+propertyDraft.id+"/duplicates",{method:"POST",headers:propertyHeaders,body:"{}"});
   assert.equal(propertyCopy.status,201);
   const propertyList = await fetch(bff+"/api/v1/agent/properties?status=DRAFT&pageSize=1",{headers:propertyHeaders});

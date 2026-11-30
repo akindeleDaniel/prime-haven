@@ -83,8 +83,10 @@ From `frontend`: `npm run lint`, `npx tsc --noEmit`, `npm run build`.
 Then from `backend`: `npm run type-check`, `npm run type-check:tools`, `npm run build`, `npm test`.
 On Windows PowerShell with scripts disabled, use `npm.cmd`/`npx.cmd` for these commands.
 Tests require local PostgreSQL and the built frontend. They launch real Express/Next servers with ephemeral
-credentials, apply the authentication migration in a fresh random `auth_test_*` schema and drop only that
-schema afterward. They never truncate/reset the public schema or create a persistent demo administrator.
+credentials, apply all migrations in fresh random test schemas and drop only those schemas afterward.
+The migration/restore test additionally creates two fresh random local databases, runs Prisma Migrate,
+round-trips a fictional fixture using pg_dump/pg_restore, then removes only those test databases.
+It requires local CREATEDB permission plus PostgreSQL client tools. They never truncate/reset the public schema or create a persistent demo administrator.
 
 The coarse request limiter allows 30 sign-in requests/minute per actual backend socket address per process;
 BFF clients share a bucket, and caller forwarding headers are ignored. Persistent five-failure/15-minute
@@ -92,9 +94,8 @@ account lockout is serialized in PostgreSQL across instances. Deployment-wide ab
 still require provider-specific verification. Bcrypt cost 12 uses a minimum of 10 characters and maximum
 of 72 UTF-8 bytes; oversized passwords are rejected rather than truncated
 ([bcrypt documentation](https://github.com/dcodeIO/bcrypt.js)). Security logs contain only event codes,
-opaque IDs where appropriate and timestamps. Persistent domain AuditLog and remaining PH-AUTH-001 flows
-remain partially implemented: account creation/activation and password recovery/change events persist;
-administrator audit browsing is implemented; profile/security-event coverage and roadmap acceptance remain separate. This does not establish full roadmap acceptance.
+opaque IDs where appropriate and timestamps. Persistent AuditLog includes account activation, password recovery/change, profile updates and sign-in/out events;
+administrator audit browsing is implemented. Roadmap acceptance remains separate. This does not establish full roadmap acceptance.
 
 ### Inquiry delivery operations
 
@@ -102,7 +103,7 @@ Inquiry storage commits before initial email delivery. Inquiry notifications reu
 
 Administrators inspect per-inquiry notifications through the approved API: sends interrupted for over two minutes become UNKNOWN; Pending records older than two minutes can be manually recovered. UNKNOWN retries require explicit acknowledgement of possible duplicate delivery. Retry resolves the current property owner; already dispatched mail cannot be recalled. No automatic retry scheduler is installed.
 
-Duplicate protection uses contextual HMACs derived from BFF_SHARED_SECRET. Before rotating that secret, pause/drain inquiry admission for ten minutes so live guards cannot be bypassed. Future retention/deletion work must follow the parent-lock and token-cancellation protocol documented in DOC-08 Section 1.12. Automated anonymisation and verified deletion are not enabled by this slice.
+Duplicate protection uses contextual HMACs derived from BFF_SHARED_SECRET. Before rotating that secret, pause/drain inquiry admission for ten minutes so live guards cannot be bypassed. Retention/deletion follow the parent-lock and token-cancellation protocol in DOC-08 Sections 1.12 and 1.14. See the current privacy commands below.
 
 ### Administration operations
 
@@ -130,3 +131,15 @@ Commands default to confirmed named local development/test PostgreSQL. For a sep
 Keep deletion/anonymisation references for the entire restorable-backup horizon, even if longer than ordinary audit retention. `npm run privacy:export -- --output <protected-new-file.jsonl>` writes a consistent, read-only snapshot containing only inquiry UUID, action and event timestamp, with a completion marker. It refuses to overwrite an existing file. Maintain current protected copies outside the primary database/its backups; an old or missing ledger cannot recover privacy changes that occurred after its export. The independent storage destination and export schedule remain deployment operations, without provisioning here.
 
 Restore into an isolated schema named `restore_<name>`, with traffic, retention timers and all notification senders stopped; select that schema in the maintenance DATABASE_URL. Use `npm run privacy:restore -- --ledger <trusted-latest-file.jsonl> --isolated-restore` to validate the full ledger without writes. After checking the target and ledger coverage, append `--execute` to replay privacy references and drain due cleanup. This command refuses the public schema and NODE_ENV=production. Repeated/interrupted replay is safe. Only release the restored environment after reconciliation and the remaining backup/media checks. Never resume notifications directly from an unreconciled backup. Already-dispatched mail cannot be recalled.
+
+### Backend integration review - 30 November 2026
+
+Own-profile PATCH /me and bounded multipart PUT /me/photo use the existing cookie/CSRF and If-Match contract. Profile photos have separate server-generated profiles/ IDs, actual-content/provider verification, and a unique active user attachment on CloudinaryAsset; they cannot enter a property gallery. Replacements/removal retire old assets for the existing cleanup command. External failures preserve the old photo. Cleanup uses two-minute claim leases and fencing tokens; concurrent or interrupted passes cannot overwrite newer results. No provider call occurs inside a database transaction.
+
+GET /agent/dashboard returns countsByStatus (five non-Archived statuses), rejectedCount and at most five latestInquiries. GET /properties/{id}/preview is current-owner/Admin-only, no-store/noindex and returns only the approved Preview projection, including partial Draft content. These are non-visual handlers, not frontend pages.
+
+The additive backend-stabilization migration is verified in fresh databases. It was applied to confirmed local prime_haven_dev through the existing backup-first npm run db:migrate:local procedure; twelve migrations are current. Use that guarded procedure for other authorized local development installations. No existing development data was used for the restore drill.
+
+The Prisma 7.10.1 / pg 8.x relation-query overlap warning is traced to the upstream transaction interpreter ([Prisma issue 30925](https://github.com/prisma/orm/issues/30925)); it is not suppressed or patched in node_modules. Keep pg below 9 and verify an upstream fix before upgrading. Existing dependencies are retained because they support runtime, adapter or build/test tooling.
+
+Deployment remains separate: verify HTTPS/origins/cookies, shared abuse limits, runtime versus migration privileges, provider configuration, independent privacy-ledger exports, cleanup execution and recovery. In particular, Vercel's default 4.5 MB request limit cannot carry every approved 5,000,000-byte image. Its [20 MiB body beta](https://vercel.com/changelog/vercel-functions-now-support-request-bodies-up-to-20mib) requires 4 GB performance memory and deployment eligibility/cost review. No plan/provider/architecture change is selected or provisioned here.

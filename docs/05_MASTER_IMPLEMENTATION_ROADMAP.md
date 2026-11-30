@@ -2,7 +2,7 @@
 
 **Baseline:** [FRS v1.3](01_REQUIREMENTS_BASELINE_FRS_v1.2.md) and [38 approved REV decisions](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md)
 
-**Updated:** 28 November 2026
+**Updated:** 30 November 2026
 
 **Authority:** Canonical task IDs, dependencies and status. DOC-03 maps requirements to these tasks; it does not maintain another competing phase sequence.
 
@@ -112,6 +112,14 @@ The owner authorized the remaining PH-INQ-001 privacy backend, resolving scoped 
 - Added consistent protected privacy-ledger export and isolated restore validation/replay/due-cleanup commands. References must be kept independently and current through the full backup horizon; no traffic/senders resume before reconciliation. Already-dispatched provider calls cannot be recalled. Independent storage/export scheduling/provider recovery drill remain deployment operations, not claimed verified by local replay.
 - Migration `20261129030000_inquiry_privacy` adds only verification-capability storage, a UTC due-expression index and nullable duplicate-guard linkage. Applied to confirmed local `prime_haven_dev` after the existing pg_dump backup procedure. Eleven migrations current; empty live/schema diff. Existing development inquiry/note/notification/guard counts were zero and remained unprocessed; verification mutations used isolated temporary test schemas only. No real provider calls, data reset or prior migration edits.
 - Verification: **87/87** full regression tests passed, followed by **12/12** expanded privacy tests, **11/11** inquiry regressions and **1/1** built BFF integration check (exact/leap boundaries, text/claims/audit erasure, permitted history, authorization/proof expiry/scope/single use/staleness, concurrent cleanup/deletion, rollback/recovery, in-flight fencing, bounded task overlap and complete-ledger isolated restore). Frontend lint/TypeScript/production build, backend source/tools/tests TypeScript/build, Prisma validation/migration status/schema comparison and Git diff checks passed. Local retention command was verified only in dry-run mode. Existing Prisma/pg deprecation warning remains non-failing.
+
+### Final backend review and stabilization - 30 November 2026
+
+- Reviewed approved backend contracts/requirements and the existing implementation. Completed missing A08/A09 own-profile/photo, L01 dashboard and L10 private preview plus explicit non-visual BFF handlers; no UI or product scope change.
+- Corrected post-lock session expiry and invitation revocation checks, persistent sanitized sign-in/out audit events, concurrent image-cleanup lease/completion fencing, bounded concurrent view-counter waits, unsupported parser encoding status and two moderation error-contract mismatches. Profile photos use separate server-generated scope with verified content/metadata and recoverable cleanup; current images remain unchanged on provider failure.
+- Added additive migration 20261130010000_backend_stabilization. Verified all migrations with real Prisma deploy/redeploy, empty schema comparison and pg_dump/pg_restore into two fresh random local test databases, removed after checks. Applied only to confirmed prime_haven_dev after the existing guarded backup procedure; twelve migrations current. No reset, retained-record anonymisation/deletion, live email/media operation, staging, commit or deployment.
+- Local full regression suite: 97/97 passed, including real built Next BFF checks, mocked providers, privacy replay and new security/concurrency regressions. Backend source/tools/tests TypeScript/build, frontend lint/TypeScript/build, Prisma validation/schema comparison and Git diff checks passed. This is local implementation evidence, not owner acceptance or provider/load certification.
+- Prisma/pg warning traces to upstream parallel relation queries in an interactive transaction (Prisma issue 30925); installed pg remains 8.x, with no suppressed warning or dependency patch. R-029 records the default Vercel upload-body conflict and larger-body beta plan requirements. Production transport/provider checks, shared abuse controls, least-privilege credentials, independent privacy-ledger coverage and authorized cleanup remain operational gates. Frontend work remains subject to Figma-first approval.
 
 ## 2. ID reconciliation and phase ownership
 

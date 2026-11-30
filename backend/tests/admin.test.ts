@@ -1,3 +1,6 @@
+import sharp from "sharp";
+import { ProfileService, meEtag } from "../src/auth/profile.js";
+import { MockCloudinary } from "./cloudinary.mock.js";
 import "dotenv/config";
 import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -21,6 +24,8 @@ import { ImageService } from "../src/images/service.js";
 const schema = `admin_test_${randomBytes(8).toString("hex")}`, key = randomBytes(32).toString("hex"), origin = "https://prime-haven.test";
 let db: ReturnType<typeof createDatabaseClient>, service: AdministrationService, properties: PropertyService, inquiries: InquiryService, auth: AuthService, server: Server, api: string, created = false;
 let admin: Awaited<ReturnType<typeof account>>, admin2: typeof admin, agent: typeof admin, other: typeof admin;
+const cloudinary = new MockCloudinary();
+let profiles: ProfileService;
 let failMail = false;
 const mail: InquiryEmail[] = [];
 const denied = (status: number) => (error: unknown) => error instanceof ApiError && error.status === status;
@@ -52,7 +57,8 @@ before(async () => {
   service = new AdministrationService(db); properties = new PropertyService(db);
   auth = new AuthService(db, () => new Date(), { sendInvitation: async () => {}, sendPasswordReset: async () => {} });
   inquiries = new InquiryService(db, key, { sendInquiry: async value => { if (failMail) throw new Error("Mock failure"); mail.push(value); } });
-  server = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, auth, properties, undefined, new PublicDiscoveryService(db), inquiries, service));
+  profiles = new ProfileService(db, cloudinary);
+  server = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, auth, properties, undefined, new PublicDiscoveryService(db), inquiries, service, profiles));
   server.listen(0, "127.0.0.1"); await once(server, "listening"); const address = server.address(); assert(address && typeof address !== "string"); api = `http://127.0.0.1:${address.port}/api/v1`;
 }, { timeout: 60000 });
 after(async () => {
@@ -181,9 +187,9 @@ test("audit browsing filters immutable safe records with stable bounded paginati
 });
 
 test("invitation resend requires the current account ETag and concurrent replacement succeeds once", async () => {
-  const created = await auth.createAgent(admin.user.id, { name: "Fictional invited agent", email: "invited@example.test", phone: "+2348000000007" });
-  await assert.rejects(auth.resendAgentInvitation(admin.user.id, created.agent.id), denied(428));
-  const results = await Promise.allSettled([auth.resendAgentInvitation(admin.user.id, created.agent.id, created.agent.etag), auth.resendAgentInvitation(admin2.user.id, created.agent.id, created.agent.etag)]);
+  const created = await auth.createAgent(admin.user.id, { name: "Fictional invited agent", email: "invited@example.test", phone: "+2348000000007" }, admin.token);
+  await assert.rejects(auth.resendAgentInvitation(admin.user.id, created.agent.id, undefined, admin.token), denied(428));
+  const results = await Promise.allSettled([auth.resendAgentInvitation(admin.user.id, created.agent.id, created.agent.etag, admin.token), auth.resendAgentInvitation(admin2.user.id, created.agent.id, created.agent.etag, admin2.token)]);
   assert.equal(results.filter(row => row.status === "fulfilled").length, 1); assert(results.some(row => row.status === "rejected" && denied(412)(row.reason)));
   assert.equal(await db.invitation.count({ where: { userId: created.agent.id, revokedAt: null, consumedAt: null } }), 1);
   const current = await service.agent(...args(admin), created.agent.id); assert.notEqual(current.etag, created.agent.etag);
@@ -213,4 +219,108 @@ test("HTTP deletion accepts no body, rejects supplied JSON and enforces precondi
   assert.equal((await request(`/admin/properties/${property.id}`, admin, { method: "DELETE", body: "{}", headers: { "If-Match": property.etag } })).status, 400);
   assert.equal((await request(`/admin/properties/${property.id}`, admin, { method: "DELETE" })).status, 428);
   assert.equal((await request(`/admin/properties/${property.id}`, admin, { method: "DELETE", headers: { "If-Match": property.etag } })).status, 204);
+});
+
+
+test("own profile is allowlisted, version checked, safely audited and cannot change email or role", async () => {
+  const actor = await account("AGENT"), before = meEtag(actor.user);
+  assert.equal((await request("/me", undefined, { method: "PATCH", body: JSON.stringify({ name: "Example" }) })).status, 401);
+  for (const body of [{ email: "other@example.test" }, { role: "ADMINISTRATOR" }, { photoUrl: "https://evil.test/photo.jpg" }])
+    await assert.rejects(profiles.update(...args(actor), body, before), denied("photoUrl" in body ? 422 : 400));
+  await assert.rejects(profiles.update(...args(actor), { biography: "Example biography" }), denied(428));
+  const attempts = await Promise.allSettled([profiles.update(...args(actor), { name: "Fictional profile name" }, before), profiles.update(...args(actor), { phone: "+2348000000022" }, before)]);
+  assert.equal(attempts.filter(row => row.status === "fulfilled").length, 1); assert(attempts.some(row => row.status === "rejected" && denied(412)(row.reason)));
+  const current = publicUser(await db.user.findUniqueOrThrow({ where: { id: actor.user.id } }));
+  const response = await request("/me", actor, { method: "PATCH", headers: { "If-Match": meEtag(current) }, body: JSON.stringify({ biography: "Fictional biography" }) });
+  assert.equal(response.status, 200); assert.equal((await response.json()).data.biography, "Fictional biography");
+  const audits = await db.auditLog.findMany({ where: { affectedUserId: actor.user.id, action: "PROFILE_UPDATED" } });
+  assert.equal(audits.length, 2); assert(!JSON.stringify(audits).includes("Fictional biography"));
+});
+
+test("profile photos validate actual bytes, persist only verified own assets and recover failed cleanup", async () => {
+  const actor = await account("AGENT"), bytes = await sharp({ create: { width: 2, height: 2, channels: 3, background: "#123456" } }).png().toBuffer();
+  await assert.rejects(profiles.photo(...args(actor), Buffer.from("corrupt"), meEtag(actor.user)), denied(422));
+  await assert.rejects(profiles.photo(...args(actor), Buffer.alloc(5000001), meEtag(actor.user)), denied(413));
+  const form = new FormData(); form.set("file", new Blob([new Uint8Array(bytes)], { type: "text/plain" }), "spoofed.txt");
+  const response = await request("/me/photo", actor, { method: "PUT", headers: { "Content-Type": "" }, body: form });
+  // Use the multipart boundary generated by fetch, without the JSON test helper default.
+  assert.equal(response.status, 415);
+  const wire = new Request("http://localhost", { method: "PUT", body: form });
+  const upload = await request("/me/photo", actor, { method: "PUT", headers: { "Content-Type": wire.headers.get("Content-Type")!, "If-Match": meEtag(actor.user) }, body: await wire.arrayBuffer() });
+  assert.equal(upload.status, 200); const withPhoto = (await upload.json()).data;
+  assert(withPhoto.photoUrl); assert(!("passwordHash" in withPhoto));
+  const asset = await db.cloudinaryAsset.findUniqueOrThrow({ where: { profileForId: actor.user.id } });
+  assert.equal(asset.propertyId, null); assert.equal(asset.uploadedById, actor.user.id); assert.match(asset.cloudinaryPublicId, /^profiles\//);
+  const cleaner = new ImageService(db, cloudinary, key);
+  await db.cloudinaryAsset.update({ where: { id: asset.id }, data: { deleteAfter: new Date(0) } });
+  await cleaner.cleanup(); assert(cloudinary.assets.has(asset.cloudinaryPublicId));
+  cloudinary.failInspect = true;
+  try { await assert.rejects(profiles.photo(...args(actor), bytes, meEtag(withPhoto)), denied(503)); } finally { cloudinary.failInspect = false; }
+  assert.equal((await db.user.findUniqueOrThrow({ where: { id: actor.user.id } })).photoUrl, withPhoto.photoUrl);
+  await profiles.update(...args(actor), { photoUrl: null }, meEtag(withPhoto));
+  cloudinary.failDelete = true;
+  try { assert((await cleaner.cleanup()).failed >= 1); } finally { cloudinary.failDelete = false; }
+  await db.cloudinaryAsset.update({ where: { id: asset.id }, data: { deleteAfter: new Date(0) } });
+  await cleaner.cleanup(); assert(!cloudinary.assets.has(asset.cloudinaryPublicId));
+});
+
+test("photo completion rechecks sessions and stale profile state after external I/O", async () => {
+  const actor = await account("AGENT"), bytes = await sharp({ create: { width: 1, height: 1, channels: 3, background: "#123456" } }).webp().toBuffer();
+  cloudinary.uploadHook = async () => { await db.session.updateMany({ where: { userId: actor.user.id }, data: { revokedAt: new Date() } }); };
+  try { await assert.rejects(profiles.photo(...args(actor), bytes, meEtag(actor.user)), denied(401)); } finally { cloudinary.uploadHook = undefined; }
+  assert.equal((await db.user.findUniqueOrThrow({ where: { id: actor.user.id } })).photoUrl, null);
+  assert.equal(await db.cloudinaryAsset.count({ where: { uploadedById: actor.user.id, lifecycle: "DELETE_PENDING", profileForId: null } }), 1);
+});
+
+test("dashboard and private preview enforce current role/owner, bounded data and no indexing", async () => {
+  const owner = await account("AGENT"), draft = await listing(owner), outsider = await account("AGENT");
+  await db.property.update({ where: { id: draft.id }, data: { rejectionReason: "Fictional correction required" } });
+  for (let index = 0; index < 7; index++) await db.inquiry.create({ data: { propertyId: draft.id, name: "Fictional visitor", phone: "+2348000000001", email: "visitor@example.test", message: "Fictional inquiry message", inquiryType: "GENERAL", consentAcceptedAt: new Date() } });
+  const dashboard = await properties.dashboard(...args(owner));
+  assert.equal(dashboard.countsByStatus.DRAFT, 1); assert.equal(dashboard.countsByStatus.CLOSED, 0); assert.equal(dashboard.rejectedCount, 1); assert.equal(dashboard.latestInquiries.length, 5);
+  await assert.rejects(properties.dashboard(...args(admin)), denied(403));
+  assert.equal((await request("/agent/dashboard", owner)).status, 200);
+  assert.equal((await request("/agent/dashboard?ownerId=" + outsider.user.id, owner)).status, 400);
+  const preview = await request("/properties/" + draft.id + "/preview", owner); assert.equal(preview.status, 200); assert.match(preview.headers.get("Cache-Control")!, /no-store/); assert.equal(preview.headers.get("X-Robots-Tag"), "noindex, nofollow");
+  const result = (await preview.json()).data; assert.equal(result.isPreview, true); assert.equal(result.reference, draft.reference);
+  assert(!JSON.stringify(result).match(/assetId|passwordHash|rejectionReason|ownerId|example.test/));
+  await assert.rejects(properties.preview(...args(outsider), draft.id), denied(404));
+  await properties.reassign(...args(admin), draft.id, { ownerId: outsider.user.id }, (await properties.adminRead(...args(admin), draft.id)).etag);
+  await assert.rejects(properties.preview(...args(owner), draft.id), denied(404)); assert.equal((await properties.dashboard(...args(owner))).latestInquiries.length, 0);
+  await db.property.update({ where: { id: draft.id }, data: { status: "ARCHIVED", archivedAt: new Date() } });
+  await assert.rejects(properties.preview(...args(outsider), draft.id), denied(404)); assert.equal((await properties.preview(...args(admin), draft.id)).status, "ARCHIVED");
+});
+
+test("image cleanup claims prevent overlapping sends and fence stale completions after interruption", async () => {
+  const provider = new MockCloudinary(), owner = await account("AGENT"), now = Date.now(); let clock = now;
+  const cleaner = new ImageService(db, provider, key, () => new Date(clock));
+  const asset = await db.cloudinaryAsset.create({ data: { uploadedById: owner.user.id, cloudinaryPublicId: "profiles/cleanup/" + randomUUID(), lifecycle: "DELETE_PENDING", declaredMimeType: "image/png", declaredByteSize: 1, createdAt: new Date(now - 86400000), authorizedUntil: new Date(now - 86400000 + 600000), deleteAfter: new Date(now - 1) } });
+  let entered!: () => void, release!: () => void; const started = new Promise<void>(resolve => { entered = resolve; }), gate = new Promise<void>(resolve => { release = resolve; }); let calls = 0;
+  provider.destroy = async publicId => { if (publicId !== asset.cloudinaryPublicId) return; calls++; if (calls === 1) { entered(); await gate; throw new Error("Stale cleanup failure"); } };
+  const first = cleaner.cleanup(100); await started;
+  await cleaner.cleanup(100); assert.equal(calls, 1);
+  clock += 120001; await cleaner.cleanup(100); assert.equal(calls, 2);
+  release(); await first;
+  const current = await db.cloudinaryAsset.findUniqueOrThrow({ where: { id: asset.id } }); assert.equal(current.lifecycle, "DELETED"); assert.equal(current.lastErrorCode, null); assert.equal(current.cleanupToken, null);
+});
+
+test("invitation mutations reject a session revoked after middleware authentication", async () => {
+  const actor = await account("ADMINISTRATOR");
+  await db.session.updateMany({ where: { userId: actor.user.id }, data: { revokedAt: new Date() } });
+  await assert.rejects(auth.createAgent(actor.user.id, { name: "Fictional agent", email: randomUUID() + "@example.test", phone: "+2348000000099" }, actor.token), denied(401));
+});
+
+
+test("authorization checks expiry after waiting for the user lock", async () => {
+  const actor = await account("ADMINISTRATOR"); let clock = Date.now();
+  await db.session.updateMany({ where: { userId: actor.user.id }, data: { idleExpiresAt: new Date(clock + 1000) } });
+  let locked!: () => void, release!: () => void;
+  const entered = new Promise<void>(resolve => { locked = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+  const holder = db.$transaction(async tx => { await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${actor.user.id}::uuid FOR UPDATE`; locked(); await gate; });
+  await entered;
+  const attempt = new AdministrationService(db, () => new Date(clock)).settings(...args(actor));
+  const rejected = assert.rejects(attempt, denied(401));
+  try { await new Promise(resolve => setTimeout(resolve, 50)); clock += 2000; }
+  finally { release(); await holder; }
+  await rejected;
 });

@@ -26,12 +26,18 @@ export async function revokeUserSessions(tx: Prisma.TransactionClient, userId: s
   await tx.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
 }
 
-async function lockAdministrator(tx: Prisma.TransactionClient, actorId: string, subjectId?: string): Promise<void> {
+async function lockAdministrator(tx: Prisma.TransactionClient, actorId: string, subjectId: string | undefined, token: string, clock: () => Date): Promise<void> {
+  if (!token || !tokenPattern.test(token)) throw new ApiError(401, "UNAUTHENTICATED", "Sign in is required.");
   if (subjectId && (await tx.user.findUnique({ where: { id: subjectId }, select: { role: true } }))?.role !== "AGENT") throw new ApiError(409, "INVALID_TRANSITION", "This agent cannot receive an invitation.");
   for (const id of [...new Set([actorId, ...(subjectId ? [subjectId] : [])])]) {
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${id}::uuid FOR UPDATE`;
   }
   const actor = await tx.user.findUnique({ where: { id: actorId } });
+  if (token) {
+    const session = await tx.session.findUnique({ where: { tokenHash: hashToken(token) } });
+    const now = clock();
+    if (!session || session.userId !== actorId || session.revokedAt || session.idleExpiresAt <= now || session.absoluteExpiresAt <= now) throw new ApiError(401, "UNAUTHENTICATED", "Sign in is required.");
+  }
   if (!actor || actor.role !== "ADMINISTRATOR" || !eligible(actor)) {
     throw new ApiError(403, "FORBIDDEN", "An active Administrator is required.");
   }
@@ -139,9 +145,9 @@ export class AuthService {
     return status;
   }
 
-  private async issueInvitation(userId: string, actorId: string, ifMatch?: string): Promise<{ user: { id: string; name: string; email: string }; invitation: { id: string; token: string; expiresAt: Date } }> {
+  private async issueInvitation(userId: string, actorId: string, ifMatch: string | undefined, sessionToken: string): Promise<{ user: { id: string; name: string; email: string }; invitation: { id: string; token: string; expiresAt: Date } }> {
     return this.db.$transaction(async tx => {
-      await lockAdministrator(tx, actorId, userId);
+      await lockAdministrator(tx, actorId, userId, sessionToken, this.clock);
       const user = await tx.user.findUnique({ where: { id: userId }, include: agentInclude });
       if (!user || user.role !== "AGENT" || user.accountStatus !== "ACTIVE" || user.passwordHash !== null || user.passwordActivatedAt !== null) {
         throw new ApiError(409, "INVALID_TRANSITION", "This agent cannot receive an invitation.");
@@ -162,7 +168,7 @@ export class AuthService {
     return this.sendInvitation(issue.user, issue.invitation);
   }
 
-  async createAgent(actorId: string, input: unknown) {
+  async createAgent(actorId: string, input: unknown, sessionToken: string) {
     const data = parseInput(agentCreateSchema, input);
     const token = randomBytes(32).toString("base64url");
     const now = this.clock();
@@ -170,7 +176,7 @@ export class AuthService {
     let created: { id: string; name: string; email: string; phone: string; accountStatus: "ACTIVE"; createdAt: Date; updatedAt: Date; invitationId: string };
     try {
       created = await this.db.$transaction(async tx => {
-        await lockAdministrator(tx, actorId);
+        await lockAdministrator(tx, actorId, undefined, sessionToken, this.clock);
         const user = await tx.user.create({ data: { name: data.name, email: data.email, phone: data.phone, role: "AGENT", accountStatus: "ACTIVE" } });
         const invitation = await tx.invitation.create({ data: { userId: user.id, tokenHash: hashToken(token), createdAt: now, expiresAt } });
         await tx.auditLog.createMany({ data: [
@@ -190,9 +196,9 @@ export class AuthService {
     return { agent: agentProjection(agent, this.clock()), invitationDelivery: delivery };
   }
 
-  async resendAgentInvitation(actorId: string, id: unknown, ifMatch?: string) {
+  async resendAgentInvitation(actorId: string, id: unknown, ifMatch: string | undefined, sessionToken: string) {
     const userId = parseInput(agentIdSchema, id);
-    const issue = await this.issueInvitation(userId, actorId, ifMatch);
+    const issue = await this.issueInvitation(userId, actorId, ifMatch, sessionToken);
     securityEvent("AGENT_INVITATION_RESENT", userId);
     const delivery = await this.deliverInvitation(issue);
     return { agentId: userId, delivery };
@@ -246,11 +252,13 @@ export class AuthService {
       const validPassword = await verifyPassword(password, user?.passwordHash ?? null);
       // Read time after acquiring the lock and hashing, so waiting calls cannot use stale time.
       const now = this.clock();
-      if (!user || !eligible(user) || (user.lockoutUntil && user.lockoutUntil > now)) return null;
+      const failedAudit = async () => tx.auditLog.create({ data: { action: "SIGN_IN_FAILED", affectedUserId: user?.id, subjectType: "SECURITY", subjectReference: user?.id ?? "authentication", summary: "Sign-in attempt rejected." } });
+      if (!user || !eligible(user) || (user.lockoutUntil && user.lockoutUntil > now)) { await failedAudit(); return null; }
       if (!validPassword) {
         const failedLoginCount = (user.lockoutUntil && user.lockoutUntil <= now ? 0 : user.failedLoginCount) + 1;
         await tx.user.update({ where: { id: user.id }, data: { failedLoginCount,
           lockoutUntil: failedLoginCount >= 5 ? new Date(now.getTime() + LOCKOUT_MS) : null } });
+        await failedAudit();
         return null; // Commit failures/lockout; throwing inside this transaction would undo them.
       }
       await tx.user.update({ where: { id: user.id }, data: { failedLoginCount: 0, lockoutUntil: null } });
@@ -262,6 +270,7 @@ export class AuthService {
       const absoluteExpiresAt = new Date(now.getTime() + ABSOLUTE_MS);
       await tx.session.create({ data: { userId: user.id, tokenHash: hashToken(token), createdAt: now,
         lastActivityAt: now, idleExpiresAt: new Date(now.getTime() + IDLE_MS), absoluteExpiresAt } });
+      await tx.auditLog.create({ data: { action: "SIGN_IN_SUCCEEDED", actorId: user.id, affectedUserId: user.id, subjectType: "USER", subjectReference: user.id, summary: "Signed in." } });
       return { user: publicUser(user), token, absoluteExpiresAt };
     }, options);
     if (!result) {
@@ -302,7 +311,8 @@ export class AuthService {
       const session = await tx.session.findUnique({ where: { tokenHash: hashToken(token) } });
       if (!session) return;
       await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${session.userId}::uuid FOR UPDATE`;
-      await tx.session.updateMany({ where: { id: session.id, revokedAt: null }, data: { revokedAt: this.clock() } });
+      const revoked = await tx.session.updateMany({ where: { id: session.id, revokedAt: null }, data: { revokedAt: this.clock() } });
+      if (revoked.count) await tx.auditLog.create({ data: { action: "SIGNED_OUT", actorId: session.userId, affectedUserId: session.userId, subjectType: "USER", subjectReference: session.userId, summary: "Signed out; session revoked." } });
     }, options);
     securityEvent("SIGNED_OUT");
   }
