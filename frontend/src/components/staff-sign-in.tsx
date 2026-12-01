@@ -10,7 +10,7 @@ async function readPayload(response: Response): Promise<Payload> {
   return response.json().catch(() => ({})) as Promise<Payload>;
 }
 
-export function SignInForm({ initialMessage }: { initialMessage?: string }) {
+export function SignInForm({ initialMessage, activated = false }: { initialMessage?: string; activated?: boolean }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -63,6 +63,7 @@ export function SignInForm({ initialMessage }: { initialMessage?: string }) {
   const emailError = fieldErrors.email ?? fieldErrors.identifier;
   const passwordError = fieldErrors.password;
   return <form className="staff-sign-in-form" onSubmit={submit} noValidate>
+    {activated && <p className="staff-submit-hint" role="status">Account activated. Sign in with your email and new password.</p>}
     {error && <div className="staff-form-error" role="alert"><span aria-hidden="true">!</span><p>{error}</p></div>}
     <div className="staff-input-group">
       <label htmlFor="staff-email">Email address</label>

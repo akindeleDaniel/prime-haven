@@ -1,0 +1,9 @@
+.staff-activation-form { gap: 16px; }
+.staff-password-requirements { color: #625b54; font-size: 11px; line-height: 1.6; }
+.staff-password-requirements p { margin: 0 0 6px; font-weight: 700; color: var(--obsidian); }
+.staff-password-requirements ul { margin: 0; padding-left: 17px; }
+.staff-activation-state h2 { margin: 0 0 12px; font: 500 28px/1.1 var(--font-serif); }
+.staff-activation-state p { font-size: 13px; line-height: 1.75; color: #625b54; margin: 0 0 20px; }
+.staff-activation-link { color: var(--crimson); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+.staff-activation-state:focus { outline: none; }
+@media (max-width: 640px) { .staff-activation-form input { font-size: 16px; } }

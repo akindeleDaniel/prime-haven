@@ -2,6 +2,7 @@ import { ProfileService } from "../src/auth/profile.js";
 import { initializeFictionalSettings } from "../src/admin/settings.js";
 import { AdministrationService } from "../src/admin/service.js";
 import "dotenv/config";
+import { issueLocalAgentInvitation, localActivationOrigin } from "../scripts/lib/local-agent-invitation.js";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, createHash } from "node:crypto";
@@ -918,6 +919,18 @@ test("real Next BFF sets secure host-only cookie, strips secrets, enforces CSRF 
     try { await fetch(bff+"/api/v1/me"); ready=true; break; } catch { await new Promise(resolveDelay=>setTimeout(resolveDelay,100)); }
   }
   assert(ready, "Build frontend before running authentication tests.");
+  const activationPage = await fetch(bff + "/activate");
+  assert.equal(activationPage.status, 200);
+  assert.match(activationPage.headers.get("cache-control") ?? "", /no-store/);
+  const activationHtml = await activationPage.text();
+  assert.match(activationHtml, /name="robots" content="[^"]*noindex/);
+  assert.match(activationHtml, /name="referrer" content="no-referrer"/);
+  assert.match(activationHtml, /This invitation is unavailable/);
+  const formPage = await fetch(bff + "/activate?token=" + "a".repeat(43));
+  const formHtml = await formPage.text();
+  assert.match(formHtml, /Create password/);
+  assert.match(formHtml, /Confirm password/);
+  assert.match(formHtml, /72 UTF-8 bytes/);
   const body = JSON.stringify({ email:"admin@example.test",password });
   const headers = { "Content-Type":"application/json", "Origin":origin,"X-Prime-Haven-CSRF":"1", "Sec-Fetch-Site":"same-origin" };
   assert.equal((await fetch(bff+"/api/v1/auth/sign-in", { method:"POST", headers:{"Content-Type":"application/json"},body })).status,403);
@@ -1333,4 +1346,83 @@ test("submission rejects foreign or unverified assets; approval rechecks images 
     apiFetch("/agent/properties/" + pending.id + "/status", { method: "PATCH", headers: { Authorization: "Bearer " + f.session.token, "If-Match": pending.etag }, body: JSON.stringify({ status: "DRAFT" }) }),
   ]);
   assert.deepEqual(competing.map(response => response.status).sort(), [200, 412]);
+});
+
+test("local invitations reuse hashed, audited replacement and never send email", async () => {
+  const administrator = await service.login("admin@example.test", password);
+  const created = await service.createAgent(administrator.user.id, { name: "Local Invitation Agent", email: "local-invite@example.test", phone: "+2348000000087" }, administrator.token);
+  const previousToken = sentInvitationEmails.at(-1)!.token;
+  const logs: string[] = [];
+  const originalInfo = console.info, originalWarn = console.warn, originalFetch = globalThis.fetch;
+  let networkRequests = 0;
+  console.info = (...values: unknown[]) => { logs.push(values.map(String).join(" ")); };
+  console.warn = (...values: unknown[]) => { logs.push(values.map(String).join(" ")); };
+  globalThis.fetch = async () => { networkRequests++; throw new Error("Unexpected network request"); };
+  try {
+    const input = { connection: process.env.DATABASE_URL!, origin: "https://localhost:3000", actorId: administrator.user.id, agentId: created.agent.id, etag: created.agent.etag, sessionToken: administrator.token };
+    const issued = await issueLocalAgentInvitation(db, input);
+    const token = new URL(issued.link).searchParams.get("token")!;
+    assert.match(token, /^[A-Za-z0-9_-]{43}$/);
+    assert.notEqual(token, previousToken);
+    assert.equal(new URL(issued.link).pathname, "/activate");
+    const row = await db.invitation.findUniqueOrThrow({ where: { tokenHash: hashToken(token) } });
+    assert.equal(row.deliveryStatus, "FAILED");
+    assert.equal(row.tokenHash, hashToken(token));
+    assert(!JSON.stringify(row).includes(token));
+    assert(Math.abs(row.expiresAt.getTime() - row.createdAt.getTime() - 48 * 60 * 60 * 1000) < 1000);
+    assert((await db.invitation.findUniqueOrThrow({ where: { tokenHash: hashToken(previousToken) } })).revokedAt);
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: created.agent.id } })).passwordHash, null);
+    assert.equal(await db.auditLog.count({ where: { affectedUserId: created.agent.id, actorId: administrator.user.id, action: "INVITATION_ISSUED" } }), 2);
+    assert(!logs.join(" ").includes(token));
+    assert(!logs.join(" ").includes(administrator.token));
+    assert.equal(networkRequests, 0);
+    await assert.rejects(issueLocalAgentInvitation(db, input), denied(412));
+    await assert.rejects(service.acceptInvitation({ token: previousToken, password }), denied(422));
+    const acceptance = await Promise.allSettled([service.acceptInvitation({ token, password }), service.acceptInvitation({ token, password })]);
+    assert.equal(acceptance.filter(value => value.status === "fulfilled").length, 1);
+    assert.equal(acceptance.filter(value => value.status === "rejected").length, 1);
+    const fresh = await new AdministrationService(db).agent(administrator.user, administrator.token, created.agent.id);
+    await assert.rejects(issueLocalAgentInvitation(db, { ...input, etag: fresh.etag }), denied(409));
+  } finally {
+    console.info = originalInfo; console.warn = originalWarn; globalThis.fetch = originalFetch;
+    await service.logout(administrator.token);
+  }
+});
+
+test("local invitation guards refuse remote origins, production and remote database targets", async () => {
+  const previousNode = process.env.NODE_ENV, previousHttp = process.env.AUTH_ALLOW_LOCAL_HTTP;
+  try {
+    process.env.AUTH_ALLOW_LOCAL_HTTP = "true";
+    assert.equal(localActivationOrigin("http://localhost:3000").origin, "http://localhost:3000");
+    for (const value of [undefined, "https://example.com", "http://localhost:3000/activate", "http://user:pass@localhost:3000", "http://localhost:3000?token=test"]) assert.throws(() => localActivationOrigin(value));
+    process.env.AUTH_ALLOW_LOCAL_HTTP = "false";
+    assert.throws(() => localActivationOrigin("http://localhost:3000"));
+    assert.equal(localActivationOrigin("https://127.0.0.1:3000").hostname, "127.0.0.1");
+    process.env.NODE_ENV = "production";
+    assert.throws(() => localActivationOrigin("https://localhost:3000"));
+    process.env.NODE_ENV = "test";
+    const input = { origin: "https://localhost:3000", actorId: adminId, agentId: adminId, etag: "not-used", sessionToken: "not-used" };
+    for (const connection of ["postgresql://localhost/prime_haven_production", "postgresql://remote.example/prime_haven_dev", "postgresql://localhost/prime_haven_dev?host=remote.example"]) {
+      await assert.rejects(issueLocalAgentInvitation(db, { ...input, connection }));
+    }
+  } finally {
+    if (previousNode === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previousNode;
+    if (previousHttp === undefined) delete process.env.AUTH_ALLOW_LOCAL_HTTP; else process.env.AUTH_ALLOW_LOCAL_HTTP = previousHttp;
+  }
+});
+
+test("local invitation service still rejects agents and revoked administrator sessions", async () => {
+  const administrator = await service.login("admin@example.test", password);
+  const created = await service.createAgent(administrator.user.id, { name: "Local Guard Agent", email: "local-guard@example.test", phone: "+2348000000088" }, administrator.token);
+  const input = { connection: process.env.DATABASE_URL!, origin: "https://localhost:3000", actorId: administrator.user.id, agentId: created.agent.id, etag: created.agent.etag, sessionToken: administrator.token };
+  await db.user.create({ data: { name: "Local Actor Agent", email: "local-actor@example.test", phone: "+2348000000089", role: "AGENT", passwordHash: await hashPassword(password), passwordActivatedAt: new Date(time) } });
+  const agentSession = await service.login("local-actor@example.test", password);
+  await assert.rejects(issueLocalAgentInvitation(db, { ...input, actorId: agentSession.user.id, sessionToken: agentSession.token }), denied(403));
+  await db.user.update({ where: { id: created.agent.id }, data: { accountStatus: "DEACTIVATED", deactivatedAt: new Date(time) } });
+  await assert.rejects(issueLocalAgentInvitation(db, input), denied(409));
+  await db.user.update({ where: { id: created.agent.id }, data: { accountStatus: "ACTIVE", deactivatedAt: null } });
+  await service.logout(administrator.token);
+  await assert.rejects(issueLocalAgentInvitation(db, input), denied(401));
+  assert.equal(await db.invitation.count({ where: { userId: created.agent.id } }), 1);
+  await service.logout(agentSession.token);
 });

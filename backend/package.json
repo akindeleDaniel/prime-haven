@@ -14,6 +14,7 @@
     "db:migrate:status": "prisma migrate status",
     "db:migrate:local": "tsx scripts/migrate-local.ts",
     "admin:init": "tsx scripts/bootstrap-admin.ts",
+    "agent:invite:local": "tsx scripts/agent-invite-local.ts",
     "test": "node --import tsx --test tests/*.test.ts",
     "type-check:tools": "tsc --noEmit --project tsconfig.tools.json",
     "images:cleanup": "tsx scripts/cleanup-images.ts",
