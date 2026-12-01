@@ -6,7 +6,19 @@ export interface Environment {
   bffSharedSecret: string;
 }
 
+export function emailDeliveryEnabled(): boolean {
+  const value = process.env.EMAIL_ENABLED;
+  if (value === undefined || value === "true") return true;
+  if (value === "false") return false;
+  throw new Error("EMAIL_ENABLED must be true or false.");
+}
+
 export function getEnvironment(): Environment {
+  const emailEnabled = emailDeliveryEnabled();
+  if (process.env.NODE_ENV === "production" && emailEnabled &&
+      (!process.env.ZEPTOMAIL_API_TOKEN || !process.env.ZEPTOMAIL_FROM_EMAIL)) {
+    throw new Error("Enabled email requires ZeptoMail credentials in production.");
+  }
   const portValue = process.env.PORT;
 
   const port = portValue ? Number(portValue) : DEFAULT_PORT;

@@ -20,7 +20,7 @@ import { ApiError, requestContext, errorHandler } from "../src/http/errors.js";
 import { createApp } from "../src/app.js";
 import { loginRateLimit, requireAuthentication, requireRoles } from "../src/auth/middleware.js";
 import { getEnvironment } from "../src/config/environment.js";
-import { type InvitationEmail, ZeptoMailInvitationMailer } from "../src/auth/email.js";
+import { EmailDeliveryError, type InvitationEmail, ZeptoMailInvitationMailer } from "../src/auth/email.js";
 import { InquiryService } from "../src/inquiries/service.js";
 import { PublicDiscoveryService } from "../src/public/service.js";
 import { PropertyService } from "../src/properties/service.js";
@@ -143,6 +143,31 @@ test("authentication configuration refuses weak keys and non-loopback HTTP", () 
     assert.throws(getEnvironment);
   } finally {
     for (const [name, value] of Object.entries({ APP_ORIGIN: oldOrigin, BFF_SHARED_SECRET: oldKey, AUTH_ALLOW_LOCAL_HTTP: oldAllow })) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
+test("email configuration requires an explicit flag and production credentials when enabled", () => {
+  const saved = { APP_ORIGIN: process.env.APP_ORIGIN, BFF_SHARED_SECRET: process.env.BFF_SHARED_SECRET, NODE_ENV: process.env.NODE_ENV,
+    EMAIL_ENABLED: process.env.EMAIL_ENABLED, ZEPTOMAIL_API_TOKEN: process.env.ZEPTOMAIL_API_TOKEN, ZEPTOMAIL_FROM_EMAIL: process.env.ZEPTOMAIL_FROM_EMAIL };
+  try {
+    process.env.APP_ORIGIN = origin;
+    process.env.BFF_SHARED_SECRET = key;
+    process.env.NODE_ENV = "production";
+    delete process.env.ZEPTOMAIL_API_TOKEN;
+    delete process.env.ZEPTOMAIL_FROM_EMAIL;
+    process.env.EMAIL_ENABLED = "false";
+    assert.doesNotThrow(getEnvironment);
+    process.env.EMAIL_ENABLED = "true";
+    assert.throws(getEnvironment, /Enabled email requires ZeptoMail credentials/);
+    process.env.ZEPTOMAIL_API_TOKEN = "mock-only-token";
+    process.env.ZEPTOMAIL_FROM_EMAIL = "sender@example.test";
+    assert.doesNotThrow(getEnvironment);
+    process.env.EMAIL_ENABLED = "invalid";
+    assert.throws(getEnvironment, /EMAIL_ENABLED must be true or false/);
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
   }
@@ -344,6 +369,32 @@ test("email failure preserves an unactivated account and records delivery failur
   assert.equal(invitation.deliveryStatus, "FAILED");
 });
 
+test("disabled ZeptoMail leaves invitations failed and does not request reset delivery", async () => {
+  const originalFetch = globalThis.fetch, previous = process.env.EMAIL_ENABLED;
+  let requests = 0;
+  try {
+    process.env.EMAIL_ENABLED = "false";
+    globalThis.fetch = async () => { requests++; throw new Error("Provider HTTP must be disabled"); };
+    const adminSession = await service.login("admin@example.test", password);
+    const realMailerService = new AuthService(db, () => new Date(time));
+    const result = await realMailerService.createAgent(adminSession.user.id,
+      { name: "Paused Mail Agent", email: "paused-mail-agent@example.test", phone: "+2348000000098" }, adminSession.token);
+    assert.equal(result.invitationDelivery, "FAILED");
+    assert.equal(result.agent.invitation.status, "PENDING");
+    const user = await db.user.findUniqueOrThrow({ where: { id: result.agent.id } });
+    assert.equal(user.passwordHash, null);
+    assert.equal(user.passwordActivatedAt, null);
+    assert.equal((await db.invitation.findFirstOrThrow({ where: { userId: user.id } })).deliveryStatus, "FAILED");
+    await assert.rejects(new ZeptoMailInvitationMailer().sendPasswordReset({ recipientName: "Test", recipientEmail: "recipient@example.test",
+      token: "fictional-test-token", expiresAt: new Date(time + 30 * 60_000) }),
+    error => error instanceof EmailDeliveryError && !error.uncertain);
+    assert.equal(requests, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previous === undefined) delete process.env.EMAIL_ENABLED; else process.env.EMAIL_ENABLED = previous;
+  }
+});
+
 test("Express rejects hostile origin/transport, unexpected keys, malformed JSON/query and oversized bodies", async () => {
   assert.equal((await fetch(api + "/api/v1/me")).status, 403);
   const invalidHeaders: Record<string, string>[] = [{ Origin: "https://evil.test" }, { "X-Prime-Haven-CSRF": "" }, { "Content-Type": "text/plain" }];
@@ -478,10 +529,11 @@ test("recovery endpoints rate limit independently of account existence or spoofe
 
 test("ZeptoMail reset uses a trusted origin, escaped content and bounded provider request with mocked fetch", async () => {
   const originalFetch = globalThis.fetch;
-  const saved = { APP_ORIGIN: process.env.APP_ORIGIN, ZEPTOMAIL_API_TOKEN: process.env.ZEPTOMAIL_API_TOKEN, ZEPTOMAIL_FROM_EMAIL: process.env.ZEPTOMAIL_FROM_EMAIL };
+  const saved = { APP_ORIGIN: process.env.APP_ORIGIN, EMAIL_ENABLED: process.env.EMAIL_ENABLED, ZEPTOMAIL_API_TOKEN: process.env.ZEPTOMAIL_API_TOKEN, ZEPTOMAIL_FROM_EMAIL: process.env.ZEPTOMAIL_FROM_EMAIL };
   let captured: Record<string, unknown> | undefined;
   try {
     process.env.APP_ORIGIN = origin;
+    process.env.EMAIL_ENABLED = "true";
     process.env.ZEPTOMAIL_API_TOKEN = "mock-only-token";
     process.env.ZEPTOMAIL_FROM_EMAIL = "sender@example.test";
     globalThis.fetch = async (url, init) => {

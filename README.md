@@ -13,8 +13,9 @@ Password recovery/change, property workflows, public discovery, inquiries and th
    PostgreSQL credentials. Set the same random `BFF_SHARED_SECRET` (32 random bytes or more) in both
    server environments; never use `NEXT_PUBLIC_*` or commit environment files. Generate a value with
    `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
-   Configure the backend ZeptoMail send token and a verified sender address to deliver invitations. Automated
-   tests inject a mock sender and never contact ZeptoMail.
+   Set backend `EMAIL_ENABLED=false` while ZeptoMail is deferred. To resume delivery, set `EMAIL_ENABLED=true`,
+   configure the backend ZeptoMail send token and a verified sender address, then restart the backend. Missing
+   credentials prevent production startup when email is enabled. Automated tests use mock senders or HTTP.
 3. From `backend`, run `npm run db:generate`, then `npm run db:migrate:local`. The guarded command
    confirms named loopback development PostgreSQL, creates a custom-format `pg_dump` backup under the
    OS temporary directory, then applies additive migrations. PostgreSQL tools must be on PATH.

@@ -207,15 +207,41 @@ test("missing administrator configuration leaves a recoverable slot and ZeptoMai
   const slot = await db.inquiryNotification.findFirstOrThrow({ where: { inquiryId: inquiry.id, recipientKind: "ADMINISTRATOR" } }); assert.equal(slot.lastErrorCode, "RECIPIENT_UNAVAILABLE");
   await db.siteSettings.create({ data: { contactEmail: "configured-admin@example.test", phone: "+2348000000002", whatsappNumber: "+2348000000002", address: "Fictional agency" } });
   await service.notifications.retry(...actor(admin), inquiry.id, slot.id, {}); await service.notifications.waitForDeliveries();
-  const originalFetch = globalThis.fetch, oldToken = process.env.ZEPTOMAIL_API_TOKEN, oldFrom = process.env.ZEPTOMAIL_FROM_EMAIL;
-  process.env.ZEPTOMAIL_API_TOKEN = "mock-token"; process.env.ZEPTOMAIL_FROM_EMAIL = "mock@example.test";
+  const originalFetch = globalThis.fetch, oldToken = process.env.ZEPTOMAIL_API_TOKEN, oldFrom = process.env.ZEPTOMAIL_FROM_EMAIL, oldEnabled = process.env.EMAIL_ENABLED;
+  process.env.EMAIL_ENABLED = "true"; process.env.ZEPTOMAIL_API_TOKEN = "mock-token"; process.env.ZEPTOMAIL_FROM_EMAIL = "mock@example.test";
   globalThis.fetch = async (url, options) => {
     assert.equal(String(url), "https://api.zeptomail.com/v1.1/email"); assert.equal(options?.redirect, "error");
     const body = JSON.parse(options!.body as string); assert(body.htmlbody.includes("&lt;script&gt;")); assert(!body.htmlbody.includes("<script>")); assert(body.textbody.includes("<script>"));
     return new Response("{}", { status: 200 });
   };
   try { await new ZeptoMailInquiryMailer().sendInquiry({ recipientEmail: "mock@example.test", recipientName: "Mock", recipientKind: "ADMINISTRATOR", inquiry: { ...(await db.inquiry.findUniqueOrThrow({ where: { id: inquiry.id } })), message: "<script>Fictional test</script>" } }); }
-  finally { globalThis.fetch = originalFetch; for (const [name, value] of Object.entries({ ZEPTOMAIL_API_TOKEN: oldToken, ZEPTOMAIL_FROM_EMAIL: oldFrom })) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } }
+  finally { globalThis.fetch = originalFetch; for (const [name, value] of Object.entries({ EMAIL_ENABLED: oldEnabled, ZEPTOMAIL_API_TOKEN: oldToken, ZEPTOMAIL_FROM_EMAIL: oldFrom })) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } }
+});
+
+test("disabled ZeptoMail keeps submitted inquiries and retryable notifications without provider requests", async () => {
+  const originalFetch = globalThis.fetch, previous = process.env.EMAIL_ENABLED;
+  let requests = 0;
+  try {
+    process.env.EMAIL_ENABLED = "false";
+    globalThis.fetch = async () => { requests++; throw new Error("Provider HTTP must be disabled"); };
+    const realMailerService = new InquiryService(db, key, undefined, () => new Date(now));
+    const result = await realMailerService.submit({ ...input(), propertyId });
+    await realMailerService.notifications.waitForDeliveries();
+    const slots = await db.inquiryNotification.findMany({ where: { inquiryId: result.id } });
+    assert.equal(result.status, "NEW");
+    assert.equal(slots.length, 3);
+    assert(slots.every(slot => slot.status === "FAILED" && slot.sentAt === null && slot.lastErrorCode === "DELIVERY_FAILED"));
+    const retried = await realMailerService.notifications.retry(...actor(admin), result.id, slots[0]!.id, {});
+    assert.equal(retried.status, "SENDING");
+    await realMailerService.notifications.waitForDeliveries();
+    const failedAgain = await db.inquiryNotification.findUniqueOrThrow({ where: { id: slots[0]!.id } });
+    assert.equal(failedAgain.status, "FAILED");
+    assert.equal(failedAgain.sentAt, null);
+    assert.equal(requests, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previous === undefined) delete process.env.EMAIL_ENABLED; else process.env.EMAIL_ENABLED = previous;
+  }
 });
 
 

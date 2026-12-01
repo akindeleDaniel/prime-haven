@@ -1,3 +1,5 @@
+import { emailDeliveryEnabled } from "../config/environment.js";
+
 export interface InvitationEmail {
   recipientName: string;
   recipientEmail: string;
@@ -51,6 +53,7 @@ export class EmailDeliveryError extends Error {
   constructor(public uncertain: boolean) { super("Email delivery could not be confirmed."); }
 }
 export async function sendZeptoEmail(message: { recipientEmail: string; recipientName: string; subject: string; htmlbody: string; textbody: string }) {
+  if (!emailDeliveryEnabled()) throw new EmailDeliveryError(false);
   const token = process.env.ZEPTOMAIL_API_TOKEN, fromAddress = process.env.ZEPTOMAIL_FROM_EMAIL;
   if (!token || !fromAddress) throw new EmailDeliveryError(false);
   let response: Response;
