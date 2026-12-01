@@ -1,0 +1,48 @@
+export type AgentAccount = {
+  id: string; name: string; email: string; phone: string; role: "AGENT";
+  accountStatus: "ACTIVE" | "DEACTIVATED"; passwordActivatedAt: string | null;
+  biography: string | null; photoUrl: string | null; createdAt: string; updatedAt: string; etag: string;
+  invitation: { status: "NONE" | "PENDING" | "EXPIRED" | "ACCEPTED"; expiresAt: string | null };
+};
+export type Pagination = { page: number; pageSize: number; total: number; totalPages: number };
+export type Delivery = "PENDING" | "SENT" | "FAILED";
+export class AdminRequestError extends Error {
+  constructor(message: string, public status = 0, public fields: { path: string; message: string }[] = []) { super(message); }
+}
+export function deliveryMessage(delivery: Delivery): string {
+  if (delivery === "SENT") return "Invitation sent. The activation link is valid for 48 hours.";
+  if (delivery === "PENDING") return "Invitation created; delivery is pending. Sending has not been confirmed.";
+  return "Invitation created, but email was not sent. Delivery may be disabled or unavailable. The account remains unactivated; retry only when email delivery is available.";
+}
+export function agentQuery(input: Record<string, string | string[] | undefined>): string {
+  const query = new URLSearchParams({ page: "1", pageSize: "20", sort: "created_desc" });
+  if (typeof input.page === "string" && /^[1-9]\d{0,5}$/.test(input.page)) query.set("page", input.page);
+  if (input.accountStatus === "ACTIVE" || input.accountStatus === "DEACTIVATED") query.set("accountStatus", input.accountStatus);
+  if (input.activated === "true" || input.activated === "false") query.set("activated", input.activated);
+  if (input.sort === "name_asc") query.set("sort", input.sort);
+  return query.toString();
+}
+export async function adminRequest<T>(path: string, options?: { method: "POST" | "PATCH"; body: object; etag?: string }, signal?: AbortSignal): Promise<{ payload: T; etag: string | null }> {
+  const response = await fetch(path, {
+    method: options?.method ?? "GET", cache: "no-store", credentials: "same-origin", signal,
+    ...(options ? { headers: { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1", ...(options.etag ? { "If-Match": options.etag } : {}) }, body: JSON.stringify(options.body) } : {}),
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status === 401 && typeof window !== "undefined") window.location.replace("/staff/sign-in?reason=session");
+    const code = payload?.error?.code;
+    const message = response.status === 412 ? "This account changed since you opened it. Reload the latest details before trying again."
+      : response.status === 401 ? "Your session has expired. Please sign in again."
+      : response.status === 403 ? "You do not have permission to perform this action."
+      : code === "PROPERTIES_REQUIRE_REASSIGNMENT" ? "Reassign every property, including archived properties, before normal deactivation. Property reassignment is not available in this workspace yet."
+      : code === "EMAIL_IN_USE" ? "An account already uses this email address."
+      : response.status >= 500 ? "The administration service is unavailable. Please try again shortly."
+      : payload?.error?.message ?? "The request could not be completed.";
+    throw new AdminRequestError(message, response.status, payload?.error?.fields ?? []);
+  }
+  if (!payload || typeof payload !== "object" || !("data" in payload)) throw new AdminRequestError("The service returned an invalid response.");
+  return { payload: payload as T, etag: response.headers.get("ETag") };
+}
+export function requestMessage(error: unknown): string {
+  return error instanceof AdminRequestError ? error.message : "The connection was interrupted. Reload to check the current state before repeating an action.";
+}
