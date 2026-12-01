@@ -1,5 +1,9 @@
 import type { Metadata } from "next";
+import localFont from "next/font/local";
 import "./globals.css";
+
+const display = localFont({ src: "./fonts/cormorant-garamond-latin.woff2", variable: "--font-display", weight: "400 700", display: "swap" });
+const body = localFont({ src: "./fonts/manrope-latin.woff2", variable: "--font-body", weight: "400 800", display: "swap" });
 
 export const metadata: Metadata = {
   // SITE_URL is the public origin; localhost is only the local development fallback.
@@ -8,29 +12,27 @@ export const metadata: Metadata = {
     default: "Prime Haven Properties",
     template: "%s | Prime Haven Properties",
   },
-  description:
-    "Prime Haven Properties is a fictional Nigerian property portfolio project. Concept project: listings are fictional.",
+  description: "Prime Haven Properties — A Higher Standard of Living. Considered homes, thoughtfully presented. Concept project: listings are fictional.",
   alternates: { canonical: "./" },
   openGraph: {
     title: "Prime Haven Properties",
-    description: "A fictional Nigerian property portfolio project.",
+    description: "A Higher Standard of Living. Considered homes, thoughtfully presented. Concept project: listings are fictional.",
     siteName: "Prime Haven Properties",
     type: "website",
     url: "./",
   },
   twitter: {
-    card: "summary",
-    title: "Prime Haven Properties",
-    description: "A fictional Nigerian property portfolio project.",
+    card: "summary_large_image",
+    title: "Prime Haven Properties — A Higher Standard of Living",
+    description: "Considered homes, thoughtfully presented. Concept project: listings are fictional.",
   },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className="h-full antialiased">
+    <html lang="en" className={`h-full antialiased ${display.variable} ${body.variable}`}>
       <body className="min-h-full flex flex-col">
         {children}
-        <footer>Concept project: listings are fictional</footer>
       </body>
     </html>
   );
