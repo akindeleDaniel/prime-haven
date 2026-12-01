@@ -158,7 +158,7 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
     }
     response.cookies.set(config.cookie, created, { ...cookieOptions, expires });
   }
-  if ((["sign-out", "password-resets", "change-password"].includes(operation) && upstream.status === 204) || upstream.status === 401 && (["me", "profile", "photo"].includes(operation) || adminOperation || operation === "change-password")) {
+  if ((["sign-out", "password-resets", "change-password"].includes(operation) && upstream.status === 204) || upstream.status === 401 && (["me", "sign-out", "profile", "photo"].includes(operation) || adminOperation || operation === "change-password")) {
     response.cookies.set(config.cookie, "", { ...cookieOptions, expires: new Date(0), maxAge: 0 });
   }
   return response;
