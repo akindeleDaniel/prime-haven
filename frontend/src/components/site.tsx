@@ -3,9 +3,10 @@ import Link from "next/link";
 import { FavouriteButton } from "./favourite-button";
 
 type Property = {
-  id: string; slug: string; title: string; purpose: string; propertyType: string; priceNaira: string;
+  id: string; slug: string; title: string; purpose: string; propertyType: string; priceNaira: string; status?: string;
   rentPeriod: string | null; city: string; state: string; neighbourhood: string; bedrooms?: number | null;
-  bathrooms?: number | null; verified: boolean; featured: boolean;
+  bathrooms?: number | null; toilets?: number | null; parkingSpaces?: number | null; floorAreaSqm?: string | null;
+  plotSizeSqm?: string | null; verified: boolean; featured: boolean;
   coverImage: { url: string; altText: string; width: number; height: number };
 };
 
@@ -22,17 +23,19 @@ export function Brand({ inverse = false }: { inverse?: boolean }) {
   </Link>;
 }
 
-export function SiteHeader({ featured = false }: { featured?: boolean }) {
+export function SiteHeader({ featured = false, active = "" }: { featured?: boolean; active?: "properties" | "" }) {
+  const propertyLink = <Link href="/properties" aria-current={active === "properties" ? "page" : undefined}>Properties</Link>;
   return <header className="site-header"><Brand />
     <nav className="main-nav" aria-label="Main navigation">
-      <a href="#discover">Find a home</a>{featured && <a href="#featured">Featured</a>}<a href="#agency">Our approach</a>
+      {propertyLink}<Link href="/#discover">Find a home</Link>{featured && <Link href="/#featured">Featured</Link>}<Link href="/#agency">Our approach</Link>
     </nav>
-    <a className="header-cta" href="#discover">Begin your search <svg className="header-arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15 15 4M6 4h9v9" /></svg></a>
+    <Link className="header-cta" href="/properties">Begin your search <svg className="header-arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15 15 4M6 4h9v9" /></svg></Link>
+    <details className="mobile-site-menu"><summary>Menu</summary><nav aria-label="Mobile navigation">{propertyLink}<Link href="/#discover">Find a home</Link>{featured && <Link href="/#featured">Featured</Link>}<Link href="/#agency">Our approach</Link><Link href="/properties">Begin your search ↗</Link></nav></details>
   </header>;
 }
 
 export function PropertySearch({ initial }: { initial: Record<string, string | string[] | undefined> }) {
-  return <form className="property-search" action="/" method="get">
+  return <form className="property-search" action="/properties" method="get">
     <label className="search-field"><span>Looking to</span><select name="purpose" defaultValue={typeof initial.purpose === "string" ? initial.purpose : ""}>
       <option value="">Buy or rent</option><option value="FOR_SALE">Buy</option><option value="FOR_RENT">Rent</option>
     </select></label>
@@ -48,19 +51,26 @@ export function PropertySearch({ initial }: { initial: Record<string, string | s
 function PropertyCard({ property, index }: { property: Property; index: number }) {
   const price = new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(BigInt(property.priceNaira));
   const term = property.rentPeriod === "PER_MONTH" ? " / month" : property.rentPeriod === "PER_YEAR" ? " / year" : "";
+  const location = property.city.toLowerCase() === property.state.toLowerCase() ? property.city : `${property.city}, ${property.state}`;
   return <article className={`property-card${index % 3 === 1 ? " card-offset" : ""}`}>
     <div className="card-image-wrap">
+      <Link className="card-image-link" href={`/properties/${property.slug}`} aria-label={`View ${property.title}`}>
       <Image className="card-image" src={property.coverImage.url} alt={property.coverImage.altText} width={property.coverImage.width} height={property.coverImage.height} unoptimized sizes="(max-width: 640px) 100vw, (max-width: 1000px) 50vw, 33vw" />
       <span className="card-kind">{property.purpose === "FOR_RENT" ? "For rent" : "For sale"}</span>
+      </Link>
       <FavouriteButton id={property.id} title={property.title} />
       {property.featured && <span className="card-featured">Featured</span>}
+      {property.status === "UNDER_OFFER" && <span className="card-offer">Under offer</span>}
     </div>
     <div className="card-body">
       <div className="card-price">{price}<span>{term}</span></div>
-      <h3>{property.title}</h3>
-      <p className="card-location"><span aria-hidden="true">⌖</span> {property.neighbourhood}, {property.city}</p>
+      <h3><Link href={`/properties/${property.slug}`}>{property.title}</Link></h3>
+      <p className="card-location"><span aria-hidden="true">⌖</span> {property.neighbourhood}, {location}</p>
       <div className="card-meta"><span>{property.propertyType.toLowerCase().replaceAll("_", " ")}</span>
         {property.bedrooms != null && <span>{property.bedrooms} bed</span>}{property.bathrooms != null && <span>{property.bathrooms} bath</span>}
+        {property.toilets != null && <span>{property.toilets} {property.toilets === 1 ? "toilet" : "toilets"}</span>}
+        {property.parkingSpaces != null && <span>{property.parkingSpaces} parking</span>}
+        {property.floorAreaSqm && <span>{property.floorAreaSqm} m²</span>}{property.plotSizeSqm && <span>{property.plotSizeSqm} m² plot</span>}
         {property.verified && <span className="verified-label"><StatusBadge label="Verified" /></span>}
       </div>
     </div>
@@ -77,7 +87,22 @@ export function StatePanel({ kind }: { kind: "unavailable" | "empty-search" | "e
   const copy = kind === "unavailable" ? ["Collection unavailable", "Listings could not be loaded right now. Check your connection and try again."] : kind === "empty-search" ? ["No homes match your search.", "Try another location, price or property type to widen your search."] : ["Our collection is growing.", "New properties will appear here as they become available."];
   return <div className="state-panel" role={kind === "unavailable" ? "alert" : "status"}><ArchMark className="state-mark" title="" /><p className="eyebrow">The Prime Haven collection</p><h3>{copy[0]}</h3><p>{copy[1]}</p>{kind === "empty-search" && <Link className="text-link" href="/">Clear search <span aria-hidden="true">↗</span></Link>}{kind === "unavailable" && <Link className="text-link" href="/">Try again <span aria-hidden="true">↗</span></Link>}</div>;
 }
-export function LoadingState() { return <div className="loading-state" role="status" aria-label="Loading properties"><ArchMark className="loading-mark" title="" /></div>; }
+export function SignatureLoader({ label = "Loading properties" }: { label?: string }) {
+  return <span className="signature-loader" role="status" aria-label={label}>
+    <svg viewBox="0 0 44 48" fill="none" aria-hidden="true">
+      <use className="loader-arch loader-arch-outer" href="/brand-mark.svg#mark-outer" />
+      <use className="loader-arch loader-arch-middle" href="/brand-mark.svg#mark-middle" />
+      <use className="loader-arch loader-arch-inner" href="/brand-mark.svg#mark-inner" />
+    </svg>
+  </span>;
+}
+export function LoadingState() { return <div className="loading-state"><SignatureLoader /></div>; }
+
+export function PropertyGridSkeleton() {
+  return <div className="property-grid property-grid-skeleton" aria-hidden="true">
+    {Array.from({ length: 6 }, (_, index) => <div className="property-skeleton" key={index}><div className="skeleton-image" /><div className="skeleton-line skeleton-price" /><div className="skeleton-line skeleton-title" /><div className="skeleton-line skeleton-meta" /></div>)}
+  </div>;
+}
 
 export function StatusBadge({ label, tone = "verified" }: { label: string; tone?: "verified" | "neutral" }) { return <span className={`status-badge status-${tone}`}>{label}</span>; }
 

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" id="prime-haven-mark" viewBox="0 0 44 48" fill="none">
-  <path d="M3 44V22C3 11.5 11.5 3 22 3S41 11.5 41 22v22" />
-  <path d="M10 44V22c0-6.63 5.37-12 12-12s12 5.37 12 12v22" />
-  <path d="M17 44V22a5 5 0 0 1 10 0v22" />
+  <path id="mark-outer" d="M3 44V22C3 11.5 11.5 3 22 3S41 11.5 41 22v22" />
+  <path id="mark-middle" d="M10 44V22c0-6.63 5.37-12 12-12s12 5.37 12 12v22" />
+  <path id="mark-inner" d="M17 44V22a5 5 0 0 1 10 0v22" />
 </svg>

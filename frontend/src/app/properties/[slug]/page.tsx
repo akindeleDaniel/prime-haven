@@ -12,20 +12,20 @@ export async function generateMetadata({
   const path = `/properties/${encodeURIComponent(slug)}`;
 
   return {
-    title: "Property route smoke test",
-    description: "Foundation verification only. This page is not a property listing.",
+    title: "Property details",
+    description: "Property details from Prime Haven Properties. Concept project: listings are fictional.",
     robots: { index: false, follow: false },
     alternates: { canonical: path },
     openGraph: {
-      title: "Property route smoke test | Prime Haven Properties",
-      description: "Foundation verification only. This page is not a property listing.",
+      title: "Property details | Prime Haven Properties",
+      description: "Property details from Prime Haven Properties. Concept project: listings are fictional.",
       type: "website",
       url: path,
     },
     twitter: {
       card: "summary",
-      title: "Property route smoke test | Prime Haven Properties",
-      description: "Foundation verification only. This page is not a property listing.",
+      title: "Property details | Prime Haven Properties",
+      description: "Property details from Prime Haven Properties. Concept project: listings are fictional.",
     },
   };
 }
