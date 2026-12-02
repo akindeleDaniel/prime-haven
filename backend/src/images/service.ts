@@ -46,6 +46,10 @@ export class ImageService {
     return this.db.$transaction(async tx => {
       await this.access(tx, actor, token, propertyId);
       const now = this.clock();
+      // Expired capabilities cannot upload again. Keep their identities for delayed
+      // Cloudinary cleanup, but do not let them occupy upload slots for a day.
+      await tx.cloudinaryAsset.updateMany({ where: { propertyId, lifecycle: "UPLOADING", image: null, authorizedUntil: { lte: now } },
+        data: { lifecycle: "DELETE_PENDING", lastErrorCode: "UPLOAD_EXPIRED" } });
       const pending = await tx.cloudinaryAsset.count({ where: { propertyId, lifecycle: { in: ["UPLOADING", "READY"] }, image: null, deleteAfter: { gt: now } } });
       if (pending >= 15) throw new ApiError(409, "UPLOAD_LIMIT", "Finish or clean up existing uploads before requesting more.");
       const id = randomUUID(), expiresAt = new Date(now.getTime() + 10 * 60_000);
@@ -96,6 +100,17 @@ export class ImageService {
         throw new ApiError(422, "INVALID_IMAGE", "Uploaded asset metadata or content is invalid.");
       }
     } catch (error) {
+      if (error instanceof ApiError && error.code === "UPLOAD_NOT_READY") {
+        if (initial.lastErrorCode === "UPLOAD_UNCERTAIN") {
+          await this.db.$transaction(async tx => {
+            await this.access(tx, actor, token, propertyId);
+            const asset = await this.asset(tx, id, propertyId);
+            if (asset.lifecycle === "UPLOADING" && asset.lastErrorCode === "UPLOAD_UNCERTAIN")
+              await tx.cloudinaryAsset.update({ where: { id }, data: { lifecycle: "DELETE_PENDING", lastErrorCode: "UPLOAD_NOT_READY" } });
+          }, options);
+        }
+        throw error;
+      }
       if (error instanceof ApiError && error.status === 409) throw error;
       if (error instanceof ApiError && [413, 422].includes(error.status) || error instanceof Error && error.name === "ZodError") {
         await this.db.$transaction(async tx => {
