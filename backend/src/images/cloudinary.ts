@@ -26,14 +26,30 @@ function signed(parameters: Record<string, string>, secret: string) {
 }
 export class CloudinaryHttpProvider implements CloudinaryProvider {
   async upload(publicId: string, bytes: Buffer): Promise<void> {
-    const settings = config();
-    const parameters = { public_id: publicId, asset_folder: publicId.startsWith("profiles/") ? "profiles" : "properties", overwrite: "false", allowed_formats: "jpg,png,webp", timestamp: String(Math.floor(Date.now() / 1000)) };
-    const form = new FormData();
-    for (const [key, value] of Object.entries(parameters)) form.set(key, value);
-    form.set("api_key", settings.key); form.set("signature", signed(parameters, settings.secret));
-    form.set("file", new Blob([new Uint8Array(bytes)]), "property-image");
-    const response = await fetch(settings.base + "/image/upload", { method: "POST", body: form, redirect: "error", signal: AbortSignal.timeout(10000) });
-    if (!response.ok) throw new Error("Cloudinary upload failed.");
+    let settings: ReturnType<typeof config>, form: FormData;
+    try {
+      settings = config();
+      const parameters = { public_id: publicId, asset_folder: publicId.startsWith("profiles/") ? "prime-haven/profiles" : "prime-haven/properties", overwrite: "false", allowed_formats: "jpg,png,webp", timestamp: String(Math.floor(Date.now() / 1000)) };
+      form = new FormData();
+      for (const [key, value] of Object.entries(parameters)) form.set(key, value);
+      form.set("api_key", settings.key); form.set("signature", signed(parameters, settings.secret));
+      form.set("file", new Blob([new Uint8Array(bytes)]), "property-image");
+    } catch {
+      console.error(JSON.stringify({ event: "cloudinary_upload_failed", status: null, category: "request_setup" }));
+      throw new Error("Cloudinary upload failed.");
+    }
+    let response: Response;
+    try {
+      response = await fetch(settings.base + "/image/upload", { method: "POST", body: form, redirect: "error", signal: AbortSignal.timeout(10000) });
+    } catch (error) {
+      console.error(JSON.stringify({ event: "cloudinary_upload_failed", status: null,
+        category: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "transport" }));
+      throw new Error("Cloudinary upload failed.");
+    }
+    if (!response.ok) {
+      console.error(JSON.stringify({ event: "cloudinary_upload_failed", status: response.status, category: "provider_rejection" }));
+      throw new Error("Cloudinary upload failed.");
+    }
     await response.body?.cancel();
   }
   async inspect(publicId: string) {

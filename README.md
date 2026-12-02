@@ -6,7 +6,7 @@ Fictional Nigerian property portfolio project. Concept project: listings are fic
 
 Implemented: User/Session models, first-admin initialization, bcrypt hashing, sign-in/out, current user,
 PostgreSQL session expiration/revocation, agent invitations/activation and explicit Next.js BFF handlers.
-Password recovery/change, property workflows, public discovery, inquiries and the administration backend are implemented locally. Frontend interfaces remain subject to Figma approval.
+Password recovery/change, property workflows, public discovery, inquiries and the administration backend are implemented locally. Frontend interfaces are being implemented against the approved requirements.
 
 1. Install each app's lockfile with `npm ci` in `backend` and `frontend`.
 2. Copy the `.env.example` files to `backend/.env` and `frontend/.env.local`. Use local `prime_haven_dev`
@@ -26,6 +26,22 @@ Password recovery/change, property workflows, public discovery, inquiries and th
 5. From `backend`, run `npm run settings:init` to initialize missing website settings with fictional, non-operational agency contacts. This local-only command preserves existing settings. After initialization, administrators can update approved contact/social fields through the authenticated settings API.
 6. Run `npm run dev` in both apps. Defaults: Next.js `http://localhost:3000`, Express `http://localhost:3001`.
    Explicit `AUTH_ALLOW_LOCAL_HTTP=true` permits only loopback HTTP. Deployed origins require HTTPS.
+   If running the backend with `npm start`, run `npm run build` in `backend` after source changes and before restarting.
+   `npm start` loads the ignored `dist` files; restarting alone does not rebuild them.
+
+### One-time Cloudinary folder access setup
+
+Prime Haven uses the existing dedicated API key with its Media Library User global role. New property and profile uploads use the dynamic asset folders `prime-haven/properties` and `prime-haven/profiles`; existing public IDs and assets are not moved. In the Cloudinary Media Library, create the `prime-haven` folder and both child folders if they do not already exist. Do not rename or move StoreHatch folders or assets.
+
+From a private local terminal, confirm `backend/.env` contains only Prime Haven's application Cloudinary cloud name, API key and API secret. Do not add administrative credentials to `.env`, shell environment variables, command arguments or files. Run:
+
+```powershell
+cd backend
+npm run cloudinary:grant-prime-haven-folder
+```
+
+The command requires an interactive terminal. Re-enter the Prime Haven API key, then enter a **separate authorized administrative** API key and secret through hidden prompts. It verifies both keys against the configured cloud, dynamic folder mode, the exact parent and child folders, and the current folder assignment. Review the displayed scope, then type `GRANT PRIME HAVEN` to authorize one `cld::role::folder::manager` assignment on the `prime-haven` parent. That role covers its child folders. The command verifies the resulting assignment and makes no change if the direct role is already present. It never grants Master Admin, uploads media, changes existing assets, or touches StoreHatch permissions.
+The first hidden prompt expects the Prime Haven application key already configured in `backend/.env`, not the administrative key. A mismatch stops before any Cloudinary request. Failure messages identify the preflight step and, for a rejected Admin API request, its HTTP status without displaying credentials or provider response bodies. If a failure occurs after the confirmation phrase, inspect the folder role in Cloudinary before retrying because the POST may have succeeded.
 
 The current workspace's ignored local environment files have matching transport configuration. The real local
 administrator is initialized interactively only when none exists; automated tests create accounts only inside an
@@ -48,7 +64,7 @@ after the 60-second persistent cooldown. Provider failures log only a safe event
 `POST /api/v1/auth/password-resets` takes `{token,newPassword}`; `PUT /api/v1/me/password` takes
 `{currentPassword,newPassword}` and requires a live session. Both revoke all existing sessions and outstanding
 reset links atomically and clear the caller cookie on success. They do not sign in automatically.
-The reset email targets `/reset-password`; its UI remains subject to Figma design/approval.
+The reset email targets `/reset-password`; its UI remains planned.
 
 HTTPS cookie: `__Host-ph-session; Path=/; HttpOnly; Secure; SameSite=Strict`, no Domain, seven-day absolute
 expiry. Explicit loopback HTTP uses `ph-session` without Secure. Express independently enforces twelve-hour

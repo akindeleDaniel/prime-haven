@@ -770,12 +770,48 @@ test("upload capabilities enforce role, ownership, expiry, one use, actual MIME 
   assert.equal((await db.cloudinaryAsset.findUniqueOrThrow({where:{id:invalid.assetId}})).lifecycle,"DELETE_PENDING");
 });
 
+test("failed upload verification releases its slot and an expired intent cannot block retries", async () => {
+  const { session, property, bytes } = await imageFixture("image-retry-owner@example.test");
+  const input = { fileName: "front.png", byteSize: bytes.length, mimeType: "image/png" };
+  const failed = await images.authorize(session.user, session.token, property.id, input);
+  cloudinary.failUpload = true;
+  try {
+    await assert.rejects(images.upload(session.user, session.token, property.id, failed.assetId,
+      failed.parameters.uploadAuthorization, bytes, "image/png"), denied(503));
+  } finally { cloudinary.failUpload = false; }
+  const uncertain = await db.cloudinaryAsset.findUniqueOrThrow({ where: { id: failed.assetId } });
+  assert.equal(uncertain.lastErrorCode, "UPLOAD_UNCERTAIN");
+  cloudinary.failInspect = true;
+  try {
+    await assert.rejects(images.verify(session.user, session.token, property.id, failed.assetId), denied(503));
+  } finally { cloudinary.failInspect = false; }
+  assert.equal((await db.cloudinaryAsset.findUniqueOrThrow({ where: { id: failed.assetId } })).lifecycle, "UPLOADING");
+  await assert.rejects(images.verify(session.user, session.token, property.id, failed.assetId),
+    (error: unknown) => error instanceof ApiError && error.status === 409 && error.code === "UPLOAD_NOT_READY");
+  const retired = await db.cloudinaryAsset.findUniqueOrThrow({ where: { id: failed.assetId } });
+  assert.equal(retired.lifecycle, "DELETE_PENDING");
+  assert(retired.deleteAfter && retired.deleteAfter > new Date(imageTime));
+  const retry = await images.authorize(session.user, session.token, property.id, input);
+  await images.upload(session.user, session.token, property.id, retry.assetId,
+    retry.parameters.uploadAuthorization, bytes, "image/png");
+  assert.equal((await images.verify(session.user, session.token, property.id, retry.assetId)).state, "READY");
+
+  const abandoned = await Promise.all(Array.from({ length: 14 }, () => images.authorize(session.user, session.token, property.id, input)));
+  await assert.rejects(images.authorize(session.user, session.token, property.id, input),
+    (error: unknown) => error instanceof ApiError && error.status === 409 && error.code === "UPLOAD_LIMIT");
+  imageTime += 600_000;
+  const afterExpiry = await images.authorize(session.user, session.token, property.id, input);
+  assert(afterExpiry.assetId);
+  assert.equal(await db.cloudinaryAsset.count({ where: { id: { in: abandoned.map(item => item.assetId) }, lifecycle: "DELETE_PENDING" } }), 14);
+});
+
 test("Cloudinary HTTP adapter signs restricted fields, validates provider URLs and handles absent deletion using mocked fetch", async () => {
   const originalFetch=globalThis.fetch;
   const saved={CLOUDINARY_CLOUD_NAME:process.env.CLOUDINARY_CLOUD_NAME,CLOUDINARY_API_KEY:process.env.CLOUDINARY_API_KEY,CLOUDINARY_API_SECRET:process.env.CLOUDINARY_API_SECRET};
   const bytes=await sharp({create:{width:2,height:2,channels:3,background:"#334455"}}).png().toBuffer();
   const publicId="properties/test-property/test-asset";
-  let badUrl=false;
+  let uploadPublicId=publicId;
+  let badUrl=false, uploadFailure: "body" | "header" | false=false;
   try{
     process.env.CLOUDINARY_CLOUD_NAME="mock-cloud";process.env.CLOUDINARY_API_KEY="mock-key";process.env.CLOUDINARY_API_SECRET="mock-secret";
     globalThis.fetch=async(url,init)=>{
@@ -784,10 +820,14 @@ test("Cloudinary HTTP adapter signs restricted fields, validates provider URLs a
       if(address.endsWith("/image/upload")){
         assert(init?.body instanceof FormData);
         const form=init.body;
-        assert.equal(form.get("public_id"),publicId);assert.equal(form.get("overwrite"),"false");assert.equal(form.get("asset_folder"),"properties");
+        assert.equal(form.get("public_id"),uploadPublicId);assert.equal(form.get("overwrite"),"false");
+        assert.equal(form.get("asset_folder"),uploadPublicId.startsWith("profiles/")?"prime-haven/profiles":"prime-haven/properties");
         assert.equal(form.get("allowed_formats"),"jpg,png,webp");
         const fields=["allowed_formats","asset_folder","overwrite","public_id","timestamp"].map(key=>key+"="+form.get(key)).join("&");
         assert.equal(form.get("signature"),createHash("sha256").update(fields+"mock-secret").digest("hex"));
+        if(uploadFailure === "body")return Response.json({error:{message:"Provider response must not be logged"}},{status:403});
+        if(uploadFailure === "header")return Response.json({error:{message:"Provider response must not be logged"}},{status:403,
+          headers:{"X-Cld-Error":"API key mock-key cannot upload with signature "+form.get("signature")}});
         return Response.json({});
       }
       if(address.includes("/resources/image/upload/")){
@@ -801,9 +841,27 @@ test("Cloudinary HTTP adapter signs restricted fields, validates provider URLs a
     };
     const provider=new CloudinaryHttpProvider();
     await provider.upload(publicId,bytes);
+    uploadPublicId="profiles/test-user/test-asset";
+    await provider.upload(uploadPublicId,bytes);
+    uploadPublicId=publicId;
     assert.deepEqual((await provider.inspect(publicId)).bytes,bytes);
     badUrl=true;await assert.rejects(provider.inspect(publicId),denied(422));
     await provider.destroy(publicId);
+    uploadFailure="body";
+    const originalError=console.error, diagnostics:string[]=[];
+    try {
+      console.error=(value: string)=>{diagnostics.push(value);};
+      await assert.rejects(provider.upload(publicId,bytes),/Cloudinary upload failed/);
+      uploadFailure="header";
+      await assert.rejects(provider.upload(publicId,bytes),/Cloudinary upload failed/);
+      delete process.env.CLOUDINARY_API_KEY;
+      await assert.rejects(provider.upload(publicId,bytes),/Cloudinary upload failed/);
+    } finally { console.error=originalError; }
+    assert.deepEqual(diagnostics.map(value=>JSON.parse(value)),[
+      {event:"cloudinary_upload_failed",status:403,category:"provider_rejection"},
+      {event:"cloudinary_upload_failed",status:403,category:"provider_rejection"},
+      {event:"cloudinary_upload_failed",status:null,category:"request_setup"},
+    ]);
   }finally{globalThis.fetch=originalFetch;for(const[name,value]of Object.entries(saved)){if(value===undefined)delete process.env[name];else process.env[name]=value;}}
 });
 
