@@ -1,0 +1,45 @@
+"use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { agentRequest, agentError } from "@/lib/agent-client";
+import { propertyPrice, propertyTypes, statuses, type Inventory, type PrivateProperty } from "@/lib/agent-properties";
+import { ArchLoader } from "./arch-loader";
+
+export function AgentInventory({ query }: { query: string }) {
+  const router = useRouter();
+  const [result, setResult] = useState<Inventory | null>(null);
+  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [duplicating, setDuplicating] = useState<string | null>(null);
+  const duplicatePending = useRef(false);
+  const [revision, setRevision] = useState(0);
+  const params = new URLSearchParams(query);
+  useEffect(() => {
+    const controller = new AbortController();
+    agentRequest<Inventory>(`/api/v1/agent/properties?${query}`, undefined, controller.signal).then(({ payload }) => { if (!controller.signal.aborted) setResult(payload); }).catch(caught => { if (!controller.signal.aborted) setError(agentError(caught)); });
+    return () => controller.abort();
+  }, [query, revision]);
+  function reload() { setResult(null); setError(""); setRevision(value => value + 1); }
+  function pageHref(page: number) { const next = new URLSearchParams(query); next.set("page", String(page)); return `/agent/properties?${next}`; }
+  async function duplicate(property: PrivateProperty) {
+    if (duplicatePending.current) return;
+    duplicatePending.current = true; setDuplicating(property.id); setActionError("");
+    try {
+      const { payload } = await agentRequest<{ data: PrivateProperty }>(`/api/v1/agent/properties/${property.id}/duplicates`, { method: "POST", body: {} });
+      router.push(`/agent/properties/${payload.data.id}?duplicated=1`);
+    } catch (caught) { setActionError(agentError(caught)); duplicatePending.current = false; setDuplicating(null); }
+  }
+  return <><div className="admin-page-heading"><div><p className="admin-eyebrow">YOUR PORTFOLIO</p><h1>My properties</h1><p>Manage your drafts and keep track of every listing.</p></div><Link className="admin-button" href="/agent/properties/new">+ Create property</Link></div>
+    {actionError && <p className="admin-alert error" role="alert">{actionError}</p>}
+    <section className="admin-card admin-roster" aria-label="Property inventory"><form className="admin-filters" action="/agent/properties" method="get">
+      <div className="admin-field"><label htmlFor="property-status">Status</label><select name="status" id="property-status" defaultValue={params.get("status") ?? ""}><option value="">All statuses</option>{Object.entries(statuses).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></div>
+      <div className="admin-field"><label htmlFor="property-sort">Sort by</label><select name="sort" id="property-sort" defaultValue={params.get("sort") ?? "updated_desc"}><option value="updated_desc">Recently updated</option><option value="created_desc">Newest created</option></select></div>
+      <label className="agent-check agent-filter-check"><input type="checkbox" name="rejectedOnly" value="true" defaultChecked={params.get("rejectedOnly") === "true"} />Returned with feedback</label>
+      <button className="admin-button secondary" type="submit">Apply filters</button><Link className="admin-text-link" href="/agent/properties">Clear</Link></form>
+      {error ? <div className="admin-state" role="alert"><h2>Could not load properties</h2><p>{error}</p><button className="admin-button secondary" type="button" onClick={reload}>Retry</button></div> : !result ? <div className="admin-state" role="status"><ArchLoader label="Loading your properties" /><p>Loading your properties…</p></div> : <>
+        <div className="admin-table-summary"><span>{result.pagination.total.toLocaleString("en-NG")} matching {result.pagination.total === 1 ? "property" : "properties"}</span><button className="admin-text-link" type="button" onClick={reload}>Refresh</button></div>
+        {!result.data.length ? <div className="admin-state"><h2>{result.pagination.total ? "No properties on this page" : "No matching properties"}</h2><p>Create a private draft or adjust your filters.</p><Link className="admin-button" href="/agent/properties/new">Create property</Link>{result.pagination.page > 1 && <p><Link className="admin-text-link" href={pageHref(1)}>Return to the first page</Link></p>}</div> : <ul className="agent-property-list">{result.data.map(property => <li key={property.id} className="agent-property-row"><div className="agent-property-copy"><p className="agent-reference">{property.reference}</p><h2>{property.content.title || "Untitled property"}</h2><p>{property.content.propertyType ? propertyTypes[property.content.propertyType] : "Type not set"} <span aria-hidden="true">·</span> {[property.content.neighbourhood, property.content.city, property.content.state].filter(Boolean).join(", ") || "Location not set"}</p><p className="agent-property-price">{propertyPrice(property.content)}{property.content.negotiable && <small>Negotiable</small>}</p>{property.rejectionReason && <p className="agent-rejection">Returned with feedback: {property.rejectionReason}</p>}<p className="admin-fine-print">Updated {new Date(property.updatedAt).toLocaleDateString("en-NG", { timeZone: "Africa/Lagos" })}</p></div><div className="agent-property-controls"><span className={`admin-badge ${property.status === "PUBLISHED" ? "positive" : ""}`}>{statuses[property.status]}</span><div className="agent-row-actions">{property.status === "DRAFT" ? <Link className="admin-button secondary" href={`/agent/properties/${property.id}`}>Edit draft</Link> : <span className="admin-fine-print">Editing · Later</span>}<button className="admin-button secondary" type="button" disabled={duplicating !== null} onClick={() => duplicate(property)} aria-label={`Duplicate ${property.reference}`}>{duplicating === property.id ? <><ArchLoader label="Duplicating property" />Duplicating…</> : "Duplicate"}</button></div></div></li>)}</ul>}
+        <nav className="admin-pagination" aria-label="Property inventory pages"><span>Page {result.pagination.page} of {Math.max(1, result.pagination.totalPages)}</span><div>{result.pagination.page > 1 && <Link className="admin-button secondary" href={pageHref(result.pagination.page - 1)}>Previous</Link>}{result.pagination.page < result.pagination.totalPages && <Link className="admin-button secondary" href={pageHref(result.pagination.page + 1)}>Next</Link>}</div></nav>
+      </>}</section><p className="admin-fine-print">Duplicates start as private drafts with a new reference. Images, inquiries and publication history are not copied.</p></>;
+}

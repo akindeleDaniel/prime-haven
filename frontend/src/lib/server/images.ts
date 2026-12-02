@@ -52,7 +52,7 @@ export async function handleImages(request: NextRequest, operation: Operation, i
                 size += part.value.length;
                 if (size > 5000000) {
                     await reader.cancel();
-                    return failure(413, "PAYLOAD_TOO_LARGE", "Image exceeds 5,000,000 bytes.");
+                    return failure(413, "PAYLOAD_TOO_LARGE", "Image exceeds 5 MB");
                 }
                 chunks.push(part.value);
             }

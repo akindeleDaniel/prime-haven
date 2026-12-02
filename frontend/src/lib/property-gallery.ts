@@ -1,0 +1,103 @@
+import { agentRequest, AgentRequestError } from "./agent-client";
+import { applicableFields, draftPayload, validateDraft, type DraftValues, type PrivateImage } from "./agent-properties";
+
+export const MAX_IMAGE_BYTES = 5_000_000;
+export const MAX_IMAGES = 15;
+export type GalleryInput = { assetId: string; caption: string; altText?: string; isCover: boolean };
+export type GalleryItem = {
+  key: string; assetId?: string; url: string; caption: string; altText: string; isCover: boolean;
+  state: "queued" | "uploading" | "verifying" | "ready" | "failed"; progress: number; error?: string; file?: File;
+};
+export type VerifiedImage = { assetId: string; state: "READY"; url: string; width: number; height: number; mimeType: string; byteSize: number };
+export function fromGallery(images: PrivateImage[]): GalleryItem[] {
+  return images.map(image => ({ key: image.assetId, assetId: image.assetId, url: image.url, caption: image.caption, altText: image.altText, isCover: image.isCover, state: "ready", progress: 100 }));
+}
+export function imageFileError(file: Pick<File, "size" | "type" | "name">): string | null {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) return "Choose a JPEG, PNG or WebP image.";
+  if (file.size < 1 || file.size > MAX_IMAGE_BYTES) return "Each image must contain 1–5,000,000 bytes.";
+  if (!file.name.trim() || file.name.length > 200 || /[\u0000-\u001f]/.test(file.name)) return "Use a file name of 1–200 characters without control characters.";
+  return null;
+}
+export function descriptiveText(value: string): boolean {
+  const text = value.trim();
+  return text.length > 0 && text.length <= 200 && /\p{L}/u.test(text) && !/^(image|photo|picture|img|untitled|test)([\s_-]*\d*)?$/i.test(text) && !/[\u0000-\u001f]/.test(text);
+}
+export function galleryInput(items: GalleryItem[]): GalleryInput[] {
+  return items.filter(item => item.state === "ready" && item.assetId).map(item => ({ assetId: item.assetId!, caption: item.caption.trim(), ...(item.altText.trim() ? { altText: item.altText.trim() } : {}), isCover: item.isCover }));
+}
+export function galleryErrors(items: GalleryItem[], complete = false): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (items.length > MAX_IMAGES) errors.gallery = "A property can have at most 15 images.";
+  if (complete && items.filter(item => item.state === "ready").length < 3) errors.gallery = "At least three verified images are required before submission.";
+  if (items.some(item => item.state !== "ready")) errors.gallery = "Finish, retry or remove unfinished uploads before saving the gallery or submitting.";
+  if (items.length && items.filter(item => item.isCover).length !== 1) errors.gallery = "Select exactly one cover image.";
+  items.forEach((item, index) => {
+    if (!descriptiveText(item.caption)) errors[`gallery.${index}.caption`] = "Add a descriptive caption, such as Master bedroom or Garage (up to 200 characters).";
+    if (item.altText.trim() && !descriptiveText(item.altText)) errors[`gallery.${index}.altText`] = "Use meaningful alternative text of up to 200 characters, or leave blank to use the caption.";
+  });
+  return errors;
+}
+export function moveImage(items: GalleryItem[], index: number, direction: -1 | 1): GalleryItem[] {
+  const next = [...items], destination = index + direction;
+  if (index < 0 || index >= items.length || destination < 0 || destination >= items.length) return next;
+  [next[index], next[destination]] = [next[destination], next[index]];
+  return next;
+}
+export function removeImage(items: GalleryItem[], key: string): GalleryItem[] {
+  const next = items.filter(item => item.key !== key);
+  if (next.length && !next.some(item => item.isCover)) next[0] = { ...next[0], isCover: true };
+  return next;
+}
+export function submissionErrors(values: DraftValues, items: GalleryItem[]): Record<string, string> {
+  const errors = { ...validateDraft(values), ...galleryErrors(items, true) };
+  const { content } = draftPayload(values);
+  const required = ["title", "description", "purpose", "propertyType", "priceNaira", "state", "city", "neighbourhood", "exactAddress"] as const;
+  for (const key of required) if (content[key] == null) errors[key] = "Complete this field before submitting for review.";
+  if (content.purpose === "FOR_RENT" && !content.rentPeriod) errors.rentPeriod = "Choose a rental period.";
+  for (const key of applicableFields(values.propertyType)) {
+    if (key === "floorAreaSqm" && ["HOUSE", "APARTMENT_FLAT", "DUPLEX", "TERRACE"].includes(values.propertyType)) continue;
+    if (content[key] == null) errors[key] = "Complete this property detail before submitting for review.";
+  }
+  return errors;
+}
+export function readiness(values: DraftValues, items: GalleryItem[]) {
+  const errors = submissionErrors(values, items);
+  const groups: [string, string[]][] = [
+    ["General property information", ["title", "description", "propertyType"]],
+    ["Pricing and purpose", ["priceNaira", "purpose", "rentPeriod"]],
+    ["Location information", ["state", "city", "neighbourhood", "exactAddress"]],
+    ["Applicable property details", applicableFields(values.propertyType)],
+  ];
+  return [...groups.map(([label, keys]) => ({ label, ready: !keys.some(key => errors[key]) && (label !== "Applicable property details" || !!values.propertyType) })),
+    { label: "At least 3 verified images", ready: items.filter(item => item.state === "ready").length >= 3 && items.length <= MAX_IMAGES },
+    { label: "Captions, alternative text and one cover", ready: items.length > 0 && !Object.keys(galleryErrors(items)).length }];
+}
+
+// XHR reports browser-to-BFF byte progress. Backend upload and verification remain separate stages.
+export function sendImageBytes(propertyId: string, assetId: string, authorization: string, file: File, onProgress: (progress: number) => void, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", `/api/v1/properties/${propertyId}/uploads/${assetId}/content`);
+    xhr.timeout = 60000;
+    xhr.setRequestHeader("Content-Type", file.type);
+    xhr.setRequestHeader("X-Prime-Haven-CSRF", "1");
+    xhr.setRequestHeader("X-Upload-Authorization", authorization);
+    xhr.upload.onprogress = event => { if (event.lengthComputable) onProgress(Math.round(event.loaded / event.total * 100)); };
+    const abort = () => xhr.abort();
+    signal.addEventListener("abort", abort, { once: true });
+    xhr.onloadend = () => signal.removeEventListener("abort", abort);
+    xhr.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
+    xhr.onerror = xhr.ontimeout = () => reject(new AgentRequestError("The upload connection was interrupted. Your draft is preserved. Retry to check whether the image arrived."));
+    xhr.onload = () => {
+      if (xhr.status === 204) { resolve(); return; }
+      if (xhr.status === 401) window.location.replace("/staff/sign-in?reason=session");
+      reject(new AgentRequestError(xhr.status >= 500 ? "The image provider is unavailable. Your draft is preserved. Retry this upload later." : xhr.status === 429 ? "Too many image requests. Wait a minute, then retry." : "The image could not be uploaded. Retry or choose another valid image.", xhr.status));
+    };
+    if (signal.aborted) { reject(new DOMException("Upload cancelled", "AbortError")); return; }
+    xhr.send(file);
+  });
+}
+export async function verifyImage(propertyId: string, assetId: string, signal: AbortSignal) {
+  const { payload } = await agentRequest<{ data: VerifiedImage }>(`/api/v1/properties/${propertyId}/uploads/${assetId}/verification`, { method: "POST", body: {} }, signal);
+  return payload.data;
+}

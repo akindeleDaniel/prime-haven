@@ -50,9 +50,9 @@ export function AgentList({ query }: { query: string }) {
   function reload() { setResult(null); setError(""); setRevision(value => value + 1); }
   function pageHref(page: number) { const next = new URLSearchParams(query); next.set("page", String(page)); return `/admin/agents?${next}`; }
   return <>
-    <div className="admin-page-heading"><div><p className="admin-eyebrow">PEOPLE & ACCESS</p><h1>Agents</h1><p>Manage account access and invitation activation.</p></div><button className="admin-button" type="button" aria-expanded={create} aria-controls="create-agent-panel" onClick={() => setCreate(!create)}>+ Create agent</button></div>
+    <div className="admin-page-heading"><div><p className="admin-eyebrow">PEOPLE & ACCESS</p><h1>Agents</h1><p>Manage account access and invitation activation.</p></div><button className={`admin-button admin-create-toggle${create ? " is-open" : ""}`} type="button" aria-expanded={create} aria-controls="create-agent-panel" onClick={() => setCreate(!create)}>{create ? "× Close form" : "+ Create agent"}</button></div>
     {notice && <div className="admin-alert" role="status"><strong>Account created for {notice.agent.name}.</strong> {notice.text} <Link href={`/admin/agents/${notice.agent.id}`}>View agent details →</Link></div>}
-    <div id="create-agent-panel">{create && <CreateAgent onCancel={() => setCreate(false)} onCreated={(agent, text) => { setNotice({ agent, text }); setCreate(false); reload(); }} />}</div>
+    <div id="create-agent-panel" className={`admin-create-panel${create ? " is-open" : ""}`} aria-hidden={!create} inert={!create}><div className="admin-create-panel-inner"><CreateAgent onCancel={() => setCreate(false)} onCreated={(agent, text) => { setNotice({ agent, text }); setCreate(false); reload(); }} /></div></div>
     <section className="admin-card admin-roster" aria-label="Agent roster">
       <form className="admin-filters" action="/admin/agents" method="get">
         <div className="admin-field"><label htmlFor="agent-account-status">Account status</label><select name="accountStatus" id="agent-account-status" defaultValue={params.get("accountStatus") ?? ""}><option value="">All accounts</option><option value="ACTIVE">Active</option><option value="DEACTIVATED">Deactivated</option></select></div>
