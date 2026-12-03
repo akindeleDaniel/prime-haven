@@ -1,7 +1,8 @@
 import type { Amenity, Pagination } from "./agent-properties";
 
 export class AgentRequestError extends Error {
-  constructor(message: string, public status = 0, public fields: { path: string; message: string }[] = []) { super(message); }
+  constructor(message: string, public status = 0, public fields: { path: string; message: string }[] = [],
+    public code?: string, public requestId?: string) { super(message); }
 }
 export async function agentRequest<T>(path: string, options?: { method: "POST" | "PATCH" | "PUT"; body: object; etag?: string }, signal?: AbortSignal): Promise<{ payload: T; etag: string | null }> {
   const response = await fetch(path, {
@@ -18,7 +19,9 @@ export async function agentRequest<T>(path: string, options?: { method: "POST" |
       : response.status === 409 ? "This listing can no longer be edited as a draft. Load the latest version to check its status."
       : response.status >= 500 ? "The property service is unavailable. Please try again shortly."
       : payload?.error?.message ?? "The request could not be completed.";
-    throw new AgentRequestError(message, response.status, payload?.error?.fields ?? []);
+    throw new AgentRequestError(message, response.status, payload?.error?.fields ?? [],
+      typeof payload?.error?.code === "string" ? payload.error.code : undefined,
+      typeof payload?.error?.requestId === "string" ? payload.error.requestId : undefined);
   }
   if (!payload || typeof payload !== "object" || !("data" in payload)) throw new AgentRequestError("The service returned an invalid response. Reload before repeating the action.");
   return { payload: payload as T, etag: response.headers.get("ETag") };

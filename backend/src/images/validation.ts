@@ -24,10 +24,14 @@ export async function decodeImage(bytes: Buffer) {
     if (!["jpeg", "png", "webp"].includes(metadata.format ?? "")) throw new Error("Unsupported format");
     // Decode every frame, with a bounded total pixel count, rather than trusting magic bytes.
     await image.raw().toBuffer();
-    const height = metadata.pageHeight ?? metadata.height;
-    if (!metadata.width || !height) throw new Error("Missing dimensions");
+    const storedHeight = metadata.pageHeight ?? metadata.height;
+    if (!metadata.width || !storedHeight) throw new Error("Missing dimensions");
+    // Cloudinary reports display dimensions for JPEGs with EXIF axis rotation.
+    const swapsAxes = metadata.format === "jpeg" && [5, 6, 7, 8].includes(metadata.orientation ?? 1);
+    const width = swapsAxes ? storedHeight : metadata.width;
+    const height = swapsAxes ? metadata.width : storedHeight;
     const format = metadata.format === "jpeg" ? "jpg" : metadata.format!;
-    return { format, mimeType: metadata.format === "jpeg" ? "image/jpeg" : `image/${format}`, width: metadata.width, height, byteSize: bytes.length };
+    return { format, mimeType: metadata.format === "jpeg" ? "image/jpeg" : `image/${format}`, width, height, byteSize: bytes.length };
   } catch {
     throw new ApiError(422, "INVALID_IMAGE", "Use a valid, decodable JPEG, PNG or WebP image within image processing limits.");
   }

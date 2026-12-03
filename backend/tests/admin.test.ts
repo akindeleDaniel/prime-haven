@@ -264,6 +264,18 @@ test("profile photos validate actual bytes, persist only verified own assets and
   await cleaner.cleanup(); assert(!cloudinary.assets.has(asset.cloudinaryPublicId));
 });
 
+test("profile photo verification accepts EXIF-rotated JPEG dimensions", async () => {
+  const actor=await account("AGENT");
+  const landscape=await sharp({create:{width:120,height:80,channels:3,background:"#668899"}}).jpeg().toBuffer();
+  const portrait=await sharp(landscape).withMetadata({orientation:6}).toBuffer();
+  const updated=await profiles.photo(...args(actor),portrait,meEtag(actor.user));
+  assert(updated.photoUrl);
+  const asset=await db.cloudinaryAsset.findUniqueOrThrow({where:{profileForId:actor.user.id}});
+  assert.deepEqual([asset.width,asset.height],[80,120]);
+  assert.equal(asset.byteSize,portrait.length);
+  assert.equal(asset.lifecycle,"READY");
+});
+
 test("photo completion rechecks sessions and stale profile state after external I/O", async () => {
   const actor = await account("AGENT"), bytes = await sharp({ create: { width: 1, height: 1, channels: 3, background: "#123456" } }).webp().toBuffer();
   cloudinary.uploadHook = async () => { await db.session.updateMany({ where: { userId: actor.user.id }, data: { revokedAt: new Date() } }); };

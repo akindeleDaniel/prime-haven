@@ -21,8 +21,9 @@ export class MockCloudinary implements CloudinaryProvider {
     if (!bytes) throw new ApiError(409, "UPLOAD_NOT_READY", "Upload not ready.");
     const meta = await sharp(bytes).metadata();
     const format = (meta.format === "jpeg" ? "jpg" : meta.format) as ProviderMetadata["format"];
+    const swapsAxes = meta.format === "jpeg" && [5, 6, 7, 8].includes(meta.orientation ?? 1);
     return { bytes, metadata: { public_id: publicId, resource_type: "image", type: "upload", format,
-      width: meta.width!, height: meta.height!, bytes: bytes.length, version: 1, created_at: new Date().toISOString(),
+      width: swapsAxes ? meta.height! : meta.width!, height: swapsAxes ? meta.width! : meta.height!, bytes: bytes.length, version: 1, created_at: new Date().toISOString(),
       secure_url: `https://res.cloudinary.com/mock/image/upload/v1/${publicId}.${format}`, ...this.overrides } };
   }
   async destroy(publicId: string) {

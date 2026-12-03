@@ -72,6 +72,22 @@ export function readiness(values: DraftValues, items: GalleryItem[]) {
     { label: "At least 3 verified images", ready: items.filter(item => item.state === "ready").length >= 3 && items.length <= MAX_IMAGES },
     { label: "Captions, alternative text and one cover", ready: items.length > 0 && !Object.keys(galleryErrors(items)).length }];
 }
+export function imageUploadError(status: number, responseText: string): AgentRequestError {
+  let details: { code?: unknown; message?: unknown; requestId?: unknown } = {};
+  try {
+    const payload: unknown = JSON.parse(responseText);
+    if (payload && typeof payload === "object" && "error" in payload && payload.error && typeof payload.error === "object")
+      details = payload.error;
+  } catch { /* An invalid response retains the generic upload error. */ }
+  const code = typeof details.code === "string" ? details.code : undefined;
+  const requestId = typeof details.requestId === "string" ? details.requestId : undefined;
+  const message = status >= 500 ? "The image provider is unavailable. Your draft is preserved. Retry this upload later."
+    : status === 429 ? "Too many image requests. Wait a minute, then retry."
+    : status === 422 && code === "INVALID_IMAGE" && details.message === "Image content does not match its declared MIME type."
+      ? "This file's actual encoding does not match its declared type or extension. Export it as a genuine JPEG, PNG or WebP image, then retry."
+    : "The image could not be uploaded. Retry or choose another valid image.";
+  return new AgentRequestError(message, status, [], code, requestId);
+}
 
 // XHR reports browser-to-BFF byte progress. Backend upload and verification remain separate stages.
 export function sendImageBytes(propertyId: string, assetId: string, authorization: string, file: File, onProgress: (progress: number) => void, signal: AbortSignal): Promise<void> {
@@ -91,7 +107,7 @@ export function sendImageBytes(propertyId: string, assetId: string, authorizatio
     xhr.onload = () => {
       if (xhr.status === 204) { resolve(); return; }
       if (xhr.status === 401) window.location.replace("/staff/sign-in?reason=session");
-      reject(new AgentRequestError(xhr.status >= 500 ? "The image provider is unavailable. Your draft is preserved. Retry this upload later." : xhr.status === 429 ? "Too many image requests. Wait a minute, then retry." : "The image could not be uploaded. Retry or choose another valid image.", xhr.status));
+      reject(imageUploadError(xhr.status, xhr.responseText));
     };
     if (signal.aborted) { reject(new DOMException("Upload cancelled", "AbortError")); return; }
     xhr.send(file);

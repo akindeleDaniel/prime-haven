@@ -720,6 +720,21 @@ test("image decoder checks actual JPEG/PNG/WebP content, corrupt data and exact 
   await assert.rejects(decodeImage(jpeg.subarray(0,40)),denied(422));
 });
 
+test("JPEG dimensions follow EXIF orientation while preserving pixel and byte limits", async () => {
+  const landscape = await sharp({create:{width:120,height:80,channels:3,background:"#668899"}}).jpeg().toBuffer();
+  const portrait = await sharp(landscape).rotate(90).jpeg().toBuffer();
+  const square = await sharp(landscape).resize(80,80).jpeg().toBuffer();
+  const rotatedRight = await sharp(landscape).withMetadata({orientation:6}).toBuffer();
+  const rotatedLeft = await sharp(landscape).withMetadata({orientation:8}).toBuffer();
+  for (const [bytes, width, height] of [[landscape,120,80],[portrait,80,120],[square,80,80],
+    [rotatedRight,80,120],[rotatedLeft,80,120]] as const) {
+    const decoded = await decodeImage(bytes);
+    assert.equal(decoded.mimeType,"image/jpeg");
+    assert.deepEqual([decoded.width,decoded.height],[width,height]);
+    assert.equal(decoded.byteSize,bytes.length);
+  }
+});
+
 async function imageFixture(email: string) {
   time=Date.now(); imageTime=time;
   const user=await recoveryUser(email), session=await service.login(user.email,password);
@@ -735,6 +750,52 @@ async function readyImage(fixture:Awaited<ReturnType<typeof imageFixture>>) {
   return authorization.assetId;
 }
 const galleryItem=(assetId:string,isCover=false)=>({assetId,caption:"Front elevation of the property",altText:"Exterior showing the entrance and windows",isCover});
+
+test("property verification accepts portrait, landscape, square and EXIF JPEGs but rejects a genuine provider dimension mismatch", async () => {
+  const {session,property}=await imageFixture("jpeg-orientation-owner@example.test");
+  const landscape=await sharp({create:{width:120,height:80,channels:3,background:"#668899"}}).jpeg().toBuffer();
+  const cases=[
+    {name:"landscape",bytes:landscape,width:120,height:80},
+    {name:"portrait",bytes:await sharp(landscape).rotate(90).jpeg().toBuffer(),width:80,height:120},
+    {name:"square",bytes:await sharp(landscape).resize(80,80).jpeg().toBuffer(),width:80,height:80},
+    {name:"exif-right",bytes:await sharp(landscape).withMetadata({orientation:6}).toBuffer(),width:80,height:120},
+    {name:"exif-left",bytes:await sharp(landscape).withMetadata({orientation:8}).toBuffer(),width:80,height:120},
+  ];
+  const createdIds:string[]=[];
+  for(const item of cases){
+    const intent=await images.authorize(session.user,session.token,property.id,{fileName:`${item.name}.jpg`,byteSize:item.bytes.length,mimeType:"image/jpeg"});
+    createdIds.push(intent.assetId);
+    await images.upload(session.user,session.token,property.id,intent.assetId,intent.parameters.uploadAuthorization,item.bytes,"image/jpeg");
+    const verified=await images.verify(session.user,session.token,property.id,intent.assetId);
+    assert.deepEqual([verified.width,verified.height],[item.width,item.height]);
+  }
+  const mismatch=cases[3];
+  const intent=await images.authorize(session.user,session.token,property.id,{fileName:"mismatch.jpg",byteSize:mismatch.bytes.length,mimeType:"image/jpeg"});
+  createdIds.push(intent.assetId);
+  await images.upload(session.user,session.token,property.id,intent.assetId,intent.parameters.uploadAuthorization,mismatch.bytes,"image/jpeg");
+  cloudinary.overrides={width:mismatch.width+1};
+  try { await assert.rejects(images.verify(session.user,session.token,property.id,intent.assetId),denied(422)); }
+  finally { cloudinary.overrides={}; }
+  assert.equal((await db.cloudinaryAsset.findUniqueOrThrow({where:{id:intent.assetId}})).lifecycle,"DELETE_PENDING");
+  // Keep this test's unattached assets out of the separate bounded cleanup test.
+  await db.cloudinaryAsset.updateMany({where:{id:{in:createdIds}},data:{deleteAfter:new Date(imageTime+10*86400_000)}});
+});
+
+test("mislabeled WebP bytes keep INVALID_IMAGE and a request ID without reaching Cloudinary", async () => {
+  const {session,property}=await imageFixture("mislabeled-webp-owner@example.test");
+  const bytes=await sharp({create:{width:80,height:120,channels:3,background:"#668899"}}).webp().toBuffer();
+  const intent=await images.authorize(session.user,session.token,property.id,{fileName:"portrait.png",byteSize:bytes.length,mimeType:"image/png"});
+  const response=await apiFetch(intent.uploadUrl.replace(/^\/api\/v1/,""),{method:"PUT",headers:{Authorization:`Bearer ${session.token}`,"Content-Type":"image/png","X-Upload-Authorization":intent.parameters.uploadAuthorization},body:new Uint8Array(bytes)});
+  const payload=await response.json();
+  assert.equal(response.status,422);
+  assert.equal(payload.error.code,"INVALID_IMAGE");
+  assert.equal(payload.error.message,"Image content does not match its declared MIME type.");
+  assert.match(payload.error.requestId,/^[0-9a-f-]{36}$/);
+  const asset=await db.cloudinaryAsset.findUniqueOrThrow({where:{id:intent.assetId}});
+  assert.equal(asset.uploadStartedAt,null);
+  assert.equal(cloudinary.assets.has(asset.cloudinaryPublicId),false);
+  await db.cloudinaryAsset.update({where:{id:intent.assetId},data:{deleteAfter:new Date(imageTime+10*86400_000)}});
+});
 
 test("upload capabilities enforce role, ownership, expiry, one use, actual MIME and provider identity", async () => {
   const fixture=await imageFixture("image-owner@example.test"), {session,property,bytes}=fixture;

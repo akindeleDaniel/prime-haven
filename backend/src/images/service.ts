@@ -69,7 +69,8 @@ export class ImageService {
       const supplied = Buffer.from(authorization), expectedBytes = Buffer.from(expected);
       if (supplied.length !== expectedBytes.length || !timingSafeEqual(supplied, expectedBytes) || asset.uploadedById !== actor.id) throw new ApiError(403, "FORBIDDEN", "Upload authorization is invalid.");
       if (asset.lifecycle !== "UPLOADING" || asset.uploadStartedAt || asset.authorizedUntil <= this.clock()) throw unavailable();
-      if (decoded.mimeType !== mimeType || mimeType !== asset.declaredMimeType || bytes.length !== asset.declaredByteSize) throw new ApiError(422, "INVALID_IMAGE", "Image does not match the authorized declaration.");
+      if (decoded.mimeType !== mimeType) throw new ApiError(422, "INVALID_IMAGE", "Image content does not match its declared MIME type.");
+      if (mimeType !== asset.declaredMimeType || bytes.length !== asset.declaredByteSize) throw new ApiError(422, "INVALID_IMAGE", "Image does not match the authorized declaration.");
       return tx.cloudinaryAsset.update({ where: { id }, data: { uploadStartedAt: this.clock(), contentHash: hash(bytes) } });
     }, options);
     try { await this.provider.upload(claim.cloudinaryPublicId, bytes); }
