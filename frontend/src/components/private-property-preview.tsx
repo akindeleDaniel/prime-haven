@@ -25,6 +25,7 @@ export function PrivatePropertyPreview({ id }: { id: string }) {
   const gallery = [...data.gallery].sort((left, right) => Number(right.isCover) - Number(left.isCover) || left.position - right.position);
   const facts = [
     ["Property type", content.propertyType ? propertyTypes[content.propertyType] : null], ["Purpose", content.purpose === "FOR_SALE" ? "For sale" : content.purpose === "FOR_RENT" ? "For rent" : null],
+    ["Rental period", content.rentPeriod?.toLowerCase().replaceAll("_", " ") ?? null],
     ["Bedrooms", content.bedrooms], ["Bathrooms", content.bathrooms], ["Toilets", content.toilets], ["Parking spaces", content.parkingSpaces],
     ["Furnishing", content.furnishing?.toLowerCase().replaceAll("_", " ")], ["Floor area", content.floorAreaSqm ? `${content.floorAreaSqm} m²` : null], ["Plot size", content.plotSizeSqm ? `${content.plotSizeSqm} m²` : null], ["Title-document type", content.titleDocumentType],
   ].filter(([, value]) => value !== null && value !== undefined);

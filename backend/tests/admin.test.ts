@@ -13,6 +13,7 @@ import { confirmLocalDevelopmentDatabase } from "../src/db/local.js";
 import { AuthService, hashToken, publicUser } from "../src/auth/service.js";
 import { AdministrationService } from "../src/admin/service.js";
 import { initializeFictionalSettings } from "../src/admin/settings.js";
+import { initializeAmenities, initialAmenities } from "../src/admin/amenity-initialization.js";
 import { PropertyService } from "../src/properties/service.js";
 import { PublicDiscoveryService } from "../src/public/service.js";
 import { InquiryService } from "../src/inquiries/service.js";
@@ -103,6 +104,31 @@ test("amenities enforce concurrent case-insensitive uniqueness, stale writes and
   const saved = await properties.edit(...args(agent), draft.id, { amenityIds: [amenity.id] }, draft.etag); assert.equal(saved.amenities[0]!.isActive, false);
   await assert.rejects(properties.create(...args(agent), { amenityIds: [amenity.id] }), denied(422));
   assert.equal((await service.updateAmenity(...args(admin), amenity.id, { name: "Swimming Pool", isActive: true }, inactive.etag)).name, "Swimming Pool");
+});
+
+test("initial FRS amenities are repeatable and preserve inactive names and associations", async () => {
+  const before = await db.amenity.findMany({ select: { name: true } });
+  const existing = await service.createAmenity(...args(admin), { name: "  WATER SUPPLY  " });
+  const draft = await properties.create(...args(agent), { amenityIds: [existing.id] });
+  await service.updateAmenity(...args(admin), existing.id, { isActive: false }, existing.etag);
+  const first = await initializeAmenities(db);
+  const expectedNew = initialAmenities.filter(name => ![...before.map(item => item.name), "WATER SUPPLY"].some(existingName => existingName.trim().toLowerCase() === name.toLowerCase()));
+  assert.equal(first.created.length, expectedNew.length);
+  const second = await initializeAmenities(db);
+  assert.equal(second.created.length, 0);
+  assert.equal(await db.amenity.count(), before.length + 1 + expectedNew.length);
+  assert.equal((await db.amenity.findUniqueOrThrow({ where: { id: existing.id } })).isActive, false);
+  const choice = await db.amenity.findUniqueOrThrow({ where: { name: "Fitted kitchen" } });
+  const saved = await properties.edit(...args(agent), draft.id, { amenityIds: [existing.id, choice.id] }, draft.etag);
+  assert.deepEqual(new Set((await properties.read(...args(agent), draft.id)).amenityIds), new Set([existing.id, choice.id]));
+  assert((await properties.preview(...args(agent), draft.id)).amenities.some(item => item.id === choice.id));
+  assert((await properties.adminRead(...args(admin), draft.id)).amenities.some(item => item.id === choice.id));
+  assert.equal(saved.amenities.find(item => item.id === existing.id)?.isActive, false);
+  const catalogue = await request("/public/amenities?pageSize=50");
+  assert.equal(catalogue.status, 200);
+  const body = await catalogue.json() as { data: { name: string; isActive: boolean }[] };
+  assert(body.data.some(item => item.name === "Fitted kitchen" && item.isActive));
+  assert(!body.data.some(item => item.name.trim().toLowerCase() === "water supply"));
 });
 
 test("Featured cap is globally serialized across administrators and Verified remains independent", async () => {

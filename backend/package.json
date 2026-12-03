@@ -20,6 +20,7 @@
     "images:cleanup": "tsx scripts/cleanup-images.ts",
     "cloudinary:grant-prime-haven-folder": "tsx scripts/grant-prime-haven-folder.ts",
     "settings:init": "tsx scripts/initialize-settings.ts",
+    "amenities:init": "tsx scripts/initialize-amenities.ts",
     "privacy:retention": "tsx scripts/privacy.ts retention",
     "privacy:verify-deletion": "tsx scripts/privacy.ts verify-deletion",
     "privacy:export": "tsx scripts/privacy.ts export",
