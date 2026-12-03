@@ -6,7 +6,7 @@
 
 **Project:** Fictional Nigerian real-estate listings platform
 
-**Requirements baseline:** [FRS v1.3](01_REQUIREMENTS_BASELINE_FRS_v1.2.md), REV-001 through REV-038
+**Requirements baseline:** [FRS v1.4](01_REQUIREMENTS_BASELINE_FRS_v1.2.md), REV-001 through REV-039
 
 Likelihood and impact values are qualitative planning estimates, not measured probabilities. Review them as provider plans, architecture and implementation become concrete.
 
@@ -38,7 +38,7 @@ Likelihood and impact values are qualitative planning estimates, not measured pr
 | R-018 | Performance targets are not met on Nigerian mobile networks | Medium | High | Mobile-first design, optimized Cloudinary images, caching, query tuning, real-device/network testing | Performance milestone |
 | R-019 | Free-tier hosting limits interrupt demo availability | Medium | Medium | Document limitations; monitor usage; prefer free/low-cost approved plans, record limitations; obtain approval for purchases or provider changes | Before portfolio presentation |
 | R-020 | BFF implementation or deployed request flow fails to follow the approved topology, leading to inconsistent credential, cookie or CSRF handling | Medium | High | Architectural ambiguity is resolved by DEC-027. Implement only same-origin Next.js route handling for browser application requests and server-only HTTPS transport to Express; retain Express authentication/authorization. Define dependent cookie and CSRF contracts and validate the deployed flow. Do not treat BFF routing or CORS as a security boundary or assume Express is unreachable directly. | BFF implementation, authentication/security testing and deployed-flow validation |
-| R-021 | Old revision/CSV/unread/settings rules are implemented from historical documents | Medium | High | Active FRS v1.3 + consolidated REV authority; canonical IDs in DOC-05; superseded rules clearly marked; scope tests and diff review | Every task; PH-DESIGN-001 through 004 |
+| R-021 | Old revision/CSV/unread/settings rules are implemented from historical documents | Medium | High | Active FRS v1.4 + consolidated REV authority; canonical IDs in DOC-05; superseded rules clearly marked; scope tests and diff review | Every task; PH-DESIGN-001 through 004 |
 | R-022 | Partial Draft constraints prevent saving or allow invalid publication | Medium | High | Nullable content, supplied-value validation and complete status-gated submission; atomic public edit; no persisted partial replacement of public content | PH-DATA-001 / PH-LIST-001 |
 | R-023 | Concurrent edits/approval/reassignment overwrite content or expose former-owner data | Medium | Critical | Lock property and recheck current owner/status/version inside mutation; notification resolves current owner; stale agent requests fail after transfer | PH-LIST-001 / PH-ADMIN-001 / PH-INQ-001 |
 | R-024 | Gallery/cover or six-Featured limit fails under concurrency | Medium | High | Consistent parent locks and post-lock gallery checks; partial unique cover; serialize Featured selection and last-admin count; verify on actual PostgreSQL | PH-DATA-001 / PH-LIST-001 / PH-ADMIN-001 |
@@ -58,7 +58,7 @@ Likelihood and impact are qualitative planning estimates, not measured probabili
 
 ## Scope synchronization and evidence - 26 November 2026
 
-All risks R-001 through R-028 remain open planning risks; written mitigations are not proof of successful controls. DOC-05 owns current task status. Existing scaffolds/configuration do not prove deployment, connectivity, security or recovery. REV-001 through REV-038 close scope choices, not these engineering verification gates.
+All risks R-001 through R-028 remain open planning risks; written mitigations are not proof of successful controls. DOC-05 owns current task status. Existing scaffolds/configuration do not prove deployment, connectivity, security or recovery. REV-001 through REV-039 close scope choices, not these engineering verification gates.
 
 Original tracked scoring/mitigations are available through Git history. Review likelihood/impact from actual tests and provider evidence, record result/date/task and owner review before closing a risk. No new product features or paid services are selected here.
 

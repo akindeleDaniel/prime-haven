@@ -76,9 +76,6 @@ export function propertyRouter(auth: AuthService, service: PropertyService): Rou
     if ("etag" in property) response.setHeader("ETag", property.etag);
     response.json({ data: property });
   });
-  router.patch("/admin/properties/:id", async (req, res) => {
-    const data = await service.adminEdit(currentUser(req), bearer(req)!, req.params.id, req.body, req.get("If-Match")); res.setHeader("ETag", data.etag); res.json({ data });
-  });
   router.patch("/admin/properties/:id/badges", async (req, res) => {
     const data = await service.badges(currentUser(req), bearer(req)!, req.params.id, req.body, req.get("If-Match")); res.setHeader("ETag", data.etag); res.json({ data });
   });

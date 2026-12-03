@@ -6,5 +6,3 @@ export async function GET(request: NextRequest, context: Context) {
 }
 
 export async function DELETE(request: NextRequest, context: Context) { return handleProperties(request, "adminDelete", (await context.params).id); }
-
-export async function PATCH(request: NextRequest, context: Context) { return handleProperties(request, "adminEdit", (await context.params).id); }

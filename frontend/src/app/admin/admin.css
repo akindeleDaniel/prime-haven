@@ -143,6 +143,19 @@ button.admin-text-link { padding: 10px; border: 0; background: transparent; curs
 .admin-property-gallery figcaption { display: flex; align-items: center; gap: 9px; margin-top: 8px; font-size: 11px; line-height: 1.5; }
 .admin-property-amenities { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; list-style: none; }
 .admin-property-amenities li { border: 1px solid var(--line); padding: 7px 10px; font-size: 11px; }
+.admin-property-toolbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin: -10px 0 22px; min-height: 42px; }
+.admin-property-actions { position: relative; margin-left: auto; z-index: 2; }
+.admin-property-actions summary { list-style: none; user-select: none; min-width: 128px; justify-content: space-between; }
+.admin-property-actions summary::-webkit-details-marker { display: none; }
+.admin-property-actions summary::after { content: ""; display: block; width: 7px; height: 7px; margin: -4px 2px 0 12px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform .2s, margin .2s; }
+.admin-property-actions[open] summary::after { margin-top: 4px; transform: rotate(225deg); }
+.admin-property-actions summary:focus-visible { outline: 2px solid var(--crimson); outline-offset: 3px; }
+.admin-property-actions-menu { position: absolute; right: 0; top: calc(100% + 5px); width: min(230px, calc(100vw - 36px)); padding: 6px; border: 1px solid var(--line); background: var(--pearl); box-shadow: 0 12px 28px rgba(22, 22, 22, .16); }
+.admin-property-actions-menu button { display: block; width: 100%; border: 0; background: transparent; color: var(--obsidian); padding: 11px 12px; text-align: left; font: 12px/1.4 var(--font-sans); cursor: pointer; }
+.admin-property-actions-menu button:hover, .admin-property-actions-menu button:focus-visible { background: #eee9e4; outline: 2px solid var(--crimson); outline-offset: -2px; }
+.admin-property-actions-menu button:disabled { opacity: .5; cursor: not-allowed; }
+.admin-property-action-panel { margin-bottom: 22px; max-width: 680px; }
+.admin-property-action-panel form { margin-top: 18px; }
 .admin-agent-name { font-weight: 600; font-size: 12px; }
 .admin-agent-name:hover { color: var(--crimson); }
 .admin-badges { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -190,7 +203,9 @@ button.admin-text-link { padding: 10px; border: 0; background: transparent; curs
 }
 @media (max-width: 390px) { .admin-topbar { padding: 9px 12px; gap: 10px; } .admin-header-brand .admin-brand { gap: 6px; } .admin-header-brand .admin-brand svg { width: 24px; height: 28px; } .admin-header-brand .admin-brand > span { font-size: 8px; } .admin-topbar .admin-menu-button { padding: 8px 10px; } }
 @media (prefers-reduced-motion: reduce) { .admin-content, .admin-drawer[open], .admin-loader-arch { animation: none; } .admin-loader-arch { opacity: .8; } .admin-nav > a, .admin-button, .admin-sidebar-bottom .staff-sign-out, .admin-create-panel { transition: none; } }
-.portal-confirm { border: 1px solid var(--line); background: var(--pearl); color: var(--obsidian); padding: 0; width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); box-shadow: 0 20px 70px rgba(22, 22, 22, .25); }
+.portal-confirm { position: fixed; inset: 0; margin: auto; border: 1px solid var(--line); background: var(--pearl); color: var(--obsidian); padding: 0; width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; box-shadow: 0 20px 70px rgba(22, 22, 22, .25); }
+.portal-confirm[open] { animation: portal-confirm-enter .2s ease-out both; }
+@keyframes portal-confirm-enter { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
 .portal-confirm::backdrop { background: rgba(22, 22, 22, .65); }
 .portal-confirm-body { padding: clamp(20px, 5vw, 32px); }
 .portal-confirm h2 { font: 500 30px/1.1 var(--font-serif); margin: 12px 0; }
@@ -200,3 +215,4 @@ button.admin-text-link { padding: 10px; border: 0; background: transparent; curs
 .portal-toast { position: fixed; z-index: 30; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 16px; max-width: min(420px, calc(100vw - 32px)); padding: 15px 18px; background: var(--obsidian); color: var(--pearl); border-left: 3px solid var(--crimson); box-shadow: 0 8px 30px rgba(22, 22, 22, .2); font-size: 12px; line-height: 1.6; }
 .portal-toast button { border: 0; background: transparent; color: inherit; font-size: 20px; cursor: pointer; }
 @media (max-width: 740px) { .portal-toast { left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: none; } .portal-confirm-actions > button { flex: 1; } }
+@media (prefers-reduced-motion: reduce) { .portal-confirm[open] { animation: none; } }

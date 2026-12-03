@@ -1,6 +1,6 @@
 # Prime Haven Properties - Backend Domain Model
 
-**Authority:** [FRS v1.3](01_REQUIREMENTS_BASELINE_FRS_v1.2.md), [REV-001 through REV-038](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md), DOC-02
+**Authority:** [FRS v1.4](01_REQUIREMENTS_BASELINE_FRS_v1.2.md), [REV-001 through REV-039](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md), DOC-02
 
 **Task:** PH-DESIGN-001 (logical and physical design together)
 
@@ -60,7 +60,7 @@ Duplicate copies property information and amenity selections into a new Draft/re
 
 ### 2.4 PropertyImage and CloudinaryAsset
 
-PropertyImage is an attachment with one property, one verified asset, position, cover flag, short visible caption and meaningful alt text (descriptive caption may default it). Maximum 15; exactly one cover when non-empty; minimum three on submission/publication. Captions/alt remain editable and reordered atomically. On existing public listings, gallery changes are part of complete submission (or validated admin direct edit); candidate uploads remain unattached and live gallery references are unchanged until that transaction.
+PropertyImage is an attachment with one property, one verified asset, position, cover flag, short visible caption and meaningful alt text (descriptive caption may default it). Maximum 15; exactly one cover when non-empty; minimum three on submission/publication. Captions/alt remain editable and reordered atomically. On existing public listings, gallery changes are part of complete submission (by the owning agent); candidate uploads remain unattached and live gallery references are unchanged until that transaction.
 
 CloudinaryAsset tracks a backend-authorized upload intent, uploader/property scope, unique never-reused public ID, verified metadata, lifecycle and recoverable cleanup. It exists before attachment so abandoned unverified uploads are discoverable. A property owns its gallery; images are not shared across listings or duplicated listings. The approved own-profile photo uses a separate profiles/ namespace and unique current User attachment on CloudinaryAsset, with no property scope. It reuses verified metadata and recoverable cleanup, never a property gallery asset. Cleanup claims are leased and completion-token fenced; active gallery/profile references are excluded.
 
@@ -154,7 +154,7 @@ erDiagram
 | Administrator | Pending Review -> Published (approve); Pending Review -> Draft (reject, reason) |
 | Administrator | Published/Under Offer -> Draft (unpublish, reason); any -> Archived; Archived -> Draft |
 
-No new state is added. Opening edit form and invalid submission do not mutate public content. Valid edited-content submission changes content/images/amenities, status/submittedAt, Featured, material-change Verified and audit in one transaction. Rejection retains the current submitted data as Draft, never reconstructs an old public version. Administrator direct edits validate all public completeness and invalidate material-change Verified without another agent submission. Version/status/current-owner checks reject stale writes and approvals. Preserve original publishedAt/slug; generate them only on first publication.
+No new state is added. Opening edit form and invalid submission do not mutate public content. Valid edited-content submission changes content/images/amenities, status/submittedAt, Featured, material-change Verified and audit in one transaction. Rejection retains the current submitted data as Draft, never reconstructs an old public version. Administrators cannot directly edit property content, images or amenities. Corrections require rejection or unpublication with feedback for agent editing. Version/status/current-owner checks reject stale writes and approvals. Preserve original publishedAt/slug; generate them only on first publication.
 
 ### 4.2 Reassignment and deactivation
 
@@ -180,7 +180,7 @@ Serialize global six-Featured selection and at-least-one active administrator. A
 
 ## 5. Traceability and implementation gates
 
-| Topic | FRS v1.3 | REV authority |
+| Topic | FRS v1.4 | REV authority |
 |---|---|---|
 | Accounts/sessions | 6.1-6.2, 7.1, 9 | 021, 030; retained DEC-014, DEC-027 |
 | Fields/images/drafts/duplicate/preview | 4.1-4.5, 6.4 | 001-005, 010-011, 023, 025-026, 028, 038 |

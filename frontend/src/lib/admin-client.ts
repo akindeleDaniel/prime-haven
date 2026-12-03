@@ -34,7 +34,7 @@ export async function adminRequest<T>(path: string, options?: { method: "POST" |
     const message = response.status === 412 ? "This account changed since you opened it. Reload the latest details before trying again."
       : response.status === 401 ? "Your session has expired. Please sign in again."
       : response.status === 403 ? "You do not have permission to perform this action."
-      : code === "PROPERTIES_REQUIRE_REASSIGNMENT" ? "Reassign every property, including archived properties, before normal deactivation. Property reassignment is not available in this workspace yet."
+      : code === "PROPERTIES_REQUIRE_REASSIGNMENT" ? "Reassign every property, including archived properties, before normal deactivation. Open each property and use Actions → Reassign agent."
       : code === "EMAIL_IN_USE" ? "An account already uses this email address."
       : response.status >= 500 ? "The administration service is unavailable. Please try again shortly."
       : payload?.error?.message ?? "The request could not be completed.";

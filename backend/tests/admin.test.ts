@@ -143,13 +143,31 @@ test("Featured cap is globally serialized across administrators and Verified rem
   await assert.rejects(properties.badges(...args(admin), draft.id, { verified: false }, draft.etag), denied(412));
 });
 
-test("administrator edits enforce merged completeness and clear material Verified metadata without changing publication identity", async () => {
-  const initial = await listing(agent, true), verified = await properties.badges(...args(admin), initial.id, { verified: true }, initial.etag);
-  await assert.rejects(properties.adminEdit(...args(admin), initial.id, { content: { title: null } }, verified.etag), denied(422));
-  await assert.rejects(properties.adminEdit(...args(admin), initial.id, { gallery: initial.gallery.slice(0, 2).map(image => ({ assetId: image.assetId, caption: image.caption, isCover: image.isCover })) }, verified.etag), denied(422));
-  const edited = await properties.adminEdit(...args(admin), initial.id, { content: { priceNaira: "2000000" } }, verified.etag);
-  assert.equal(edited.status, "PUBLISHED"); assert.equal(edited.slug, initial.slug); assert.deepEqual(edited.publishedAt, initial.publishedAt); assert(!edited.verified); assert.equal(edited.verifiedById, null); assert.equal(edited.verifiedAt, null);
-  await assert.rejects(properties.adminEdit(...args(agent), initial.id, { content: { city: "Other" } }, edited.etag), denied(403));
+test("administrator content edits have no route and cannot use agent or image writes", async () => {
+  const initial = await listing(agent, true);
+  const response = await request(`/admin/properties/${initial.id}`, admin, { method: "PATCH", body: JSON.stringify({ content: { priceNaira: "2000000" } }), headers: { "If-Match": initial.etag } });
+  assert.equal(response.status, 404);
+  const agentRoute = await request(`/agent/properties/${initial.id}`, admin, { method: "PATCH", body: JSON.stringify({ content: { priceNaira: "2000000" } }), headers: { "If-Match": initial.etag } });
+  assert.equal(agentRoute.status, 403);
+  const imageRoute = await request(`/properties/${initial.id}/images`, admin, { method: "PUT", body: JSON.stringify({ gallery: [] }), headers: { "If-Match": initial.etag } });
+  assert.equal(imageRoute.status, 403);
+  const uploadRoute = await request(`/properties/${initial.id}/uploads`, admin, { method: "POST", body: JSON.stringify({ fileName: "fictional.jpg", byteSize: 100, mimeType: "image/jpeg" }) });
+  assert.equal(uploadRoute.status, 403);
+  assert.equal((await properties.adminRead(...args(admin), initial.id)).content.priceNaira, initial.content.priceNaira);
+});
+
+test("administrator unpublish requires feedback and archive/restore retain publication history", async () => {
+  const published = await listing(agent, true);
+  await assert.rejects(properties.changeStatus(...args(admin), published.id, { status: "DRAFT" }, published.etag, true), denied(422));
+  const unpublished = await properties.changeStatus(...args(admin), published.id, { status: "DRAFT", reason: "Agent should correct the fictional listing description." }, published.etag, true);
+  assert.equal(unpublished.status, "DRAFT"); assert.equal(unpublished.rejectionReason, "Agent should correct the fictional listing description.");
+  assert.deepEqual(unpublished.publishedAt, published.publishedAt); assert.equal(unpublished.slug, published.slug);
+  const archived = await properties.changeStatus(...args(admin), published.id, { status: "ARCHIVED" }, unpublished.etag, true);
+  assert.equal(archived.status, "ARCHIVED"); assert(archived.archivedAt);
+  await assert.rejects(properties.changeStatus(...args(admin), published.id, { status: "DRAFT" }, unpublished.etag, true), denied(412));
+  const restored = await properties.changeStatus(...args(admin), published.id, { status: "DRAFT" }, archived.etag, true);
+  assert.equal(restored.status, "DRAFT"); assert.equal(restored.archivedAt, null); assert.deepEqual(restored.publishedAt, published.publishedAt);
+  assert.equal(restored.slug, published.slug);
 });
 
 test("reassignment transfers existing inquiry access and failed notification delivery to the current owner", async () => {
@@ -224,12 +242,12 @@ test("invitation resend requires the current account ETag and concurrent replace
   assert.equal(await db.user.count({ where: { role: "ADMINISTRATOR", accountStatus: "ACTIVE" } }), 2);
 });
 
-test("administrator and Closed-owner gallery edits validate completeness; failed cleanup remains retryable after deletion", async () => {
+test("only the Closed owner may change the gallery; failed cleanup remains retryable after deletion", async () => {
   const property = await listing(agent, true);
   const images = new ImageService(db, { upload: async () => { throw new Error("Unexpected mock upload"); }, inspect: async () => { throw new Error("Unexpected mock inspect"); }, destroy: async () => { throw new Error("Mock cleanup outage"); } }, key);
   const gallery = property.gallery.map(image => ({ assetId: image.assetId, caption: image.caption, altText: image.altText, isCover: image.isCover }));
   await assert.rejects(images.gallery(...args(agent), property.id, { gallery }, property.etag), denied(409));
-  const edited = await images.gallery(...args(admin), property.id, { gallery: gallery.map(image => ({ ...image, caption: "Fictional replacement description" })) }, property.etag); assert.equal(edited.status, "PUBLISHED");
+  await assert.rejects(images.gallery(...args(admin), property.id, { gallery }, property.etag), denied(403));
   await db.property.update({ where: { id: property.id }, data: { status: "CLOSED" } });
   const closed = await properties.read(...args(agent), property.id);
   await assert.rejects(images.gallery(...args(agent), property.id, { gallery: gallery.slice(0, 2) }, closed.etag), denied(422));

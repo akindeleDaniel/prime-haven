@@ -1,14 +1,14 @@
 # Prime Haven Properties - Master Implementation Roadmap
 
-**Baseline:** [FRS v1.3](01_REQUIREMENTS_BASELINE_FRS_v1.2.md) and [38 approved REV decisions](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md)
+**Baseline:** [FRS v1.4](01_REQUIREMENTS_BASELINE_FRS_v1.2.md) and [39 approved REV decisions](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md)
 
-**Updated:** 30 November 2026
+**Updated:** 3 December 2026
 
 **Authority:** Canonical task IDs, dependencies and status. DOC-03 maps requirements to these tasks; it does not maintain another competing phase sequence.
 
 ## 1. Current execution status and evidence
 
-The scope audit is complete. This documentation synchronization is prepared for owner review. Existing foundations are present; detailed API/workflow/security design remains before domain implementation. This is planning authorization only.
+The scope audit and earlier implementation slices below are historical evidence. The current owner direction REV-039 removes administrator property-content editing while retaining moderation, badges, reassignment and archive/restore. The new portal controls and Express/BFF restrictions are implemented locally and await owner review. Deployment and owner acceptance remain separate.
 
 | Work | Observed evidence | Status / limits |
 |---|---|---|
@@ -174,7 +174,7 @@ All tasks require their reviewed contracts and focused test/evidence plan. These
 | PH-AUTH-001 | PH-BE-001, PH-DATA-001, transport/security contract | Secure bootstrap/invitation, self-service reset/change, sign-in/lockout/logout/current-user, opaque sessions, role/ownership. Prove 12h/7d expiry, immediate revocation, atomic token use and last-active-admin concurrency. |
 | PH-LIST-001 | PH-AUTH-001, PH-DATA-001 | Conditional fields/manual Drafts, reference/slug, complete edited-content review, image captions/alt/upload ownership and cleanup, allowed transitions, duplicate without images and eligible deletion. Prove stale-write, gallery/cover and edit-submit races. |
 | PH-AGENT-001 | PH-LIST-001, PH-AUTH-001 | Own dashboard/listing/profile and current-owner inquiry operations; preview/private resource isolation. |
-| PH-ADMIN-001 | PH-LIST-001, PH-AUTH-001 | Moderation by submittedAt, direct validated edits, Verified, global six-Featured cap, reassignment, normal/emergency deactivation, archive, contact/social/amenity settings and audit. Verify concurrency and no reassignment approval requirement. |
+| PH-ADMIN-001 | PH-LIST-001, PH-AUTH-001 | Moderation by submittedAt, agent-only property content edits (REV-039), Verified, global six-Featured cap, reassignment, normal/emergency deactivation, archive, contact/social/amenity settings and audit. Verify concurrency and no reassignment approval requirement. |
 | PH-PUBLIC-001 | PH-LIST-001, admin visibility rules | Eligible public search/detail/direct-ID/similar/Featured/settings/sitemap projections, filters/all amenities/stable pagination, privacy/cache rules, generic unavailable pages and approximate atomic views. |
 | PH-INQ-001 | PH-AUTH-001, PH-LIST-001, workflow/privacy design | Required contact/consent, normalization/anti-spam/duplicate guard, general/viewing inquiries, transitions/notes, per-recipient persisted email/admin retry, current-owner access, 24-month anonymisation/verified deletion. Persist during outage; prove cleanup/send/reassignment races. |
 

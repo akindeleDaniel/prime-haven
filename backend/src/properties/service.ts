@@ -152,28 +152,18 @@ export class PropertyService {
     }, options);
   }
 
-  async adminEdit(actor: CurrentUser, token: string, inputId: unknown, input: unknown, ifMatch?: string, admin = true) {
+  /** Agent-only gallery changes for a Closed listing. */
+  async editClosedGallery(actor: CurrentUser, token: string, inputId: unknown, input: unknown, ifMatch?: string) {
     const id = parseId(inputId);
-    const schema = writeSchema.extend({ gallery: gallerySchema.shape.gallery.optional() }).refine(value => Object.keys(value).length > 0);
-    const data = parseInput(schema, input);
+    const data = parseInput(gallerySchema, input);
     return this.db.$transaction(async tx => {
-      let previous: Row;
-      if (admin) previous = await this.administratorProperty(tx, actor, token, id);
-      else { await this.agent(tx, actor, token); previous = await this.owned(tx, actor.id, id);
-        if (!["DRAFT", "CLOSED"].includes(previous.status)) throw new ApiError(409, "INVALID_TRANSITION", "This status requires complete submission before editing."); }
+      await this.agent(tx, actor, token);
+      const previous = await this.owned(tx, actor.id, id);
+      if (previous.status !== "CLOSED") throw new ApiError(409, "INVALID_TRANSITION", "Only Closed listings use this gallery update.");
       this.precondition(previous, ifMatch);
-      const oldContent = contentOf(previous), content = normalizeContent(oldContent, data.content ?? {});
-      if (data.amenityIds) {
-        const amenities = await this.amenities(tx, data.amenityIds, previous.amenities.map(item => item.amenityId));
-        await tx.propertyAmenity.deleteMany({ where: { propertyId: id } });
-        await tx.propertyAmenity.createMany({ data: amenities.map(item => ({ ...item, propertyId: id })) });
-      }
-      if (data.gallery) await replaceGallery(tx, id, data.gallery, new Date());
-      const material: (keyof Content)[] = ["priceNaira", "purpose", "propertyType", "state", "city", "neighbourhood", "exactAddress"];
-      const clear = material.some(key => oldContent[key] !== content[key]);
-      if (!["DRAFT", "ARCHIVED"].includes(previous.status)) this.complete(content, await tx.property.findUniqueOrThrow({ where: { id }, include }));
-      const row = await tx.property.update({ where: { id }, data: { ...databaseContent(content), version: { increment: 1 },
-        ...(clear ? { verified: false, verifiedById: null, verifiedAt: null } : {}) }, include });
+      await replaceGallery(tx, id, data.gallery, new Date());
+      this.complete(contentOf(previous), await tx.property.findUniqueOrThrow({ where: { id }, include }));
+      const row = await tx.property.update({ where: { id }, data: { version: { increment: 1 } }, include });
       await this.audit(tx, actor.id, row, "PROPERTY_EDITED");
       return projection(row);
     }, options);

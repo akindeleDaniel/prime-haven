@@ -2,7 +2,7 @@ import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { boundedBody, configuration, failure, NO_STORE } from "./auth";
 
-type Operation = "list" | "create" | "read" | "edit" | "duplicate" | "submit" | "status" | "adminList" | "adminRead" | "moderate" | "adminEdit" | "badges" | "owner" | "delete" | "adminDelete";
+type Operation = "list" | "create" | "read" | "edit" | "duplicate" | "submit" | "status" | "adminList" | "adminRead" | "moderate" | "badges" | "owner" | "delete" | "adminDelete";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const contentKeys = ["title","description","purpose","propertyType","priceNaira","negotiable","state","city","neighbourhood","exactAddress","showExactAddress","rentPeriod","bedrooms","bathrooms","toilets","furnishing","parkingSpaces","floorAreaSqm","plotSizeSqm","titleDocumentType"];
 const scalarKeys = ["id","ownerId","reference","version","etag","status","slug","publishedAt","submittedAt","archivedAt","rejectionReason","verified","verifiedById","verifiedAt","featured","featuredAt","viewCount","createdAt","updatedAt"];
@@ -34,9 +34,9 @@ export async function handleProperties(request: NextRequest, operation: Operatio
   let config: ReturnType<typeof configuration>;
   try { config = configuration(); } catch { return failure(503, "SERVICE_UNAVAILABLE", "Server transport is not configured."); }
   const remove = operation === "delete" || operation === "adminDelete";
-  const mutate = ["create","edit","duplicate","submit","status","moderate","adminEdit","badges","owner"].includes(operation) || remove;
+  const mutate = ["create","edit","duplicate","submit","status","moderate","badges","owner"].includes(operation) || remove;
   const list = operation === "list" || operation === "adminList";
-  const admin = ["adminList","adminRead","moderate","adminEdit","badges","owner","adminDelete"].includes(operation);
+  const admin = ["adminList","adminRead","moderate","badges","owner","adminDelete"].includes(operation);
   const origin = request.headers.get("origin");
   const site = request.headers.get("sec-fetch-site");
   if ((origin && origin !== config.origin) || (site && !["same-origin","none"].includes(site)) ||
@@ -53,7 +53,7 @@ export async function handleProperties(request: NextRequest, operation: Operatio
   const headers = new Headers({ "X-BFF-Key": config.key });
   if (token && /^[A-Za-z0-9_-]{43}$/.test(token)) headers.set("Authorization", `Bearer ${token}`);
   const ifMatch = request.headers.get("if-match");
-  if (["edit","submit","status","moderate","adminEdit","badges","owner","delete","adminDelete"].includes(operation) && ifMatch) headers.set("If-Match", ifMatch);
+  if (["edit","submit","status","moderate","badges","owner","delete","adminDelete"].includes(operation) && ifMatch) headers.set("If-Match", ifMatch);
   let body: string | undefined;
   try { if (mutate && !remove) body = await boundedBody(request, 32768);
     if (remove && request.body && (await boundedBody(request, 32768)).length) return failure(400, "INVALID_REQUEST", "Deletion does not accept a body."); }
@@ -65,7 +65,7 @@ export async function handleProperties(request: NextRequest, operation: Operatio
     (list && query.size ? `?${query.toString()}` : "");
   let upstream: Response;
   try {
-    upstream = await fetch(config.api + path, { method: remove ? "DELETE" : ["edit","status","moderate","adminEdit","badges","owner"].includes(operation) ? "PATCH" : mutate ? "POST" : "GET",
+    upstream = await fetch(config.api + path, { method: remove ? "DELETE" : ["edit","status","moderate","badges","owner"].includes(operation) ? "PATCH" : mutate ? "POST" : "GET",
       headers, body, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000) });
   } catch { return failure(502, "UPSTREAM_ERROR", "Property service is unavailable."); }
   if (remove && upstream.status === 204) return new NextResponse(null, { status: 204, headers: NO_STORE });

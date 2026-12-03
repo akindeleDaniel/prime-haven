@@ -1235,9 +1235,8 @@ test("real Next BFF sets secure host-only cookie, strips secrets, enforces CSRF 
   const badgeUrl=bff+"/api/v1/admin/properties/"+propertyDraft.id+"/badges";
   const badgeResponse=await fetch(badgeUrl,{method:"PATCH",headers:{...adminCookie,"If-Match":galleryResult.etag},body:JSON.stringify({verified:true})});assert.equal(badgeResponse.status,200);
   const badgeData=(await badgeResponse.json()).data;assert(badgeData.verified);
-  const directEdit=await fetch(bff+"/api/v1/admin/properties/"+propertyDraft.id,{method:"PATCH",headers:{...adminCookie,"If-Match":badgeData.etag},body:JSON.stringify({content:{priceNaira:"2000000"}})});assert.equal(directEdit.status,200);
-  const directData=(await directEdit.json()).data;assert(!directData.verified);
-  const ownerChange=await fetch(bff+"/api/v1/admin/properties/"+propertyDraft.id+"/owner",{method:"PATCH",headers:{...adminCookie,"If-Match":directData.etag},body:JSON.stringify({ownerId:bffSubmissionFixture.user.id})});assert.equal(ownerChange.status,200);
+  const directEdit=await fetch(bff+"/api/v1/admin/properties/"+propertyDraft.id,{method:"PATCH",headers:{...adminCookie,"If-Match":badgeData.etag},body:JSON.stringify({content:{priceNaira:"2000000"}})});assert.equal(directEdit.status,405);
+  const ownerChange=await fetch(bff+"/api/v1/admin/properties/"+propertyDraft.id+"/owner",{method:"PATCH",headers:{...adminCookie,"If-Match":badgeData.etag},body:JSON.stringify({ownerId:bffSubmissionFixture.user.id})});assert.equal(ownerChange.status,200);
   assert.equal((await fetch(bff+"/api/v1/agent/properties/"+propertyDraft.id,{headers:propertyHeaders})).status,404);
   const copiedData=(await propertyCopy.json()).data;
   assert.equal((await fetch(bff+"/api/v1/admin/properties/"+copiedData.id,{method:"DELETE",headers:{...adminCookie,"If-Match":copiedData.etag}})).status,204);

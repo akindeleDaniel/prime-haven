@@ -2,6 +2,8 @@
 Date: 26 November 2026
 Status: REV-001–REV-038 approved by the product owner; documentation synchronization authorized; implementation not yet authorized.
 
+The status and date above describe the original scope review. The owner added REV-039 on 3 December 2026 as a later, active revision.
+
 ## Authority and context
 This consolidates the Stage 1 decision record and subsequent explicit approvals in the scope review. Where a REV decision conflicts with FRS v1.2 or older planning/design decisions, the latest approved REV decision supersedes the older requirement. Preserve all unchanged requirements. Maintain historical source material and record supersession; do not rewrite history or add new features. This is not a complete replacement FRS or an authorization to implement code.
 
@@ -47,6 +49,9 @@ This consolidates the Stage 1 decision record and subsequent explicit approvals 
 | REV-036 | Authorized admins can manually retry failed notifications. | Simple persisted delivery status and bounded safe sending; no elaborate job platform. |
 | REV-037 | Apply the same complete-submission and return-to-review workflow to Published and Under Offer listings. | Consistent moderation, temporary unavailable page, no separate staged revision system. |
 | REV-038 | Land title-document type is validated text, no document upload or legal verification. | Chosen over maintaining controlled Nigerian legal title categories. Agent supplies the description; no unsupported verification claim. |
+| REV-039 | The owning agent alone creates and edits property content, images and amenities. Administrators moderate, publish, unpublish with required feedback, verify, feature, archive, restore and reassign; they cannot directly edit property content at any stage. | Explicit owner revision on 3 December 2026. Supersedes only the administrator direct-edit permission in REV-008; preserve its agent submission and review workflow. |
+
+REV-039 is the current owner direction. The earlier REV-008 entry remains as historical approval evidence; its administrator direct-edit clause is no longer active.
 
 ### Confirmed upload allowlist
 JPEG/JPG, PNG and WebP only. Reject unsupported, invalid or corrupt content; verify actual file type/structure through backend-controlled validation, not extension or browser MIME alone. Maximum 5,000,000 bytes per image, minimum 3 before submission, maximum 15, exactly one cover when images exist. Preserve signed upload authorization, ownership and metadata verification. PDF/DOCX and land-title document uploads remain out of scope.

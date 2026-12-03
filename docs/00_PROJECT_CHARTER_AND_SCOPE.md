@@ -1,6 +1,6 @@
 # Prime Haven Properties - Project Charter and Scope
 
-**Baseline:** [FRS v1.3](01_REQUIREMENTS_BASELINE_FRS_v1.2.md)
+**Baseline:** [FRS v1.4](01_REQUIREMENTS_BASELINE_FRS_v1.2.md)
 
 **Authority:** [REV-001 through REV-038](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md), approved 26 November 2026
 
@@ -24,7 +24,7 @@ Each authenticated user has exactly one role. Express authorizes current ownersh
 
 ## 3. Approved Version 1 rules
 
-- Complete valid agent edits to Published/Under Offer listings enter Pending Review atomically and become unavailable; opening the form or invalid submission leaves public content unchanged. No separate listing revisions. Administrator direct edits are validated and audited.
+- Complete valid agent edits to Published/Under Offer listings enter Pending Review atomically and become unavailable; opening the form or invalid submission leaves public content unchanged. No separate listing revisions. Only agents edit property content, images and amenities; administrators request corrections through rejection or unpublication feedback.
 - Manual Save Draft allows incomplete new Drafts with valid supplied values and an unsaved-change warning. Duplication creates a new Draft/reference without images, history, approval, badges or views.
 - Required exact address is visible by default with a privacy toggle; separate state/city-LGA/neighbourhood. Hidden addresses never leak through public responses, SSR, metadata or caches.
 - Image captions and meaningful alt text; JPEG/PNG/WebP only; actual-content/metadata/ownership verification; maximum 5,000,000 bytes; 3-15 images on submission and exactly one cover whenever images exist. Recoverable removal/orphan cleanup.

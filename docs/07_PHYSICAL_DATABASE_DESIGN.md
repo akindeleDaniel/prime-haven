@@ -1,6 +1,6 @@
 # Prime Haven Properties - Physical Database Design
 
-**Authority:** [FRS v1.3](01_REQUIREMENTS_BASELINE_FRS_v1.2.md), [REV-001 through REV-038](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md), DOC-02 and [DOC-06](06_BACKEND_DOMAIN_MODEL.md)
+**Authority:** [FRS v1.4](01_REQUIREMENTS_BASELINE_FRS_v1.2.md), [REV-001 through REV-039](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md), DOC-02 and [DOC-06](06_BACKEND_DOMAIN_MODEL.md)
 
 **Task:** PH-DESIGN-001; future implementation PH-DATA-001
 
@@ -64,7 +64,7 @@ Owner User FK RESTRICT. Service requires active activated Agent on creation/reas
 
 Sequence-backed reference (e.g. PH-000123) is unique, not gapless. Slug stays null until first publication then immutable with original publishedAt through review/rejection/archive/republication. Require both null or both present; PUBLISHED/UNDER_OFFER/CLOSED require publication identity. submittedAt updates on every submission and is required for Pending Review. Archived status and archivedAt are consistent.
 
-Verified CHECK: true requires verifier/time; false clears both. Material price/purpose/type/location changes clear metadata atomically, including admin edits. Rejection/unpublish reasons are private business data, not automatically safe audit text.
+Verified CHECK: true requires verifier/time; false clears both. Material price/purpose/type/location changes clear metadata atomically, on agent edits. Rejection/unpublish reasons are private business data, not automatically safe audit text.
 
 Featured CHECK covers flag/time/public status; service also checks owner eligibility. A global transaction-scoped lock and count enforce maximum six selections, not a settings integer. Clear when returning to review/becoming ineligible; false clears featuredAt. Reassignment to an eligible owner alone preserves status and placement.
 
@@ -81,7 +81,7 @@ Nullable content permits incomplete new Drafts. Trim/normalize omitted/blank val
 | Commercial/Office/Shop | floorArea >0 and parking >=0 required |
 | Gallery | 3-15 verified authorized images, exactly one cover, captions and meaningful alt text |
 
-Clear irrelevant fields on type change; Land has no residential/parking/furnishing/floor-area requirement, commercial no residential/plot/title/furnishing requirements. Range checks allow null Draft values. Cross-row gallery/asset validity is service-transaction enforced. Closed/Archived retain history; they do not permit publishing incomplete records. Existing public edits cannot persist incomplete replacement content. Candidate image uploads stay unattached; public gallery add/remove/reorder/cover/caption changes commit only with valid complete submission or validated administrator direct edit, never merely on form interaction.
+Clear irrelevant fields on type change; Land has no residential/parking/furnishing/floor-area requirement, commercial no residential/plot/title/furnishing requirements. Range checks allow null Draft values. Cross-row gallery/asset validity is service-transaction enforced. Closed/Archived retain history; they do not permit publishing incomplete records. Existing public edits cannot persist incomplete replacement content. Candidate image uploads stay unattached; public gallery add/remove/reorder/cover/caption changes commit only with valid complete submission by a complete owning-agent submission, never merely on form interaction.
 
 ### 2.6 PropertyImage
 
@@ -203,13 +203,13 @@ Keep one consistent workflow lock order: invariant advisory locks before User ro
 
 Under READ COMMITTED, after waiting for parent lock perform child count/eligibility in subsequent statements so committed competing changes are visible. Recheck session/account/current owner/status/version before protected mutations. All gallery changes, parent status transitions, deletion, inquiry creation and reassignment must use the guarded path; frontend controls cannot serialize them.
 
-### 5.2 Submission, approval and direct edits
+### 5.2 Submission and approval
 
 - Lock/revalidate account and Property/current owner/status/version. Stale requests fail rather than overwrite newer content or ownership.
 - New Draft save validates supplied values only. Existing public form opening does nothing; incomplete/invalid submissions leave stored content/availability unchanged.
 - Valid submission atomically applies complete content/gallery/amenities, checks 3-15 READY scoped images/cover/caption/alt, sets PENDING_REVIEW/submittedAt, clears Featured/material-change Verified, increments version once and appends concise audit.
 - Approval locks current PENDING_REVIEW/version and rechecks completeness/gallery; publishes and generates slug/publishedAt only if never published. Rejection returns current content to Draft with reason, not an older public snapshot.
-- Admin direct edits enforce applicable completeness/badges/audit atomically, without agent review workflow. Increment version for content/image/amenity/owner/status changes, not inquiry traffic/views.
+- Administrator content edits are forbidden at every status; corrections require rejection or unpublication feedback for the agent. Increment version for content/image/amenity/owner/status changes, not inquiry traffic/views.
 - Validate gallery both on image changes and submission/publication/Under Offer parent transitions when no image changed. Stage reorder/cover swaps inside one locked transaction; narrow cover uniqueness alone is insufficient.
 
 ### 5.3 Global invariants, reassignment and deactivation

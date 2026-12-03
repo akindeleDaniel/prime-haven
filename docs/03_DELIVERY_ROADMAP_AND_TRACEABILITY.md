@@ -1,6 +1,6 @@
 # Prime Haven Properties - Delivery and Requirements Traceability
 
-**Baseline:** [FRS v1.3](01_REQUIREMENTS_BASELINE_FRS_v1.2.md) / [approved scope record](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md)
+**Baseline:** [FRS v1.4](01_REQUIREMENTS_BASELINE_FRS_v1.2.md) / [approved scope record](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md)
 
 **Status:** Scope audit complete; synchronized documentation prepared for review. Entries below are planned coverage, not implementation/test evidence.
 
@@ -38,7 +38,7 @@ FR-PUB/AGT/ADM/LST/INQ/AUTH/DATA identify functional requirements. NFR-SEC/PERF/
 | FR-INQ-003 | Close any status, reopen Contacted, Viewing Scheduled by agreement, private notes; 6.5 | PH-INQ-001, PH-INQ-002 | Transition/ownership/notes tests; no unread state |
 | FR-INQ-004 | Current agent/admin/visitor recipients, simple status/admin retry; 5.8 | PH-INQ-001, PH-ADMIN-002 | General/property recipients, no former-owner retry, concurrent retries and uncertain outcome |
 | FR-AGT-001 | Current owner only for listings/inquiries/notes/profile; 6.3-6.6 | PH-AGENT-001, PH-AGENT-002 | Cross-agent/stale request negative tests; dashboard/profile checks |
-| FR-ADM-001 | Agent management/moderation/reassignment; 7.1-7.2 | PH-ADMIN-001, PH-ADMIN-002 | Oldest submittedAt queue, validated direct edit, deactivation/admin invariant |
+| FR-ADM-001 | Agent management/moderation/reassignment; 7.1-7.2 | PH-ADMIN-001, PH-ADMIN-002 | Oldest submittedAt queue, administrator content-edit denial, reassignment, deactivation/admin invariant |
 | FR-ADM-002 | Simple significant audit/user immutability >=12 months; 7.5 | PH-ADMIN-001, PH-ADMIN-002 | Event/reference/PII checks and update/delete denial |
 | FR-ADM-003 | Inquiry oversight and limited settings; 7.3-7.4 | PH-ADMIN-001, PH-ADMIN-002 | Filters, public settings projection, fixed-branding rejection; no CSV/banner |
 | FR-AUTH-001 | Five failures/15-minute lockout; 6.1 | PH-AUTH-001, PH-AUTH-002 | Concurrent failures and controlled-clock lockout |
@@ -72,7 +72,7 @@ All rows below are product-owner approvals from the consolidated record. Enginee
 | REV-005 | 5.5, 6.4 | FR-LST-009 | Authorized private preview |
 | REV-006 | 4.10 | FR-LST-006 | Global 0-6 selection; no display setting |
 | REV-007 | 5.7-5.8 | FR-INQ-001, FR-INQ-004 | Required inquiry email |
-| REV-008 | 4.8, 7.2 | FR-LST-007 | One listing review workflow/admin direct edit |
+| REV-008 | 4.8, 7.2 | FR-LST-007 | One listing review workflow; administrator direct edit superseded by REV-039 |
 | REV-009 | 4.8, 4.10 | FR-LST-006, FR-LST-007 | Separate Verified/material-change reset |
 | REV-010 | 6.4 | FR-LST-009 | Manual partial Draft/unsaved warning |
 | REV-011 | 4.2 | FR-LST-001 | Conditional fields |
@@ -103,6 +103,7 @@ All rows below are product-owner approvals from the consolidated record. Enginee
 | REV-036 | 5.8 | FR-INQ-004 | Authorized manual retry |
 | REV-037 | 4.8 | FR-LST-007 | Same Under Offer edit review |
 | REV-038 | 4.2 | FR-LST-001 | Validated text Land title description |
+| REV-039 | 4.8, 7.2 | FR-LST-007, FR-ADM-001 | Agent-only content/image/amenity writes; administrator direct-edit denial; correction feedback and moderation actions |
 
 ## 4. Evidence and task template
 

@@ -7,7 +7,7 @@ import { ApiError } from "../http/errors.js";
 import { MAX_IMAGE_BYTES, mimes } from "../images/validation.js";
 export function imageRouter(auth: AuthService, images: ImageService) {
   const router = Router();
-  router.use("/properties", requireAuthentication(auth), requireRoles("AGENT", "ADMINISTRATOR"), (request, _response, next) => {
+  router.use("/properties", requireAuthentication(auth), requireRoles("AGENT"), (request, _response, next) => {
     if (request.originalUrl.includes("?")) throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
     next();
   });

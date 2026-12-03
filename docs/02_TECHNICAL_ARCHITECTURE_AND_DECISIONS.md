@@ -6,7 +6,7 @@
 
 **Project:** Fictional Nigerian real-estate listings platform
 
-**Requirements baseline:** [FRS v1.3](01_REQUIREMENTS_BASELINE_FRS_v1.2.md); [REV-001 through REV-038](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md)
+**Requirements baseline:** [FRS v1.4](01_REQUIREMENTS_BASELINE_FRS_v1.2.md); [REV-001 through REV-039](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md)
 
 The original FRS v1.0 PDF is historical and unchanged. The architecture below records the approved direction; it does not imply that deployment, provider plans or detailed security configuration have already been validated.
 
@@ -231,7 +231,7 @@ Engineers choose routine safe details within approved architecture and report th
 | DEC-013 | Email | ZeptoMail | Retained from FRS | Transactional email. |
 | DEC-011 | ORM and migrations | Prisma ORM + Prisma Migrate | Approved | Prisma Client for application database access; Prisma Migrate for schema migrations. Review generated migrations before applying. |
 | DEC-014 | Session architecture | PostgreSQL-backed server-managed sessions | Approved | Immediate revocation and clear idle/absolute expiry enforcement. |
-| DEC-015 | Public listing edits | Complete valid agent edits to Published/Under Offer enter Pending Review atomically; listing unavailable until approval; no separate revisions | Updated by REV-008, REV-027, REV-028, REV-032, REV-037 | Opening form/invalid submission leaves public data unchanged; clear Featured, preserve original publication date/slug. Admin direct edits validated/audited. |
+| DEC-015 | Public listing edits | Complete valid agent edits to Published/Under Offer enter Pending Review atomically; listing unavailable until approval; no separate revisions | Updated by REV-008, REV-027, REV-028, REV-032, REV-037 | Opening form/invalid submission leaves public data unchanged; clear Featured, preserve original publication date/slug. REV-039 supersedes administrator direct edits: agents own content/images/amenities; administrators use feedback and moderation. |
 | DEC-016 | Viewing requests | Request is not a confirmed appointment; agent confirms with visitor | Approved clarification | Avoid implying automated booking. |
 | DEC-017 | Inquiry notifications | Required visitor email; property inquiry current agent/admin/visitor, general inquiry admin/visitor; no status-change email | Updated by REV-007, REV-016, REV-031, REV-036 | Simple persisted status/manual admin retry; current-owner recipient; persist before send. |
 | DEC-018 | Inquiry persistence | Persist inquiry before email attempt; log failures and support retry | Approved | Email outage must not lose inquiries. |
@@ -242,7 +242,7 @@ Engineers choose routine safe details within approved architecture and report th
 | DEC-023 | Admin review standard | Check completeness, policy, image suitability and suspicious/inconsistent information; not professional valuation | Approved clarification | Distinguishes platform moderation from valuation. |
 | DEC-024 | Forms/drafts | Manual incomplete new Drafts; complete submission with type-specific validation and required exact address; no autosave | Updated by REV-002, REV-010, REV-011, REV-028, REV-038 | Land title-document type is validated text; public-edit content cannot be saved as incomplete replacement. |
 | DEC-025 | Backup policy | Independent weekly exports for demo and before major migrations; production should have stronger automated backup/PITR | Approved direction | Provider restore window alone is insufficient. |
-| DEC-026 | Baseline/history | Current FRS v1.3 inside the existing FRS file; preserve original PDF and Git history | Updated by all 38 REV decisions | Record supersession and version changes in existing documents; use Git for prior tracked versions. Prior text is not new approval evidence. |
+| DEC-026 | Baseline/history | Current FRS v1.4 inside the existing FRS file; preserve original PDF and Git history | Updated by REV-001 through REV-039 | Record supersession and version changes in existing documents; use Git for prior tracked versions. Prior text is not new approval evidence. |
 | DEC-027 | Frontend/backend communication | Next.js server-mediated communication (BFF) | Approved | Browser requests use same-origin Next.js route handlers; Next.js uses a server-only HTTPS transport to Express. See conditions below; this does not approve detailed cookie, CSRF, domain or network settings. |
 
 ### DEC-027 — Approved conditions and implications

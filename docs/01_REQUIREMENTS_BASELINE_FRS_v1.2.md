@@ -2,7 +2,7 @@
 
 **Document type:** Functional and non-functional requirements specification
 
-**Requirements version:** FRS v1.3
+**Requirements version:** FRS v1.4
 
 **Status:** Current owner-approved requirements; implementation and acceptance evidence tracked separately
 
@@ -10,13 +10,13 @@
 
 ## Source and version control
 
-This FRS v1.3 retains unchanged v1.2 requirements and applies all REV-001 through REV-038 in [the approved scope record](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md). That record is the explicit approval evidence for these changes. The original source PDF remains unchanged. Git preserves previous tracked versions; the version and changelog in this existing file identify the current baseline. The filename is retained for stable references. Historical statements are not active requirements or proof of earlier approval.
+This FRS v1.4 retains unchanged v1.2 requirements and applies all REV-001 through REV-039 in [the approved scope record](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md). That record is the explicit approval evidence for these changes. The original source PDF remains unchanged. Git preserves previous tracked versions; the version and changelog in this existing file identify the current baseline. The filename is retained for stable references. Historical statements are not active requirements or proof of earlier approval.
 
 **Interpretation rule:** v1.3 is the active consolidated FRS. The approved scope record supersedes older conflicting requirements; do not infer new approvals from technical proposals. Preserve unchanged requirements. Architecture and ordinary implementation choices belong in DOC-02 and the detailed designs. This documentation update does not authorize implementation.
 
 ---
 
-# Prime Haven Properties — Functional and Non-Functional Requirements (FRS v1.3)
+# Prime Haven Properties — Functional and Non-Functional Requirements (FRS v1.4)
 
 
 ## 1. Purpose and concept notice
@@ -115,7 +115,7 @@ Opening/editing a form does not change the public record. Agent edits to Publish
 
 One transaction applies valid content, images and amenities, sets Pending Review and submission time, clears Featured, removes Verified for material price/purpose/type/location changes, and records a concise audit event. The listing then becomes unavailable until administrator approval. Approval publishes the current reviewed record; rejection returns it to Draft with a reason and does not restore an earlier public version. There is no separate revision/history system.
 
-Preserve the unique slug and original first-publication date through review, rejection and republication. Administrator direct edits are complete, validated, audited and invalidate Verified on the same material changes; they do not require an extra agent-submission workflow. Stale requests must not overwrite newer content or ownership.
+Preserve the unique slug and original first-publication date through review, rejection and republication. Only current owning agents edit property content, images and amenities. Administrators request corrections through rejection or unpublication with feedback; they cannot directly edit listing content at any stage. Stale requests must not overwrite newer content or ownership.
 
 Public gallery edits follow the same atomic submission boundary: new uploads remain unattached until valid submission; removing/reordering/replacing public images must not change live content merely while editing the form.
 
@@ -123,7 +123,7 @@ Public gallery edits follow the same atomic submission boundary: new uploads rem
 A listing can be submitted only when all required fields are valid, it has at least three images and a cover image is selected. The system must list every missing requirement. Frontend validation assists the user; backend validation is authoritative.
 
 ### 4.10 Verified and Featured
-Only administrators set Verified or Featured. Verified represents simulated additional agency checks, separate from publication approval, and is not an independent valuation or title guarantee. Record verifier and time; clear all current verification metadata when removing the badge. Material price, purpose, property type or location changes require reverification, including administrator edits.
+Only administrators set Verified or Featured. Verified represents simulated additional agency checks, separate from publication approval, and is not an independent valuation or title guarantee. Record verifier and time; clear all current verification metadata when removing the badge. Material price, purpose, property type or location changes require reverification, including edits submitted by agents.
 
 Select zero to six eligible public listings globally as Featured. Display all selected eligible listings; hide the section at zero. Unfeature a listing before selecting a seventh. There is no configurable display-count setting. Clear Featured when returning to review and whenever a listing becomes ineligible; enforce the cap under concurrent administration.
 
@@ -218,7 +218,7 @@ Before normal deactivation, reassign the agent's properties to another active, a
 Reassignment alone preserves listing status and does not require another publication approval. It transfers existing inquiry responsibility and future notifications. Emergency unpublication is a separate action and must not be silently reversed by reactivation or reassignment; use the existing explicit publication workflow.
 
 ### 7.2 Moderation queue
-Pending Review listings appear oldest by latest submission time first. Administrator can approve, reject with required reason, unpublish, verify, feature, edit, archive and reassign any listing. Public-listing edits submitted by agents follow 4.8: the current stored listing is reviewed while unavailable.
+Pending Review listings appear oldest by latest submission time first. Administrator can approve, reject with required reason, unpublish with required reason, verify, feature, archive, restore and reassign listings according to status. Public-listing edits submitted by agents follow 4.8: the current stored listing is reviewed while unavailable.
 
 **Version 1 moderation policy:** every new listing is manually reviewed by an administrator. Review covers completeness, platform policy, image suitability and suspicious/inconsistent information. The agent remains responsible for supplied property details and asking price. Approval is not a professional valuation. A future production direction may use automated validation and risk-based human review; it is not in Version 1.
 
@@ -237,7 +237,7 @@ Route groups:
 - Public: list properties with filters, get property by slug, submit inquiry, get public settings, sitemap.
 - Authentication: sign in/out, current user, forgot/reset password, accept invitation.
 - Agent: own listings (list/create/read/update/status/delete eligible draft), signed upload parameters, own inquiries (list/update status/add note), own profile.
-- Administrator: users, listings (approve/reject/unpublish/verify/feature/reassign/edit), inquiries (list/delete on verified request), manual failed-notification retry, settings and audit log.
+- Administrator: users, listings (approve/reject/unpublish/verify/feature/reassign/archive/restore), inquiries (list/delete on verified request), manual failed-notification retry, settings and audit log.
 
 Rules:
 1. Every route validates input with a schema (Zod in the original FRS) and rejects unexpected fields.
@@ -325,7 +325,7 @@ These are planned acceptance checks, not verification evidence.
 4. Cross-agent listing/inquiry/note access, including stale requests after reassignment, returns not found and cannot mutate data.
 5. Incomplete new Draft saves valid supplied values; invalid supplied values fail. Submission lists missing requirements; requires complete type-specific fields, exact address, 3-15 verified owned images, captions, meaningful alt text and one cover.
 6. Valid approval exposes eligible listings in search/sitemap within one minute. Availability/privacy changes invalidate affected public caches; protected reads enforce current visibility immediately.
-7. Published/Under Offer edit forms and invalid submissions leave public content unchanged. Valid agent submissions atomically save content/gallery/amenities, enter review, clear Featured, invalidate material-change Verified, set submittedAt and audit; preserve original publication date/slug. Rejection does not restore old content. Administrator direct edits remain validated/audited.
+7. Published/Under Offer edit forms and invalid submissions leave public content unchanged. Valid agent submissions atomically save content/gallery/amenities, enter review, clear Featured, invalidate material-change Verified, set submittedAt and audit; preserve original publication date/slug. Rejection does not restore old content. Administrators do not directly edit content; corrections use rejection or unpublication feedback.
 8. Inquiry and visitor success response survive email outage; all required recipients have persisted status; admin manual retry is authorized, concurrency-safe and uses current owner. Interrupted sends are visible/recoverable; no exactly-once claim.
 9. Five failed sign-ins lock for 15 minutes; expired/revoked sessions and consumed invitation/reset links cannot be reused, including concurrently.
 10. Normal deactivation requires reassignment; urgent deactivation revokes sessions and hides unmanaged public listings without waiting. Reassignment does not itself trigger approval; emergency unpublication requires explicit restoration through existing workflow.
@@ -347,3 +347,4 @@ These are planned acceptance checks, not verification evidence.
 | v1.1 | Planning-approved clarifications: Next.js/Cloudflare/Express/Render/Render PostgreSQL architecture direction; Prisma ORM and Prisma Migrate selected; relational terminology; staged published-listing revisions; viewing request confirmation; agent deactivation unpublishes active listings; inquiry anonymisation after 24 months; PostgreSQL-backed sessions; backup language corrected; PostgreSQL search terminology clarified; `$`/dot structured-key validation clarified; manual moderation standard documented. |
 | v1.2 | Previous consolidated baseline: retains the approved requirements clarifications recorded in v1.1 and records the approved hosting change: Vercel replaces Cloudflare Workers as the Next.js frontend host; vinext is removed from the deployment direction. Backend, database, ORM, image, email and session decisions remain unchanged. The original v1.0 PDF remains unmodified. |
 | v1.3 | 26 November 2026: applies owner-approved REV-001 through REV-038 and confirmed upload allowlist. Simplifies editing/drafts, accounts, notifications, settings, views and audit; resolves reassignment/emergency deactivation, privacy, deletion, field/image rules and scope exclusions. Retains unchanged requirements and approved stack/BFF; see the consolidated scope record and DOC-03 coverage matrix. |
+| v1.4 | 3 December 2026: applies REV-039, removing administrator direct property content, image and amenity editing at every stage; retains moderation, publication, badges, reassignment and audit controls. |

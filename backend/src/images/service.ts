@@ -27,8 +27,9 @@ export class ImageService {
       session.userId !== user.id || session.revokedAt || session.idleExpiresAt <= now || session.absoluteExpiresAt <= now) throw new ApiError(401, "UNAUTHENTICATED", "Sign in is required.");
     await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${id}::uuid FOR UPDATE`;
     const property = await tx.property.findUnique({ where: { id } });
-    if (!property || (user.role !== "ADMINISTRATOR" && (user.role !== "AGENT" || property.ownerId !== user.id))) throw new ApiError(404, "NOT_FOUND", "Property not found.");
-    if (user.role !== "ADMINISTRATOR" && !["DRAFT", "PUBLISHED", "UNDER_OFFER", "CLOSED"].includes(property.status)) throw new ApiError(409, "INVALID_TRANSITION", "Uploads are unavailable in this property status.");
+    if (user.role !== "AGENT") throw new ApiError(403, "FORBIDDEN", "Only agents may edit property images.");
+    if (!property || property.ownerId !== user.id) throw new ApiError(404, "NOT_FOUND", "Property not found.");
+    if (!["DRAFT", "PUBLISHED", "UNDER_OFFER", "CLOSED"].includes(property.status)) throw new ApiError(409, "INVALID_TRANSITION", "Uploads are unavailable in this property status.");
     return property;
   }
   private async asset(tx: Prisma.TransactionClient, id: string, propertyId: string) {
@@ -132,9 +133,9 @@ export class ImageService {
   }
   async gallery(actor: CurrentUser, token: string, propertyInput: unknown, input: unknown, ifMatch?: string) {
     const propertyId = parseId(propertyInput), data = parseInput(gallerySchema, input);
-    if (actor.role === "ADMINISTRATOR") return new PropertyService(this.db).adminEdit(actor, token, propertyId, data, ifMatch);
+    if (actor.role !== "AGENT") throw new ApiError(403, "FORBIDDEN", "Only agents may edit property images.");
     const state = await this.db.property.findUnique({ where: { id: propertyId }, select: { status: true } });
-    if (state?.status === "CLOSED") return new PropertyService(this.db).adminEdit(actor, token, propertyId, data, ifMatch, false);
+    if (state?.status === "CLOSED") return new PropertyService(this.db).editClosedGallery(actor, token, propertyId, data, ifMatch);
     return this.db.$transaction(async tx => {
       const property = await this.access(tx, actor, token, propertyId);
       if (!ifMatch) throw new ApiError(428, "PRECONDITION_REQUIRED", "If-Match is required.");
