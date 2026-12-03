@@ -1,0 +1,61 @@
+.property-detail-page { padding: 32px var(--space-page) 70px; }
+.detail-breadcrumb { display: flex; gap: 10px; align-items: center; min-width: 0; color: #6a6863; font-size: 12px; margin-bottom: 38px; }
+.detail-breadcrumb a { text-decoration: underline; text-underline-offset: 4px; }
+.detail-breadcrumb [aria-current] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.detail-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 30px; margin-bottom: 30px; }
+.detail-heading h1, .detail-state h1 { font: 400 clamp(3.5rem, 7vw, 7.5rem)/.92 var(--font-serif); letter-spacing: -.055em; margin: 10px 0 18px; max-width: 1000px; }
+.detail-location { color: #5d5a55; font-size: 14px; margin: 0; }
+.detail-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.detail-badges span { background: var(--crimson); color: white; padding: 6px 9px; font-size: 10px; text-transform: uppercase; letter-spacing: .07em; }
+.detail-badges span:nth-child(n+2) { background: #e6e1d9; color: var(--obsidian); }
+.detail-action-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 8px; }
+.detail-action-controls .favourite-button { position: static; flex: 0 0 auto; }
+.detail-share, .detail-primary-link { border: 1px solid var(--obsidian); padding: 13px 17px; background: transparent; color: var(--obsidian); cursor: pointer; font-size: 12px; font-weight: 700; }
+.detail-share:hover { background: var(--obsidian); color: white; }
+.detail-action-controls [role=status] { flex-basis: 100%; font-size: 11px; overflow-wrap: anywhere; }
+.detail-gallery-main { display: block; width: 100%; height: min(65vw, 660px); min-height: 300px; padding: 0; border: 0; background: #d5d2cb; position: relative; cursor: zoom-in; overflow: hidden; }
+.detail-gallery-main img { width: 100%; height: 100%; object-fit: cover; }
+.detail-gallery-main > span { position: absolute; right: 20px; bottom: 20px; background: var(--pearl); padding: 12px 16px; font-size: 12px; font-weight: 700; }
+.detail-gallery-strip { display: flex; gap: 8px; overflow-x: auto; padding: 10px 0 3px; }
+.detail-gallery-strip button { flex: 0 0 108px; height: 72px; border: 2px solid transparent; padding: 0; cursor: pointer; background: #ddd; }
+.detail-gallery-strip button[aria-pressed=true] { border-color: var(--crimson); }
+.detail-gallery-strip img { width: 100%; height: 100%; object-fit: cover; }
+.detail-image-caption { margin: 8px 0 0; color: #615d58; font-size: 11px; }
+.detail-lightbox { border: 0; padding: 0; background: transparent; color: white; width: min(96vw, 1440px); max-width: none; max-height: 96vh; }
+.detail-lightbox::backdrop { background: rgba(0,0,0,.92); }
+.detail-lightbox-inner { display: grid; grid-template-columns: 48px minmax(0,1fr) 48px; align-items: center; position: relative; min-height: 60vh; }
+.detail-lightbox figure { margin: 0; min-width: 0; text-align: center; }
+.detail-lightbox img { max-width: 100%; max-height: 83vh; width: auto; height: auto; object-fit: contain; }
+.detail-lightbox figcaption { font-size: 12px; padding: 8px; }
+.detail-lightbox button { border: 0; background: rgba(255,255,255,.15); color: white; cursor: pointer; font-size: 32px; min-height: 48px; }
+.detail-lightbox-close { position: absolute; top: 4px; right: 4px; z-index: 2; width: 48px; }
+.detail-columns { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(270px, .75fr); gap: clamp(36px, 6vw, 100px); padding-top: 65px; }
+.detail-content section { border-top: 1px solid var(--line); padding: 35px 0 42px; }
+.detail-content h2, .detail-agent-card h2, .detail-similar h2 { font: 400 clamp(2.4rem, 4vw, 4rem)/1 var(--font-serif); margin: 7px 0 24px; }
+.detail-price-block strong { display: block; font-size: clamp(2rem, 3.5vw, 3.5rem); letter-spacing: -.045em; }
+.detail-price-block small { display: block; margin-top: 8px; color: var(--crimson); }
+.detail-facts { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); margin: 0; column-gap: 24px; }
+.detail-facts div { border-bottom: 1px solid var(--line); padding: 16px 0; }
+.detail-facts dt { font-size: 11px; color: #6a6863; }
+.detail-facts dd { margin: 5px 0 0; font-size: 15px; text-transform: capitalize; }
+.detail-description { white-space: pre-wrap; line-height: 1.85; max-width: 750px; }
+.detail-amenities { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 24px; padding: 0; list-style: none; }
+.detail-amenities li::before { content: "✓"; color: var(--crimson); margin-right: 10px; }
+.detail-address { color: #605b55; }
+.detail-agent-card { background: #e9e5dd; padding: clamp(24px, 3vw, 42px); position: sticky; top: 25px; }
+.detail-agent-card img { width: 96px; height: 96px; object-fit: cover; border-radius: 50%; margin-top: 20px; }
+.detail-agent-card p:not(.eyebrow) { font-size: 13px; line-height: 1.8; white-space: pre-wrap; }
+.detail-agent-phone { display: block; margin-top: 12px; font-size: 13px; text-decoration: underline; text-underline-offset: 4px; }
+.detail-agent-card .detail-primary-link { display: inline-block; background: var(--crimson); color: white; border-color: var(--crimson); margin-top: 14px; }
+.detail-agent-card .detail-agent-note { color: #625b54; font-size: 11px !important; }
+.detail-record { display: flex; flex-direction: column; gap: 10px; color: #6a6863; font-size: 11px; padding: 20px 0; }
+.detail-similar { margin-top: 70px; border-top: 1px solid var(--line); padding-top: 42px; }
+.detail-similar-heading { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 25px; gap: 20px; }
+.detail-similar-heading h2 { margin-bottom: 0; }
+.detail-similar-heading a { border-bottom: 1px solid var(--crimson); padding-bottom: 5px; color: var(--crimson); font-size: 12px; }
+.detail-concept { margin: 65px 0 0; padding-top: 20px; border-top: 1px solid var(--line); color: #625b54; font-size: 11px; }
+.detail-state { min-height: 58vh; padding-top: 80px; }
+.detail-state > p:not(.eyebrow):not(.detail-concept) { max-width: 460px; line-height: 1.7; }
+.detail-state .detail-primary-link { display: inline-block; margin-top: 18px; background: var(--crimson); color: white; border-color: var(--crimson); }
+@media (max-width: 900px) { .detail-columns { grid-template-columns: 1fr; gap: 15px; } .detail-agent-card { position: static; } .detail-heading { align-items: flex-start; flex-direction: column; } }
+@media (max-width: 600px) { .property-detail-page { padding-top: 22px; } .detail-breadcrumb { margin-bottom: 27px; } .detail-heading h1 { font-size: clamp(3.4rem, 13vw, 5.5rem); } .detail-gallery-main { height: 62vw; min-height: 230px; } .detail-gallery-main > span { right: 10px; bottom: 10px; } .detail-lightbox-inner { grid-template-columns: 35px minmax(0,1fr) 35px; } .detail-lightbox button { min-height: 40px; font-size: 25px; } .detail-lightbox-close { width: 40px; } .detail-facts, .detail-amenities { grid-template-columns: 1fr; } .detail-similar-heading { align-items: flex-start; flex-direction: column; } }

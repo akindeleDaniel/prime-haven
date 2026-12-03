@@ -108,7 +108,7 @@ export function StatusBadge({ label, tone = "verified" }: { label: string; tone?
 
 export function SiteFooter() {
   return <footer className="site-footer" id="contact">
-    <div className="footer-top"><div><Brand inverse /><p className="footer-tagline">A Higher Standard of Living.</p></div><div className="footer-note"><p>Thoughtfully found.<br />Considered at every turn.</p><a href="#discover">Explore the collection <svg className="inline-arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15 15 4M6 4h9v9" /></svg></a></div><ArchMark className="footer-watermark" title="" /></div>
+    <div className="footer-top"><div><Brand inverse /><p className="footer-tagline">A Higher Standard of Living.</p></div><div className="footer-note"><p>Thoughtfully found.<br />Considered at every turn.</p><Link href="/#discover">Explore the collection <svg className="inline-arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15 15 4M6 4h9v9" /></svg></Link></div><ArchMark className="footer-watermark" title="" /></div>
     <div className="footer-bottom"><span>© {new Date().getFullYear()} Prime Haven Properties</span><span className="fiction-notice">Concept project: listings are fictional</span><span>LAGOS · NIGERIA</span></div>
   </footer>;
 }
