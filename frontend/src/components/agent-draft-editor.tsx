@@ -8,6 +8,7 @@ import { useUnsavedDraft } from "./agent-shell";
 import { ArchLoader } from "./arch-loader";
 import { PropertyGalleryEditor } from "./property-gallery-editor";
 import { fromGallery, galleryErrors, galleryInput, readiness, submissionErrors, type GalleryItem } from "@/lib/property-gallery";
+import { ToastNotice, useConfirmation } from "./portal-feedback";
 
 export function AgentDraftEditor({ id, duplicated = false }: { id?: string; duplicated?: boolean }) {
   const [property, setProperty] = useState<PrivateProperty | null>(null);
@@ -30,6 +31,7 @@ export function AgentDraftEditor({ id, duplicated = false }: { id?: string; dupl
 
 function DraftForm({ property, duplicated, reload }: { property: PrivateProperty | null; duplicated: boolean; reload: () => void }) {
   const router = useRouter();
+  const confirmation = useConfirmation();
   const markDirty = useUnsavedDraft();
   const [values, setValues] = useState<DraftValues>(() => property ? draftFromProperty(property) : { ...emptyDraft, amenityIds: [] });
   const [savedValues, setSavedValues] = useState(() => JSON.stringify(property ? draftFromProperty(property) : emptyDraft));
@@ -64,8 +66,8 @@ function DraftForm({ property, duplicated, reload }: { property: PrivateProperty
     setSaved("");
     setErrors(previous => { const next = { ...previous }; delete next[key]; return next; });
   }
-  function reloadLatest() {
-    if (dirty && !window.confirm("Load the latest version? Your unsaved draft entries will be discarded.")) return;
+  async function reloadLatest() {
+    if (dirty && !await confirmation.ask("Load latest version?", "Your unsaved draft entries will be discarded.", "Discard and load")) return;
     markDirty(false);
     if (currentRecord.current && !property) { router.replace(`/agent/properties/${currentRecord.current.id}`); router.refresh(); return; }
     reload();
@@ -146,7 +148,6 @@ function DraftForm({ property, duplicated, reload }: { property: PrivateProperty
     {property?.rejectionReason && <section className="admin-alert error"><h2>Returned with feedback</h2><p>{property.rejectionReason}</p></section>}
     <form onSubmit={save} noValidate className="agent-draft-form">
       {(error || Object.keys(errors).length > 0) && <div ref={errorSummary} className="admin-alert error agent-error-summary" role="alert" tabIndex={-1}><strong>{error || "Check the highlighted fields before saving."}</strong>{Object.keys(errors).length > 0 && <ul>{Object.entries(errors).map(([key, message]) => <li key={key}><a href={`#draft-${key}`}>{message}</a></li>)}</ul>}{blocked && <button className="admin-button secondary" type="button" onClick={reloadLatest}>Load latest version</button>}</div>}
-      {saved && <p className="admin-alert" role="status">{saved}</p>}
       <section className="property-readiness" aria-labelledby="readiness-heading"><div className="admin-section-heading"><h2 id="readiness-heading">Ready for review?</h2><span>{checklist.filter(item => item.ready).length} of {checklist.length} complete</span></div><ul>{checklist.map(item => <li key={item.label} className={item.ready ? "is-ready" : ""}><span aria-hidden="true">{item.ready ? "✓" : "○"}</span><span>{item.label}<small className="property-sr-only">{item.ready ? ": ready" : ": incomplete"}</small></span></li>)}</ul><p>Drafts may be incomplete. The server checks all requirements on submission.</p></section>
       <fieldset disabled={pending || blocked} className="agent-form-fields">
         <section className="admin-card agent-form-section" aria-labelledby="draft-basics"><p className="admin-eyebrow">01 · THE ESSENTIALS</p><h2 id="draft-basics">Property details</h2><div className="agent-form-grid">
@@ -186,6 +187,8 @@ function DraftForm({ property, duplicated, reload }: { property: PrivateProperty
       <PropertyGalleryEditor items={gallery} setItems={setGallery} ensureDraft={ensureDraft} disabled={pending || blocked} errors={errors} onBusyChange={setUploadBusy} />
       <div className="agent-save-bar property-action-bar"><div role="status"><strong>{pending ? action === "submit" ? "Submitting for review…" : "Saving draft…" : uploadBusy ? "Uploading images…" : dirty ? "Unsaved changes" : record ? "No unsaved changes" : "New private draft"}</strong><small>{uploadBusy ? "Wait for verification before saving or submitting." : "Preview saves your current draft first. Submission sends the full listing for review."}</small></div><div className="agent-row-actions"><button className="admin-button secondary" type="submit" disabled={pending || blocked || uploadBusy}>Save as draft</button><button className="admin-button secondary" type="button" disabled={pending || blocked || uploadBusy} onClick={() => void runAction("preview")}>Preview property</button><button className="admin-button" type="button" disabled={pending || blocked || uploadBusy} onClick={() => void runAction("submit")}>{pending && action === "submit" && <ArchLoader label="Submitting listing" />}Submit for review</button></div></div>
     </form>
+    <ToastNotice message={saved} onDismiss={() => setSaved("")} />
+    {confirmation.element}
   </>;
 }
 
@@ -197,5 +200,6 @@ function DraftField({ name, label, values, errors, update, children, multiline =
 }) {
   const id = `draft-${name}`;
   const shared = { id, name, value: values[name], "aria-invalid": !!errors[name], "aria-describedby": [hint ? `${id}-hint` : "", errors[name] ? `${id}-error` : ""].filter(Boolean).join(" ") || undefined, onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => update(name, event.target.value) };
-  return <div className={`admin-field${wide ? " agent-field-wide" : ""}`}><label htmlFor={id}>{label}</label>{children ? <select {...shared}><option value="">Not set yet</option>{children}</select> : multiline ? <textarea {...shared} maxLength={maxLength} rows={6} /> : <input {...shared} type="text" inputMode={inputMode} maxLength={maxLength} />}{hint && <small id={`${id}-hint`}>{hint}</small>}{errors[name] && <small id={`${id}-error`} className="admin-field-error">{errors[name]}</small>}</div>;
+  const optional = name === "floorAreaSqm" && ["HOUSE", "APARTMENT_FLAT", "DUPLEX", "TERRACE"].includes(values.propertyType);
+  return <div className={`admin-field${wide ? " agent-field-wide" : ""}`}><label htmlFor={id}>{label} <small className="agent-field-requirement">{optional ? "Optional" : "Required for submission"}</small></label>{children ? <select {...shared}><option value="">Not set yet</option>{children}</select> : multiline ? <textarea {...shared} maxLength={maxLength} rows={6} /> : <input {...shared} type="text" inputMode={inputMode} maxLength={maxLength} />}{hint && <small id={`${id}-hint`}>{hint}</small>}{errors[name] && <small id={`${id}-error`} className="admin-field-error">{errors[name]}</small>}</div>;
 }

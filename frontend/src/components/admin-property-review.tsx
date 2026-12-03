@@ -6,8 +6,10 @@ import { adminRequest, AdminRequestError, requestMessage, type AgentAccount } fr
 import { adminStatuses, propertyDate, type AdminProperty } from "@/lib/admin-properties";
 import { propertyPrice, propertyTypes } from "@/lib/agent-properties";
 import { ArchLoader } from "./arch-loader";
+import { ToastNotice, useConfirmation } from "./portal-feedback";
 
 export function AdminPropertyReview({ id }: { id: string }) {
+  const confirmation = useConfirmation();
   const [property, setProperty] = useState<AdminProperty | null>(null);
   const [etag, setEtag] = useState<string | null>(null);
   const [agent, setAgent] = useState<AgentAccount | null>(null);
@@ -38,7 +40,7 @@ export function AdminPropertyReview({ id }: { id: string }) {
     if (inFlight.current || !property || property.status !== "PENDING_REVIEW" || !etag || blocked) return;
     const trimmed = reason.trim();
     if (status === "DRAFT" && trimmed.length < 10) { setReasonError("Give the agent at least 10 characters of specific feedback."); return; }
-    if (!window.confirm(status === "PUBLISHED" ? `Approve ${property.reference} for public publication?` : `Reject ${property.reference} and return it to the agent as a draft?`)) return;
+    if (!await confirmation.ask(status === "PUBLISHED" ? "Approve property?" : "Reject property?", status === "PUBLISHED" ? `Approve ${property.reference} for public publication?` : `Return ${property.reference} to the agent as a draft with your feedback?`, status === "PUBLISHED" ? "Approve and publish" : "Reject and return")) return;
     inFlight.current = true; setPending(true); setActionError(""); setReasonError(""); setNotice("");
     try {
       const { payload, etag: nextEtag } = await adminRequest<{ data: AdminProperty }>(`/api/v1/admin/properties/${id}/status`, {
@@ -67,10 +69,10 @@ export function AdminPropertyReview({ id }: { id: string }) {
     ["Plot size", content.plotSizeSqm ? `${content.plotSizeSqm} m²` : null], ["Title-document type", content.titleDocumentType],
   ];
   const gallery = [...property.gallery].sort((a, b) => Number(b.isCover) - Number(a.isCover) || a.position - b.position);
-  return <div className="admin-property-review">
+  return <div className="admin-property-review">{confirmation.element}<ToastNotice message={notice} onDismiss={() => setNotice("")} />
     <Link className="admin-back-link" href={property.status === "PENDING_REVIEW" ? "/admin/review-queue" : "/admin/properties"}>← Back to {property.status === "PENDING_REVIEW" ? "review queue" : "properties"}</Link>
     <div className="admin-page-heading"><div><p className="admin-eyebrow">{property.reference} · PROPERTY REVIEW</p><h1>{content.title || "Untitled property"}</h1><p>{[content.neighbourhood, content.city, content.state].filter(Boolean).join(", ") || "Location not set"}</p></div><span className={`admin-badge${property.status === "PUBLISHED" ? " positive" : ""}`}>{adminStatuses[property.status]}</span></div>
-    {notice && <p className="admin-alert" role="status">{notice} <Link href="/admin/review-queue">Return to review queue</Link></p>}
+    {notice && <p className="admin-alert"><Link href="/admin/review-queue">Return to review queue</Link></p>}
     {actionError && <div className="admin-alert error" role="alert"><p>{actionError}</p>{blocked && <button className="admin-button secondary" type="button" onClick={reload}>Load latest version</button>}</div>}
     <div className="admin-property-review-layout"><div>
       <section className="admin-card"><p className="admin-eyebrow">LISTING</p><h2>Property details</h2><p className="admin-property-price">{propertyPrice(content)}{content.negotiable && <span className="admin-badge">Negotiable</span>}</p><p className="admin-property-description">{content.description || "No description supplied."}</p><dl className="admin-property-facts">{facts.filter(([, value]) => value !== null).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></section>

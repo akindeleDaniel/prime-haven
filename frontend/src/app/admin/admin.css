@@ -190,3 +190,13 @@ button.admin-text-link { padding: 10px; border: 0; background: transparent; curs
 }
 @media (max-width: 390px) { .admin-topbar { padding: 9px 12px; gap: 10px; } .admin-header-brand .admin-brand { gap: 6px; } .admin-header-brand .admin-brand svg { width: 24px; height: 28px; } .admin-header-brand .admin-brand > span { font-size: 8px; } .admin-topbar .admin-menu-button { padding: 8px 10px; } }
 @media (prefers-reduced-motion: reduce) { .admin-content, .admin-drawer[open], .admin-loader-arch { animation: none; } .admin-loader-arch { opacity: .8; } .admin-nav > a, .admin-button, .admin-sidebar-bottom .staff-sign-out, .admin-create-panel { transition: none; } }
+.portal-confirm { border: 1px solid var(--line); background: var(--pearl); color: var(--obsidian); padding: 0; width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); box-shadow: 0 20px 70px rgba(22, 22, 22, .25); }
+.portal-confirm::backdrop { background: rgba(22, 22, 22, .65); }
+.portal-confirm-body { padding: clamp(20px, 5vw, 32px); }
+.portal-confirm h2 { font: 500 30px/1.1 var(--font-serif); margin: 12px 0; }
+.portal-confirm-body > p:not(.admin-eyebrow) { font-size: 12px; line-height: 1.8; }
+.portal-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+.portal-confirm :focus-visible, .portal-toast :focus-visible { outline: 2px solid var(--crimson); outline-offset: 3px; }
+.portal-toast { position: fixed; z-index: 30; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 16px; max-width: min(420px, calc(100vw - 32px)); padding: 15px 18px; background: var(--obsidian); color: var(--pearl); border-left: 3px solid var(--crimson); box-shadow: 0 8px 30px rgba(22, 22, 22, .2); font-size: 12px; line-height: 1.6; }
+.portal-toast button { border: 0; background: transparent; color: inherit; font-size: 20px; cursor: pointer; }
+@media (max-width: 740px) { .portal-toast { left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: none; } .portal-confirm-actions > button { flex: 1; } }

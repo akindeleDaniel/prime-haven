@@ -1,10 +1,11 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArchMark } from "./site";
 import { StaffSignOut } from "./staff-sign-out";
 import { guardUnsavedHistory } from "@/lib/unsaved-navigation";
+import { useConfirmation } from "./portal-feedback";
 
 const UnsavedContext = createContext<(dirty: boolean) => void>(() => {});
 export function useUnsavedDraft() { return useContext(UnsavedContext); }
@@ -27,28 +28,46 @@ function Account({ name, drawer = false }: { name: string; drawer?: boolean }) {
 function SignOut() { return <nav className="admin-sidebar-bottom" aria-label="Account"><StaffSignOut showIcon /></nav>; }
 export function AgentShell({ name, children }: { name: string; children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const confirmation = useConfirmation();
+  const askConfirmation = confirmation.ask;
   const [open, setOpen] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
   const dirty = useRef(false);
+  const confirming = useRef(false);
   const markDirty = useCallback((value: boolean) => { dirty.current = value; }, []);
   const context = pathname.endsWith("/new") ? "Create property" : pathname.startsWith("/agent/properties/") ? "Property draft" : pathname.startsWith("/agent/properties") ? "My properties" : "Overview";
   useEffect(() => {
-    const confirmLeave = () => window.confirm("Leave this page? Your unsaved draft changes will be lost.");
+    const confirmLeave = () => askConfirmation("Discard unsaved changes?", "Your unsaved draft changes will be lost if you leave this page.", "Leave page");
     const beforeUnload = (event: BeforeUnloadEvent) => { if (dirty.current) { event.preventDefault(); event.returnValue = ""; } };
     const beforeNavigate = (event: MouseEvent) => {
-      if (!dirty.current || !(event.target instanceof Element)) return;
+      if (!dirty.current || confirming.current || !(event.target instanceof Element) || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const link = event.target.closest("a[href]");
       const signOut = event.target.closest(".staff-sign-out");
       if (!link && !signOut) return;
       if (link?.getAttribute("href")?.startsWith("#")) return;
-      if (!confirmLeave()) { event.preventDefault(); event.stopPropagation(); }
+      if (link?.getAttribute("target") === "_blank") return;
+      event.preventDefault(); event.stopPropagation();
+      confirming.current = true;
+      void confirmLeave().then(accepted => {
+        if (!accepted) return;
+        if (link) {
+          const href = link.getAttribute("href");
+          if (href) {
+            const destination = new URL(href, window.location.href);
+            dirty.current = false;
+            if (destination.origin === window.location.origin) router.push(destination.pathname + destination.search + destination.hash);
+            else window.location.assign(destination.href);
+          }
+        } else if (signOut instanceof HTMLElement) { dirty.current = false; signOut.click(); }
+      }).finally(() => { confirming.current = false; });
     };
     const navigationApi = (window as Window & { navigation?: Parameters<typeof guardUnsavedHistory>[0] }).navigation;
     const stopHistoryGuard = guardUnsavedHistory(navigationApi, () => dirty.current, confirmLeave);
     window.addEventListener("beforeunload", beforeUnload);
     document.addEventListener("click", beforeNavigate, true);
     return () => { stopHistoryGuard(); window.removeEventListener("beforeunload", beforeUnload); document.removeEventListener("click", beforeNavigate, true); };
-  }, []);
+  }, [askConfirmation, router]);
   useEffect(() => {
     const dialog = drawer.current;
     if (!dialog) return;
@@ -61,7 +80,7 @@ export function AgentShell({ name, children }: { name: string; children: ReactNo
     desktop.addEventListener("change", resize);
     return () => { desktop.removeEventListener("change", resize); document.body.style.overflow = previousOverflow; if (dialog.open) dialog.close(); };
   }, [open]);
-  return <UnsavedContext value={markDirty}><div className="admin-workspace agent-workspace">
+  return <UnsavedContext value={markDirty}><div className="admin-workspace agent-workspace">{confirmation.element}
     <a className="admin-skip" href="#agent-content">Skip to workspace</a>
     <aside className="admin-sidebar"><AgentBrand /><AgentNavigation pathname={pathname} /><SignOut /></aside>
     <dialog ref={drawer} id="agent-mobile-drawer" className="admin-drawer" aria-label="Agent menu" onCancel={() => setOpen(false)} onClose={() => setOpen(false)} onClick={event => { if (event.target === event.currentTarget) setOpen(false); }}>
