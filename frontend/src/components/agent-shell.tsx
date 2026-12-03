@@ -36,9 +36,9 @@ export function AgentShell({ name, children }: { name: string; children: ReactNo
   const dirty = useRef(false);
   const confirming = useRef(false);
   const markDirty = useCallback((value: boolean) => { dirty.current = value; }, []);
-  const context = pathname.endsWith("/new") ? "Create property" : pathname.startsWith("/agent/properties/") ? "Property draft" : pathname.startsWith("/agent/properties") ? "My properties" : "Overview";
+  const context = pathname.endsWith("/new") ? "Create property" : pathname.startsWith("/agent/properties/") ? "Property" : pathname.startsWith("/agent/properties") ? "My properties" : "Overview";
   useEffect(() => {
-    const confirmLeave = () => askConfirmation("Discard unsaved changes?", "Your unsaved draft changes will be lost if you leave this page.", "Leave page");
+    const confirmLeave = () => askConfirmation("Discard unsaved changes?", "Your unsaved property changes will be lost if you leave this page.", "Leave page");
     const beforeUnload = (event: BeforeUnloadEvent) => { if (dirty.current) { event.preventDefault(); event.returnValue = ""; } };
     const beforeNavigate = (event: MouseEvent) => {
       if (!dirty.current || confirming.current || !(event.target instanceof Element) || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

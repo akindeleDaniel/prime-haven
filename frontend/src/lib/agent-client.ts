@@ -16,7 +16,7 @@ export async function agentRequest<T>(path: string, options?: { method: "POST" |
       : response.status === 401 ? "Your session has expired. Please sign in again."
       : response.status === 403 ? "You do not have permission to perform this action."
       : response.status === 404 ? "This property is unavailable or is no longer assigned to you."
-      : response.status === 409 ? "This listing can no longer be edited as a draft. Load the latest version to check its status."
+      : response.status === 409 ? typeof payload?.error?.message === "string" ? payload.error.message : "This listing's status changed. Load the latest version before trying again."
       : response.status >= 500 ? "The property service is unavailable. Please try again shortly."
       : payload?.error?.message ?? "The request could not be completed.";
     throw new AgentRequestError(message, response.status, payload?.error?.fields ?? [],

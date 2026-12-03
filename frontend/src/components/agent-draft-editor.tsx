@@ -25,11 +25,12 @@ export function AgentDraftEditor({ id, duplicated = false }: { id?: string; dupl
   function reload() { setProperty(null); setError(""); setRevision(value => value + 1); }
   if (id && error) return <section className="admin-card admin-state" role="alert"><h1>Property unavailable</h1><p>{error}</p><button className="admin-button secondary" type="button" onClick={reload}>Retry</button><p><Link className="admin-text-link" href="/agent/properties">Return to my properties</Link></p></section>;
   if (id && !property) return <div className="admin-card admin-state" role="status"><ArchLoader label="Loading property draft" /><p>Loading your property…</p></div>;
-  if (property && property.status !== "DRAFT") return <section className="admin-card"><p className="admin-eyebrow">{property.reference} · {statuses[property.status]}</p><h1>{property.status === "PENDING_REVIEW" ? "Awaiting administrator review" : "Draft editing unavailable"}</h1><p>This listing cannot be changed through draft editing in its current status.</p><div className="agent-row-actions"><Link className="admin-button secondary" href="/agent/properties">My properties</Link><Link className="admin-button secondary" href={`/agent/properties/${property.id}/preview`}>Private preview</Link></div></section>;
+  if (property && !["DRAFT", "PUBLISHED", "UNDER_OFFER"].includes(property.status)) return <section className="admin-card"><p className="admin-eyebrow">{property.reference} · {statuses[property.status]}</p><h1>{property.status === "PENDING_REVIEW" ? "Awaiting administrator review" : "Editing unavailable"}</h1><p>{property.status === "PENDING_REVIEW" ? "Withdraw the submission from My properties before making corrections." : "This listing cannot be submitted for editing in its current status."}</p><div className="agent-row-actions"><Link className="admin-button secondary" href="/agent/properties">My properties</Link><Link className="admin-button secondary" href={`/agent/properties/${property.id}/preview`}>Private preview</Link></div></section>;
   return <DraftForm key={`${id ?? "new"}-${revision}`} property={property} duplicated={duplicated} reload={reload} />;
 }
 
 function DraftForm({ property, duplicated, reload }: { property: PrivateProperty | null; duplicated: boolean; reload: () => void }) {
+  const publicEdit = property?.status === "PUBLISHED" || property?.status === "UNDER_OFFER";
   const router = useRouter();
   const confirmation = useConfirmation();
   const markDirty = useUnsavedDraft();
@@ -67,7 +68,7 @@ function DraftForm({ property, duplicated, reload }: { property: PrivateProperty
     setErrors(previous => { const next = { ...previous }; delete next[key]; return next; });
   }
   async function reloadLatest() {
-    if (dirty && !await confirmation.ask("Load latest version?", "Your unsaved draft entries will be discarded.", "Discard and load")) return;
+    if (dirty && !await confirmation.ask("Load latest version?", "Your unsaved property changes will be discarded.", "Discard and load")) return;
     markDirty(false);
     if (currentRecord.current && !property) { router.replace(`/agent/properties/${currentRecord.current.id}`); router.refresh(); return; }
     reload();
@@ -102,10 +103,12 @@ function DraftForm({ property, duplicated, reload }: { property: PrivateProperty
     }
   }
   async function runAction(mode: "save" | "preview" | "submit") {
-    if (saving.current || blocked || uploadBusy) return;
+    if (saving.current || blocked || uploadBusy || (publicEdit && mode !== "submit")) return;
     const validation = mode === "submit" ? submissionErrors(values, gallery) : validateDraft(values);
     setSaved(""); setError(""); setErrors(validation);
     if (Object.keys(validation).length) return;
+    if (publicEdit && !await confirmation.ask("Submit changes for review?", "A complete submission replaces the stored listing and makes it unavailable to visitors until an administrator approves it.", "Submit changes")) return;
+    if (saving.current || blocked || uploadBusy) return;
     saving.current = true; setPending(true); setAction(mode);
     try {
       const id = await ensureDraft();
@@ -135,7 +138,7 @@ function DraftForm({ property, duplicated, reload }: { property: PrivateProperty
     } catch (caught) { showError(caught); }
     finally { saving.current = false; setPending(false); }
   }
-  function save(event: FormEvent<HTMLFormElement>) { event.preventDefault(); void runAction("save"); }
+  function save(event: FormEvent<HTMLFormElement>) { event.preventDefault(); void runAction(publicEdit ? "submit" : "save"); }
   const detailFields = applicableFields(values.propertyType);
   const amenities = [...(options ?? []), ...(property?.amenities ?? []).filter(item => !options?.some(option => option.id === item.id))];
   const fieldProps = { values, errors, update };
@@ -143,12 +146,12 @@ function DraftForm({ property, duplicated, reload }: { property: PrivateProperty
   if (submitted) return <section className="admin-card" role="status"><p className="admin-eyebrow">{record?.reference} · PENDING REVIEW</p><h1>Submitted for review</h1><p>Your listing is now Pending Review. An administrator must approve it before publication. Editing is locked while it awaits review.</p><div className="agent-row-actions"><Link className="admin-button" href="/agent">View updated overview</Link><Link className="admin-button secondary" href="/agent/properties?status=PENDING_REVIEW">Pending review listings</Link><Link className="admin-button secondary" href={`/agent/properties/${record?.id}/preview`}>Private preview</Link></div></section>;
   return <>
     <Link className="admin-back-link" href="/agent/properties">← My properties</Link>
-    <div className="admin-page-heading"><div><p className="admin-eyebrow">{record ? `${record.reference} · PRIVATE DRAFT` : "NEW LISTING · PRIVATE DRAFT"}</p><h1>{record ? "Edit property draft" : "Create property"}</h1><p>Complete your listing here, or save an incomplete private draft and return later.</p></div><span className="admin-badge">Draft</span></div>
+    <div className="admin-page-heading"><div><p className="admin-eyebrow">{record ? `${record.reference} · ${publicEdit ? statuses[record.status] : "PRIVATE DRAFT"}` : "NEW LISTING · PRIVATE DRAFT"}</p><h1>{publicEdit ? "Edit listing" : record ? property?.rejectionReason ? "Correct and resubmit" : "Edit property draft" : "Create property"}</h1><p>{publicEdit ? "Changes stay in this editor until you submit a complete listing for review. A valid submission makes it unavailable to visitors until approval." : "Complete your listing here, or save an incomplete private draft and return later."}</p></div><span className="admin-badge">{publicEdit && record ? statuses[record.status] : "Draft"}</span></div>
     {duplicated && <p className="admin-alert" role="status">Property information copied to this new draft. Images, inquiries and publication history were not copied.</p>}
     {property?.rejectionReason && <section className="admin-alert error"><h2>Returned with feedback</h2><p>{property.rejectionReason}</p></section>}
     <form onSubmit={save} noValidate className="agent-draft-form">
       {(error || Object.keys(errors).length > 0) && <div ref={errorSummary} className="admin-alert error agent-error-summary" role="alert" tabIndex={-1}><strong>{error || "Check the highlighted fields before saving."}</strong>{Object.keys(errors).length > 0 && <ul>{Object.entries(errors).map(([key, message]) => <li key={key}><a href={`#draft-${key}`}>{message}</a></li>)}</ul>}{blocked && <button className="admin-button secondary" type="button" onClick={reloadLatest}>Load latest version</button>}</div>}
-      <section className="property-readiness" aria-labelledby="readiness-heading"><div className="admin-section-heading"><h2 id="readiness-heading">Ready for review?</h2><span>{checklist.filter(item => item.ready).length} of {checklist.length} complete</span></div><ul>{checklist.map(item => <li key={item.label} className={item.ready ? "is-ready" : ""}><span aria-hidden="true">{item.ready ? "✓" : "○"}</span><span>{item.label}<small className="property-sr-only">{item.ready ? ": ready" : ": incomplete"}</small></span></li>)}</ul><p>Drafts may be incomplete. The server checks all requirements on submission.</p></section>
+      <section className="property-readiness" aria-labelledby="readiness-heading"><div className="admin-section-heading"><h2 id="readiness-heading">Ready for review?</h2><span>{checklist.filter(item => item.ready).length} of {checklist.length} complete</span></div><ul>{checklist.map(item => <li key={item.label} className={item.ready ? "is-ready" : ""}><span aria-hidden="true">{item.ready ? "✓" : "○"}</span><span>{item.label}<small className="property-sr-only">{item.ready ? ": ready" : ": incomplete"}</small></span></li>)}</ul><p>{publicEdit ? "Every field and image must be valid before an existing public listing can be submitted. Invalid submissions leave the public listing unchanged." : "Drafts may be incomplete. The server checks all requirements on submission."}</p></section>
       <fieldset disabled={pending || blocked} className="agent-form-fields">
         <section className="admin-card agent-form-section" aria-labelledby="draft-basics"><p className="admin-eyebrow">01 · THE ESSENTIALS</p><h2 id="draft-basics">Property details</h2><div className="agent-form-grid">
           <DraftField {...fieldProps} name="title" label="Title" maxLength={120} hint="10–120 characters when provided." wide />
@@ -184,8 +187,8 @@ function DraftForm({ property, duplicated, reload }: { property: PrivateProperty
           {errors.amenityIds && <p className="admin-field-error">{errors.amenityIds}</p>}
         </section>
       </fieldset>
-      <PropertyGalleryEditor items={gallery} setItems={setGallery} ensureDraft={ensureDraft} disabled={pending || blocked} errors={errors} onBusyChange={setUploadBusy} />
-      <div className="agent-save-bar property-action-bar"><div role="status"><strong>{pending ? action === "submit" ? "Submitting for review…" : "Saving draft…" : uploadBusy ? "Uploading images…" : dirty ? "Unsaved changes" : record ? "No unsaved changes" : "New private draft"}</strong><small>{uploadBusy ? "Wait for verification before saving or submitting." : "Preview saves your current draft first. Submission sends the full listing for review."}</small></div><div className="agent-row-actions"><button className="admin-button secondary" type="submit" disabled={pending || blocked || uploadBusy}>Save as draft</button><button className="admin-button secondary" type="button" disabled={pending || blocked || uploadBusy} onClick={() => void runAction("preview")}>Preview property</button><button className="admin-button" type="button" disabled={pending || blocked || uploadBusy} onClick={() => void runAction("submit")}>{pending && action === "submit" && <ArchLoader label="Submitting listing" />}Submit for review</button></div></div>
+      <PropertyGalleryEditor items={gallery} setItems={setGallery} ensureDraft={ensureDraft} disabled={pending || blocked} errors={errors} onBusyChange={setUploadBusy} submissionOnly={publicEdit} />
+      <div className="agent-save-bar property-action-bar"><div role="status"><strong>{pending ? action === "submit" ? "Submitting for review…" : "Saving draft…" : uploadBusy ? "Uploading images…" : dirty ? "Unsaved changes" : record ? "No unsaved changes" : "New private draft"}</strong><small>{uploadBusy ? "Wait for image verification before submitting." : publicEdit ? "Complete changes are saved together when you submit for administrator review." : "Preview saves your current draft first. Submission sends the full listing for review."}</small></div><div className="agent-row-actions">{!publicEdit && <><button className="admin-button secondary" type="submit" disabled={pending || blocked || uploadBusy}>Save as draft</button><button className="admin-button secondary" type="button" disabled={pending || blocked || uploadBusy} onClick={() => void runAction("preview")}>Preview property</button></>}<button className="admin-button" type="button" disabled={pending || blocked || uploadBusy} onClick={() => void runAction("submit")}>{pending && action === "submit" && <ArchLoader label="Submitting listing" />}{publicEdit ? "Submit changes for review" : property?.rejectionReason ? "Resubmit for review" : "Submit for review"}</button></div></div>
     </form>
     <ToastNotice message={saved} onDismiss={() => setSaved("")} />
     {confirmation.element}

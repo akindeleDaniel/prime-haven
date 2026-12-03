@@ -4,9 +4,9 @@ import { agentRequest, AgentRequestError, agentError } from "@/lib/agent-client"
 import { galleryErrors, imageFileError, MAX_IMAGES, moveImage, removeImage, sendImageBytes, verifyImage, type GalleryItem } from "@/lib/property-gallery";
 import { ArchLoader } from "./arch-loader";
 
-export function PropertyGalleryEditor({ items, setItems, ensureDraft, disabled, errors, onBusyChange }: {
+export function PropertyGalleryEditor({ items, setItems, ensureDraft, disabled, errors, onBusyChange, submissionOnly = false }: {
   items: GalleryItem[]; setItems: Dispatch<SetStateAction<GalleryItem[]>>; ensureDraft: () => Promise<string>;
-  disabled: boolean; errors: Record<string, string>; onBusyChange: (busy: boolean) => void;
+  disabled: boolean; errors: Record<string, string>; onBusyChange: (busy: boolean) => void; submissionOnly?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [dropActive, setDropActive] = useState(false);
@@ -89,7 +89,7 @@ export function PropertyGalleryEditor({ items, setItems, ensureDraft, disabled, 
     </div>
     {selectionError && <p className="admin-alert error" role="alert">{selectionError}</p>}
     {errors.gallery && <p className="admin-alert error" role="alert">{errors.gallery}</p>}
-    <p className="property-gallery-hint">Uploads are verified before they can be attached. Save as draft to retain gallery changes. If an upload fails, your property details remain in the editor.</p>
+    <p className="property-gallery-hint">{submissionOnly ? "Uploads are verified before they can be attached. Gallery changes join the listing only after a complete submission for review." : "Uploads are verified before they can be attached. Save as draft to retain gallery changes. If an upload fails, your property details remain in the editor."}</p>
     <p className="property-sr-only" role="status" aria-live="polite">{announcement}</p>
     <ol className="property-gallery-grid">{items.map((item, index) => <li key={item.key} className="property-image-card">
       <figure>{/* Blob previews and server-verified delivery URLs must not pass through the public image optimizer. */}
@@ -97,14 +97,14 @@ export function PropertyGalleryEditor({ items, setItems, ensureDraft, disabled, 
         <img src={item.url} alt={item.altText.trim() || item.caption.trim() || "Selected image awaiting a descriptive caption"} width={480} height={320} />
         <figcaption>{index + 1}. {item.caption || "Caption needed"}{item.isCover && <span className="admin-badge">Cover</span>}</figcaption>
       </figure>
-      <div className="property-image-fields"><div className="property-upload-status" role="status">{item.state === "ready" ? "Verified · ready to save" : item.state === "failed" ? "Upload failed" : item.state === "queued" ? "Waiting to upload…" : item.state === "verifying" ? <><ArchLoader label="Verifying image" />Checking with the server…</> : <><ArchLoader label="Uploading image" />{item.progress < 100 ? `Sending image: ${item.progress}%` : "Bytes sent · provider processing…"}</>}</div>
+      <div className="property-image-fields"><div className="property-upload-status" role="status">{item.state === "ready" ? submissionOnly ? "Verified · ready to submit" : "Verified · ready to save" : item.state === "failed" ? "Upload failed" : item.state === "queued" ? "Waiting to upload…" : item.state === "verifying" ? <><ArchLoader label="Verifying image" />Checking with the server…</> : <><ArchLoader label="Uploading image" />{item.progress < 100 ? `Sending image: ${item.progress}%` : "Bytes sent · provider processing…"}</>}</div>
         {item.state === "uploading" && <progress max={100} value={item.progress} aria-label={`Upload progress for image ${index + 1}`} />}
         {item.error && <div className="property-image-error" role="alert"><p>{item.error}</p><button className="admin-button secondary" type="button" disabled={disabled || busy} onClick={() => void upload([item])}>Retry upload</button></div>}
         <div className="admin-field"><label htmlFor={`draft-gallery.${index}.caption`}>Caption</label><input id={`draft-gallery.${index}.caption`} value={item.caption} maxLength={200} disabled={disabled} placeholder="e.g. Master bedroom or Garage" aria-invalid={!!errors[`gallery.${index}.caption`]} aria-describedby={errors[`gallery.${index}.caption`] ? `gallery-caption-error-${index}` : undefined} onChange={event => patch(item.key, { caption: event.target.value })} />{errors[`gallery.${index}.caption`] && <small className="admin-field-error" id={`gallery-caption-error-${index}`}>{errors[`gallery.${index}.caption`]}</small>}</div>
         <div className="admin-field"><label htmlFor={`draft-gallery.${index}.altText`}>Alternative text</label><input id={`draft-gallery.${index}.altText`} value={item.altText} maxLength={200} disabled={disabled} aria-invalid={!!errors[`gallery.${index}.altText`]} aria-describedby={`gallery-alt-help-${index}`} placeholder="Defaults to the descriptive caption" onChange={event => patch(item.key, { altText: event.target.value })} /><small id={`gallery-alt-help-${index}`} className={errors[`gallery.${index}.altText`] ? "admin-field-error" : undefined}>{errors[`gallery.${index}.altText`] || "Describe the room or feature for people using screen readers. Leave blank to use the caption."}</small></div>
         <label className="agent-check"><input type="radio" name="gallery-cover" checked={item.isCover} disabled={disabled || busy} onChange={() => setItems(previous => previous.map(image => ({ ...image, isCover: image.key === item.key })))} />Use as cover image</label>
-        <div className="property-image-actions"><button className="admin-button secondary" type="button" disabled={disabled || busy || index === 0} onClick={() => move(index, -1)} aria-label={`Move image ${index + 1} earlier`}>↑ Earlier</button><button className="admin-button secondary" type="button" disabled={disabled || busy || index === items.length - 1} onClick={() => move(index, 1)} aria-label={`Move image ${index + 1} later`}>↓ Later</button><button className="admin-text-link" type="button" disabled={disabled || busy} onClick={() => { setItems(previous => removeImage(previous, item.key)); setAnnouncement(`Image ${index + 1} removed from the gallery. Save to apply this change.`); }}>Remove</button></div>
-        {!!localErrors[`gallery.${index}.caption`] && !errors[`gallery.${index}.caption`] && <p className="admin-fine-print">A descriptive caption is needed before saving this gallery.</p>}
+        <div className="property-image-actions"><button className="admin-button secondary" type="button" disabled={disabled || busy || index === 0} onClick={() => move(index, -1)} aria-label={`Move image ${index + 1} earlier`}>↑ Earlier</button><button className="admin-button secondary" type="button" disabled={disabled || busy || index === items.length - 1} onClick={() => move(index, 1)} aria-label={`Move image ${index + 1} later`}>↓ Later</button><button className="admin-text-link" type="button" disabled={disabled || busy} onClick={() => { setItems(previous => removeImage(previous, item.key)); setAnnouncement(`Image ${index + 1} removed from the gallery. ${submissionOnly ? "Submit for review" : "Save"} to apply this change.`); }}>Remove</button></div>
+        {!!localErrors[`gallery.${index}.caption`] && !errors[`gallery.${index}.caption`] && <p className="admin-fine-print">A descriptive caption is needed before {submissionOnly ? "submitting" : "saving"} this gallery.</p>}
       </div></li>)}</ol>
   </section>;
 }

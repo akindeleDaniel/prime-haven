@@ -25,6 +25,24 @@ export type PrivateProperty = {
 export type PrivateImage = { id: string; assetId: string; url: string; width: number; height: number; position: number; isCover: boolean; caption: string; altText: string };
 export type Pagination = { page: number; pageSize: number; total: number; totalPages: number };
 export type Inventory = { data: PrivateProperty[]; pagination: Pagination };
+export type LifecycleAction = { status: PropertyStatus | "ARCHIVED"; label: string; title: string; message: string; success: string };
+export function lifecycleActions(property: PrivateProperty): LifecycleAction[] {
+  const reference = property.reference;
+  const closeLabel = property.content.purpose === "FOR_RENT" ? "Close as Let" : "Close as Sold";
+  switch (property.status) {
+    case "DRAFT": return [{ status: "ARCHIVED", label: "Archive", title: "Archive draft?", message: `Archive ${reference}? It will leave your property list.`, success: "Draft archived." }];
+    case "PENDING_REVIEW": return [{ status: "DRAFT", label: "Withdraw submission", title: "Withdraw submission?", message: `Return ${reference} to your drafts? An administrator will no longer review this submission.`, success: "Submission withdrawn. You can edit the draft again." }];
+    case "PUBLISHED": return [
+      { status: "UNDER_OFFER", label: "Mark Under Offer", title: "Mark under offer?", message: `Mark ${reference} as Under Offer? It will remain public.`, success: "Property marked Under Offer." },
+      { status: "CLOSED", label: closeLabel, title: `${closeLabel}?`, message: `Close ${reference}? It will leave public search.`, success: `Property closed as ${closeLabel === "Close as Let" ? "Let" : "Sold"}.` },
+    ];
+    case "UNDER_OFFER": return [
+      { status: "PUBLISHED", label: "Return to Published", title: "Return to published?", message: `Make ${reference} available again? It will remain public.`, success: "Property returned to Published." },
+      { status: "CLOSED", label: closeLabel, title: `${closeLabel}?`, message: `Close ${reference}? It will leave public search.`, success: `Property closed as ${closeLabel === "Close as Let" ? "Let" : "Sold"}.` },
+    ];
+    case "CLOSED": return [{ status: "ARCHIVED", label: "Archive", title: "Archive closed property?", message: `Archive ${reference}? It will leave your property list while retaining its history.`, success: "Closed property archived." }];
+  }
+}
 type TextField = Exclude<keyof PropertyContent, "negotiable" | "showExactAddress">;
 export type DraftValues = Record<TextField, string> & { negotiable: boolean; showExactAddress: boolean; amenityIds: string[] };
 export const emptyDraft: DraftValues = {
