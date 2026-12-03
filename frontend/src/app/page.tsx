@@ -39,7 +39,7 @@ async function HomeContent({ searchParams }: HomeProps) {
     if (typeof value === "string" && value.trim()) query.set(key, value.trim());
   }
   const hasSearch = scalarFilters.some(key => typeof search[key] === "string" && !!search[key]);
-  const featuredParams = new URLSearchParams({ page: "1", pageSize: "6", featuredOnly: "true" });
+  const featuredParams = new URLSearchParams({ page: "1", pageSize: "12", featuredOnly: "true" });
   const [recent, featured] = await Promise.all([listings(query), listings(featuredParams)]);
   const recentHomes = recent.data.slice(0, 8);
 

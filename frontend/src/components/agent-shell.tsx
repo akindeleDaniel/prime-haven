@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArchMark } from "./site";
 import { StaffSignOut } from "./staff-sign-out";
+import { guardUnsavedHistory } from "@/lib/unsaved-navigation";
 
 const UnsavedContext = createContext<(dirty: boolean) => void>(() => {});
 export function useUnsavedDraft() { return useContext(UnsavedContext); }
@@ -32,6 +33,7 @@ export function AgentShell({ name, children }: { name: string; children: ReactNo
   const markDirty = useCallback((value: boolean) => { dirty.current = value; }, []);
   const context = pathname.endsWith("/new") ? "Create property" : pathname.startsWith("/agent/properties/") ? "Property draft" : pathname.startsWith("/agent/properties") ? "My properties" : "Overview";
   useEffect(() => {
+    const confirmLeave = () => window.confirm("Leave this page? Your unsaved draft changes will be lost.");
     const beforeUnload = (event: BeforeUnloadEvent) => { if (dirty.current) { event.preventDefault(); event.returnValue = ""; } };
     const beforeNavigate = (event: MouseEvent) => {
       if (!dirty.current || !(event.target instanceof Element)) return;
@@ -39,11 +41,13 @@ export function AgentShell({ name, children }: { name: string; children: ReactNo
       const signOut = event.target.closest(".staff-sign-out");
       if (!link && !signOut) return;
       if (link?.getAttribute("href")?.startsWith("#")) return;
-      if (!window.confirm("Leave this page? Your unsaved draft changes will be lost.")) { event.preventDefault(); event.stopPropagation(); }
+      if (!confirmLeave()) { event.preventDefault(); event.stopPropagation(); }
     };
+    const navigationApi = (window as Window & { navigation?: Parameters<typeof guardUnsavedHistory>[0] }).navigation;
+    const stopHistoryGuard = guardUnsavedHistory(navigationApi, () => dirty.current, confirmLeave);
     window.addEventListener("beforeunload", beforeUnload);
     document.addEventListener("click", beforeNavigate, true);
-    return () => { window.removeEventListener("beforeunload", beforeUnload); document.removeEventListener("click", beforeNavigate, true); };
+    return () => { stopHistoryGuard(); window.removeEventListener("beforeunload", beforeUnload); document.removeEventListener("click", beforeNavigate, true); };
   }, []);
   useEffect(() => {
     const dialog = drawer.current;
