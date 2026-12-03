@@ -23,14 +23,14 @@ export function Brand({ inverse = false }: { inverse?: boolean }) {
   </Link>;
 }
 
-export function SiteHeader({ featured = false, active = "" }: { featured?: boolean; active?: "properties" | "" }) {
+export function SiteHeader({ featured = false, active = "" }: { featured?: boolean; active?: "properties" | "contact" | "" }) {
   const propertyLink = <Link href="/properties" aria-current={active === "properties" ? "page" : undefined}>Properties</Link>;
   return <header className="site-header"><Brand />
     <nav className="main-nav" aria-label="Main navigation">
-      {propertyLink}<Link href="/#discover">Find a home</Link>{featured && <Link href="/#featured">Featured</Link>}<Link href="/#agency">Our approach</Link>
+      {propertyLink}<Link href="/#discover">Find a home</Link>{featured && <Link href="/#featured">Featured</Link>}<Link href="/#agency">Our approach</Link><Link href="/contact" aria-current={active === "contact" ? "page" : undefined}>Contact</Link>
     </nav>
     <Link className="header-cta" href="/properties">Begin your search <svg className="header-arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15 15 4M6 4h9v9" /></svg></Link>
-    <details className="mobile-site-menu"><summary>Menu</summary><nav aria-label="Mobile navigation">{propertyLink}<Link href="/#discover">Find a home</Link>{featured && <Link href="/#featured">Featured</Link>}<Link href="/#agency">Our approach</Link><Link href="/properties">Begin your search ↗</Link></nav></details>
+    <details className="mobile-site-menu"><summary>Menu</summary><nav aria-label="Mobile navigation">{propertyLink}<Link href="/#discover">Find a home</Link>{featured && <Link href="/#featured">Featured</Link>}<Link href="/#agency">Our approach</Link><Link href="/contact" aria-current={active === "contact" ? "page" : undefined}>Contact</Link><Link href="/properties">Begin your search ↗</Link></nav></details>
   </header>;
 }
 

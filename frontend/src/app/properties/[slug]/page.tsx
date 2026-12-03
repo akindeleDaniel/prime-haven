@@ -6,9 +6,11 @@ import { connection } from "next/server";
 import { cache } from "react";
 import { PropertyGrid, SiteFooter, SiteHeader } from "@/components/site";
 import { PropertyViewCounter, PublicActions, PublicGallery } from "@/components/public-property-interactions";
+import { PropertyInquiryDialog } from "@/components/public-inquiry";
 import { fetchDiscovery } from "@/lib/server/discovery";
-import { isPublicListing, listingDescription, listingPrice, socialCoverUrl, whatsappHref, type PublicDetail, type PublicListing } from "@/lib/public-detail";
+import { formatArea, isPublicListing, listingDescription, listingPrice, socialCoverUrl, whatsappHref, type PublicDetail, type PublicListing } from "@/lib/public-detail";
 import "./property-detail.css";
+import "@/components/public-inquiry.css";
 
 type Props = { params: Promise<{ slug: string }> };
 type DetailState = { kind: "listing"; data: PublicListing } | { kind: "unavailable" } | { kind: "missing" } | { kind: "error" };
@@ -65,8 +67,8 @@ function Facts({ property }: { property: PublicListing }) {
     ["Purpose", property.purpose === "FOR_RENT" ? "For rent" : "For sale"],
     ["Bedrooms", property.bedrooms], ["Bathrooms", property.bathrooms], ["Toilets", property.toilets],
     ["Furnishing", property.furnishing?.toLowerCase().replaceAll("_", " ")], ["Parking spaces", property.parkingSpaces],
-    ["Floor area", property.floorAreaSqm ? `${property.floorAreaSqm} m²` : null],
-    ["Plot size", property.plotSizeSqm ? `${property.plotSizeSqm} m²` : null], ["Title document", property.titleDocumentType],
+    ["Floor area", property.floorAreaSqm ? formatArea(property.floorAreaSqm) : null],
+    ["Plot size", property.plotSizeSqm ? formatArea(property.plotSizeSqm) : null], ["Title document", property.titleDocumentType],
   ];
   return <dl className="detail-facts">{facts.filter(([, value]) => value !== null && value !== undefined).map(([label, value]) =>
     <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
@@ -103,17 +105,18 @@ export default async function PropertyDetailPage({ params }: Props) {
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structured).replace(/</g, "\\u003c") }} />
     <nav className="detail-breadcrumb" aria-label="Breadcrumb"><Link href="/">Home</Link><span aria-hidden="true">/</span><Link href="/properties">Properties</Link><span aria-hidden="true">/</span><span aria-current="page">{property.title}</span></nav>
     <header className="detail-heading"><div><p className="eyebrow">{property.reference} · {property.purpose === "FOR_RENT" ? "For rent" : "For sale"}</p><h1>{property.title}</h1><p className="detail-location">⌖ {location}</p><div className="detail-badges">{property.status === "UNDER_OFFER" && <span>Under offer</span>}{property.verified && <span>Verified</span>}{property.featured && <span>Featured</span>}{property.negotiable && <span>Negotiable</span>}</div></div><PublicActions id={property.id} slug={property.slug} title={property.title} /></header>
+    <div className="detail-topline"><div><p className="eyebrow">Asking price</p><strong>{listingPrice(property)}</strong>{property.negotiable && <span>Negotiable</span>}</div><ul aria-label="Key property facts">{property.bedrooms != null && <li>{property.bedrooms} beds</li>}{property.bathrooms != null && <li>{property.bathrooms} baths</li>}{property.floorAreaSqm && <li>{formatArea(property.floorAreaSqm)}</li>}{property.plotSizeSqm && <li>{formatArea(property.plotSizeSqm)} plot</li>}</ul></div>
     <PublicGallery images={property.images} title={property.title} />
-    <div className="detail-columns"><div className="detail-content"><section className="detail-price-block"><p className="eyebrow">Asking price</p><strong>{listingPrice(property)}</strong>{property.negotiable && <small>Negotiable</small>}</section>
+    <div className="detail-columns"><div className="detail-content">
       <section><p className="eyebrow">The details</p><h2>At a glance</h2><Facts property={property} /></section>
       <section><p className="eyebrow">A closer look</p><h2>About this property</h2><p className="detail-description">{property.description}</p></section>
       <section><p className="eyebrow">What comes with it</p><h2>Amenities</h2>{property.amenities.length ? <ul className="detail-amenities">{property.amenities.map(amenity => <li key={amenity.id}>{amenity.name}</li>)}</ul> : <p>No amenities listed.</p>}</section>
       <section><p className="eyebrow">The neighbourhood</p><h2>Location</h2><p>{location}</p>{property.exactAddress && <p className="detail-address">{property.exactAddress}</p>}</section>
-    </div><aside className="detail-aside"><div className="detail-agent-card"><p className="eyebrow">Your local contact</p>{property.agent.photoUrl && <Image src={property.agent.photoUrl} alt={property.agent.name} width={96} height={96} unoptimized />}
-      <h2>{property.agent.name}</h2>{property.agent.biography && <p>{property.agent.biography}</p>}
-      <a className="detail-agent-phone" href={`tel:${property.agent.phone.replace(/[^+\d]/g, "")}`}>{property.agent.phone}</a>
-      {whatsapp && <a className="detail-primary-link" href={whatsapp} target="_blank" rel="noopener noreferrer">Message on WhatsApp ↗</a>}
-      <p className="detail-agent-note">Mention {property.reference} when you get in touch.</p></div>
+    </div><aside className="detail-aside"><div className="detail-agent-card"><p className="eyebrow">Your local contact</p><div className="detail-agent-identity">{property.agent.photoUrl ? <Image src={property.agent.photoUrl} alt={property.agent.name} width={72} height={72} unoptimized /> : <span className="detail-agent-avatar" aria-hidden="true">{property.agent.name.slice(0, 1)}</span>}<div><h2>{property.agent.name}</h2><span>Prime Haven agent</span></div></div>
+      {property.agent.biography && <p>{property.agent.biography}</p>}
+      <PropertyInquiryDialog propertyId={property.id} title={property.title} />
+      {whatsapp && <a className="detail-whatsapp" href={whatsapp} target="_blank" rel="noopener noreferrer">WhatsApp instead ↗</a>}
+      <p className="detail-agent-note">Property reference: {property.reference}</p></div>
       <div className="detail-record"><span>Published {publishedDate}</span><PropertyViewCounter slug={property.slug} initial={property.viewCount} /></div>
     </aside></div>
     {similar.length > 0 && <section className="detail-similar"><div className="detail-similar-heading"><div><p className="eyebrow">Keep exploring</p><h2>Similar <em>properties</em></h2></div><Link href="/properties">View all properties ↗</Link></div><PropertyGrid properties={similar} /></section>}

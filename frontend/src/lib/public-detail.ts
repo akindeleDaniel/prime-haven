@@ -17,6 +17,10 @@ export function listingPrice(listing: Pick<PublicListing, "priceNaira" | "rentPe
   const amount = new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(BigInt(listing.priceNaira));
   return `${amount}${listing.rentPeriod === "PER_MONTH" ? " / month" : listing.rentPeriod === "PER_YEAR" ? " / year" : ""}`;
 }
+export function formatArea(value: string) {
+  const [whole, fraction] = value.split(".");
+  return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${fraction ? `.${fraction}` : ""} m²`;
+}
 export function whatsappHref(phone: string | null | undefined, title: string, url: string) {
   const digits = phone?.replace(/\D/g, "") ?? "";
   if (!digits) return null;

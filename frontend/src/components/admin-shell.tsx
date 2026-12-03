@@ -9,7 +9,8 @@ const navigation = [
   { label: "Agents", href: "/admin/agents", symbol: "02" },
   { label: "Properties", href: "/admin/properties", symbol: "03" },
   { label: "Review queue", href: "/admin/review-queue", symbol: "04" },
-  ...["Inquiries", "Settings", "Audit logs"].map((label, i) => ({ label, href: null, symbol: `0${i + 5}` })),
+  { label: "Inquiries", href: "/admin/inquiries", symbol: "05" },
+  ...["Settings", "Audit logs"].map((label, i) => ({ label, href: null, symbol: `0${i + 6}` })),
 ];
 function AdminBrand() {
   return <Link className="admin-brand" href="/admin" aria-label="Prime Haven administration"><ArchMark title="" /><span>PRIME HAVEN<small>PROPERTIES</small></span></Link>;
@@ -53,7 +54,7 @@ export function AdminShell({ name, children }: { name: string; children: ReactNo
       <div className="admin-drawer-inner"><div className="admin-drawer-heading"><AdminBrand /><button type="button" className="admin-menu-button" onClick={() => setOpen(false)} autoFocus aria-label="Close administration menu">Close ×</button></div><div className="admin-user admin-drawer-user"><span className="admin-avatar" aria-hidden="true">{name.slice(0, 1)}</span><span className="admin-user-name" title={name}>{name}<small>Administrator</small></span></div><AdminNavigation pathname={pathname} onNavigate={() => setOpen(false)} /><AdminSidebarFooter /></div>
     </dialog>
     <div className="admin-main">
-      <header className="admin-topbar"><div className="admin-header-identity"><div className="admin-header-brand"><AdminBrand /></div><p className="admin-page-context"><span>Administration <i>/</i> </span>{pathname.startsWith("/admin/agents") ? "Agents" : pathname.startsWith("/admin/review-queue") ? "Review queue" : pathname.startsWith("/admin/properties") ? "Properties" : "Overview"}</p></div><div className="admin-user admin-header-user"><span className="admin-avatar" aria-hidden="true">{name.slice(0, 1)}</span><span className="admin-user-name" title={name}>{name}<small>Administrator</small></span></div><button type="button" className="admin-menu-button" aria-expanded={open} aria-controls="admin-mobile-drawer" aria-label={open ? "Administration menu open" : "Open administration menu"} onClick={() => setOpen(true)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M4 7h16M4 12h16M4 17h16" /></svg><span>Menu</span></button></header>
+      <header className="admin-topbar"><div className="admin-header-identity"><div className="admin-header-brand"><AdminBrand /></div><p className="admin-page-context"><span>Administration <i>/</i> </span>{pathname.startsWith("/admin/agents") ? "Agents" : pathname.startsWith("/admin/review-queue") ? "Review queue" : pathname.startsWith("/admin/properties") ? "Properties" : pathname.startsWith("/admin/inquiries") ? "Inquiries" : "Overview"}</p></div><div className="admin-user admin-header-user"><span className="admin-avatar" aria-hidden="true">{name.slice(0, 1)}</span><span className="admin-user-name" title={name}>{name}<small>Administrator</small></span></div><button type="button" className="admin-menu-button" aria-expanded={open} aria-controls="admin-mobile-drawer" aria-label={open ? "Administration menu open" : "Open administration menu"} onClick={() => setOpen(true)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M4 7h16M4 12h16M4 17h16" /></svg><span>Menu</span></button></header>
       <main id="admin-content" tabIndex={-1} className="admin-content">{children}</main>
       <footer className="admin-footer">Prime Haven Properties <span>·</span> Concept project: listings are fictional</footer>
     </div>

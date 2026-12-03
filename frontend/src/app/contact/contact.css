@@ -1,0 +1,11 @@
+.contact-page { display: grid; grid-template-columns: minmax(0,1fr) minmax(340px,.85fr); gap: clamp(32px,7vw,110px); padding: clamp(55px,8vw,110px) var(--space-page); }
+.contact-page h1 { font: 400 clamp(3.5rem,7vw,7rem)/.9 var(--font-serif); letter-spacing: -.05em; margin: 15px 0 25px; }
+.contact-page h1 em { color: var(--crimson); font-weight: 400; }
+.contact-page > div > p:not(.eyebrow) { line-height: 1.75; max-width: 510px; }
+.contact-page address { border-top: 1px solid var(--line); margin-top: 45px; padding-top: 25px; display: grid; gap: 12px; font-style: normal; font-size: 13px; }
+.contact-page address strong { font: 400 2rem/1 var(--font-serif); margin-bottom: 8px; }
+.contact-page address a { text-decoration: underline; text-underline-offset: 4px; }
+.contact-page .contact-notice { margin-top: 50px; font-size: 11px; }
+.contact-form-panel { background: #e9e5dd; padding: clamp(25px,4vw,50px); align-self: start; }
+.contact-form-panel h2 { font: 400 clamp(2.4rem,4vw,4rem)/1 var(--font-serif); margin: 8px 0 28px; }
+@media (max-width: 850px) { .contact-page { grid-template-columns: 1fr; } }

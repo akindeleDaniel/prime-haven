@@ -1,0 +1,25 @@
+.inquiry-list { list-style: none; padding: 0; margin: 16px 0 0; }
+.inquiry-list li { border-top: 1px solid var(--line); }
+.inquiry-list button { display: grid; gap: 8px; width: 100%; padding: 17px 10px; text-align: left; border: 0; background: transparent; cursor: pointer; color: inherit; }
+.inquiry-list button:hover, .inquiry-list button.is-selected { background: #eee9e2; }
+.inquiry-list-top { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.inquiry-list-top strong { font-size: 15px; }
+.inquiry-list button > span:not(.inquiry-list-top), .inquiry-list small { color: #625d57; font-size: 11px; }
+.inquiry-detail { margin-top: 20px; }
+.inquiry-detail h3 { font-size: 13px; margin: 23px 0 9px; }
+.inquiry-detail-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }
+.inquiry-detail-grid > div { border-top: 1px solid var(--line); margin-top: 18px; }
+.inquiry-detail-grid p { margin: 8px 0; font-size: 13px; }
+.inquiry-detail-grid a { text-decoration: underline; text-underline-offset: 3px; }
+.inquiry-detail-grid small { color: #675f57; }
+.inquiry-message { white-space: pre-wrap; line-height: 1.7; font-size: 13px; overflow-wrap: anywhere; }
+.inquiry-status-actions, .inquiry-notes, .inquiry-notifications { border-top: 1px solid var(--line); margin-top: 25px; padding-top: 8px; }
+.inquiry-notes ul, .inquiry-notifications ul { list-style: none; padding: 0; }
+.inquiry-notes li, .inquiry-notifications li { border-top: 1px solid var(--line); padding: 12px 0; font-size: 12px; }
+.inquiry-notes li p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.inquiry-notes form { margin-top: 22px; display: grid; gap: 10px; }
+.inquiry-notes textarea { width: 100%; min-height: 90px; resize: vertical; }
+.inquiry-notes form button { justify-self: start; }
+.inquiry-notifications li { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
+.inquiry-notifications li span, .inquiry-notifications li small { color: #655d55; }
+@media (max-width: 740px) { .inquiry-detail-grid { grid-template-columns: 1fr; gap: 0; } .inquiry-list-top { align-items: flex-start; } }

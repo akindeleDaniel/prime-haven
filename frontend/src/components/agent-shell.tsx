@@ -11,7 +11,7 @@ const UnsavedContext = createContext<(dirty: boolean) => void>(() => {});
 export function useUnsavedDraft() { return useContext(UnsavedContext); }
 const navigation = [
   { label: "Overview", href: "/agent" }, { label: "My properties", href: "/agent/properties" },
-  { label: "Create property", href: "/agent/properties/new" }, { label: "Inquiries", href: null }, { label: "My profile", href: null },
+  { label: "Create property", href: "/agent/properties/new" }, { label: "Inquiries", href: "/agent/inquiries" }, { label: "My profile", href: null },
 ];
 function AgentBrand() {
   return <Link className="admin-brand" href="/agent"><ArchMark title="" /><span>PRIME HAVEN<small>PROPERTIES</small></span></Link>;
@@ -36,7 +36,7 @@ export function AgentShell({ name, children }: { name: string; children: ReactNo
   const dirty = useRef(false);
   const confirming = useRef(false);
   const markDirty = useCallback((value: boolean) => { dirty.current = value; }, []);
-  const context = pathname.endsWith("/new") ? "Create property" : pathname.startsWith("/agent/properties/") ? "Property" : pathname.startsWith("/agent/properties") ? "My properties" : "Overview";
+  const context = pathname.endsWith("/new") ? "Create property" : pathname.startsWith("/agent/properties/") ? "Property" : pathname.startsWith("/agent/properties") ? "My properties" : pathname.startsWith("/agent/inquiries") ? "Inquiries" : "Overview";
   useEffect(() => {
     const confirmLeave = () => askConfirmation("Discard unsaved changes?", "Your unsaved property changes will be lost if you leave this page.", "Leave page");
     const beforeUnload = (event: BeforeUnloadEvent) => { if (dirty.current) { event.preventDefault(); event.returnValue = ""; } };
