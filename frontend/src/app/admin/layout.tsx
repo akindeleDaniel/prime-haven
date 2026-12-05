@@ -1,5 +1,6 @@
 import "./admin.css";
 import "../inquiry-management.css";
+import "../staff-sections.css";
 import type { Metadata } from "next";
 import { AdminShell } from "@/components/admin-shell";
 import { requireStaffRole } from "@/lib/server/portal-auth";

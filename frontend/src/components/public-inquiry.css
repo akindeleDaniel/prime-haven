@@ -2,7 +2,7 @@
 .detail-inquiry-actions button { width: 100%; text-align: center; min-height: 46px; }
 .detail-secondary-link { border: 1px solid var(--obsidian); background: transparent; color: var(--obsidian); padding: 12px 17px; cursor: pointer; font-size: 12px; font-weight: 700; }
 .detail-secondary-link:hover { background: var(--obsidian); color: white; }
-.public-inquiry-dialog { width: min(620px, calc(100vw - 28px)); max-width: none; max-height: min(94vh, 900px); padding: 0; border: 1px solid var(--line); background: var(--pearl); color: var(--obsidian); overflow: auto; }
+.public-inquiry-dialog { position: fixed; inset: 0; box-sizing: border-box; width: min(620px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); margin: auto; padding: 0; border: 1px solid var(--line); background: var(--pearl); color: var(--obsidian); overflow: auto; }
 .public-inquiry-dialog::backdrop { background: rgba(16,15,15,.72); }
 .public-inquiry-dialog-body { position: relative; padding: clamp(24px, 5vw, 44px); }
 .public-inquiry-dialog-body h2, .inquiry-success h3 { font: 400 clamp(2.6rem, 6vw, 4rem)/.95 var(--font-serif); margin: 7px 0 22px; }

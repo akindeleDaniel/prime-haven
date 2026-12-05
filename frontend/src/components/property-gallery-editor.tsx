@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { agentRequest, AgentRequestError, agentError } from "@/lib/agent-client";
 import { galleryErrors, imageFileError, MAX_IMAGES, moveImage, removeImage, sendImageBytes, verifyImage, type GalleryItem } from "@/lib/property-gallery";
 import { ArchLoader } from "./arch-loader";
+import { ImageEditor } from "./image-editor";
 
 export function PropertyGalleryEditor({ items, setItems, ensureDraft, disabled, errors, onBusyChange, submissionOnly = false }: {
   items: GalleryItem[]; setItems: Dispatch<SetStateAction<GalleryItem[]>>; ensureDraft: () => Promise<string>;
@@ -12,6 +13,7 @@ export function PropertyGalleryEditor({ items, setItems, ensureDraft, disabled, 
   const [dropActive, setDropActive] = useState(false);
   const [selectionError, setSelectionError] = useState("");
   const [announcement, setAnnouncement] = useState("");
+  const [selection, setSelection] = useState<{ files: File[]; index: number; prepared: File[] } | null>(null);
   const lock = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const objectUrls = useRef(new Set<string>());
@@ -51,7 +53,7 @@ export function PropertyGalleryEditor({ items, setItems, ensureDraft, disabled, 
           const verified = await verifyImage(propertyId, assetId, abort.signal);
           patch(item.key, { state: "ready", url: verified.url, progress: 100 });
         } catch (caught) {
-          if (!abort.signal.aborted) patch(item.key, { state: "failed", assetId, error: caught instanceof AgentRequestError ? caught.status >= 500 ? "The image provider is unavailable. Your draft is preserved; retry later." : agentError(caught) : "The image could not be processed. Your draft is preserved. Retry or remove this image." });
+          if (!abort.signal.aborted) patch(item.key, { state: "failed", assetId, error: caught instanceof AgentRequestError ? caught.status >= 500 ? "The image service is temporarily unavailable. Your draft is saved; retry later." : agentError(caught) : "The image could not be processed. Your draft is saved. Retry or remove this image." });
           if (caught instanceof AgentRequestError && [401, 403, 404, 429].includes(caught.status)) {
             for (const remaining of queue.slice(queue.indexOf(item) + 1)) patch(remaining.key, { state: "failed", error: "Upload paused. Check your session or wait a minute before retrying." });
             break;
@@ -62,13 +64,7 @@ export function PropertyGalleryEditor({ items, setItems, ensureDraft, disabled, 
       for (const item of queue) patch(item.key, { state: "failed", error: agentError(caught) });
     } finally { if (!abort.signal.aborted) { setBusy(false); onBusyChange(false); } lock.current = false; }
   }
-  function choose(files: FileList | File[]) {
-    if (busy || disabled || lock.current) return;
-    const selected = Array.from(files);
-    if (items.length + selected.length > MAX_IMAGES) { setSelectionError(`Choose at most ${MAX_IMAGES - items.length} more images. A property can have no more than 15.`); return; }
-    const invalid = selected.map(file => ({ file, error: imageFileError(file) })).filter(item => item.error);
-    if (invalid.length) { setSelectionError(invalid.map(item => `${item.file.name}: ${item.error}`).join(" ")); return; }
-    setSelectionError("");
+  function queueFiles(selected: File[]) {
     const queue = selected.map((file, index): GalleryItem => {
       const url = URL.createObjectURL(file); objectUrls.current.add(url);
       return { key: crypto.randomUUID(), file, url, caption: "", altText: "", isCover: !items.length && index === 0, state: "queued", progress: 0 };
@@ -76,28 +72,42 @@ export function PropertyGalleryEditor({ items, setItems, ensureDraft, disabled, 
     setItems(previous => [...previous, ...queue]);
     if (queue.length) void upload(queue);
   }
+  function choose(files: FileList | File[]) {
+    if (busy || disabled || lock.current) return;
+    const selected = Array.from(files);
+    if (items.length + selected.length > MAX_IMAGES) { setSelectionError(`Choose at most ${MAX_IMAGES - items.length} more images. A property can have no more than 15.`); return; }
+    const invalid = selected.map(file => ({ file, error: imageFileError(file) })).filter(item => item.error);
+    if (invalid.length) { setSelectionError(invalid.map(item => `${item.file.name}: ${item.error}`).join(" ")); return; }
+    setSelectionError("");
+    if (selected.length) setSelection({ files: selected, index: 0, prepared: [] });
+  }
   function move(index: number, direction: -1 | 1) {
     setItems(previous => moveImage(previous, index, direction));
     setAnnouncement(`Image moved to position ${index + direction + 1}.`);
   }
   const localErrors = galleryErrors(items);
   return <section className="admin-card agent-form-section property-gallery-editor" aria-labelledby="gallery-title" id="draft-gallery" tabIndex={-1}>
-    <div className="admin-section-heading"><div><p className="admin-eyebrow">05 · PROPERTY IMAGES</p><h2 id="gallery-title">Tell the story in pictures</h2></div><span className="admin-badge">{items.filter(item => item.state === "ready").length} verified / {items.length} selected</span></div>
-    <p className="admin-fine-print">JPEG, PNG or WebP · Up to 5MB each · Maximum 15 images. Review requires at least 3 verified images and exactly one cover. Use fictional or licensed images.</p>
-    <div className={`property-upload-zone${dropActive ? " is-dragging" : ""}`} onDragOver={event => { event.preventDefault(); if (!disabled && !busy) setDropActive(true); }} onDragLeave={() => setDropActive(false)} onDrop={event => { event.preventDefault(); setDropActive(false); choose(event.dataTransfer.files); }}>
-      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M7 22v5h18v-5M16 23V5m-7 7 7-7 7 7" /></svg><strong>Drag images here</strong><span>or select several files from your device</span><label className="admin-button secondary property-file-label">Select images<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={disabled || busy || items.length >= MAX_IMAGES} aria-label="Select property images" onChange={event => { if (event.target.files) choose(event.target.files); event.target.value = ""; }} /></label>
+    <div className="admin-section-heading"><div><p className="admin-eyebrow">05 · PROPERTY IMAGES</p><h2 id="gallery-title">Tell the story in pictures</h2></div><span className="admin-badge">{items.filter(item => item.state === "ready").length} ready / {items.length} selected</span></div>
+    <p className="admin-fine-print">JPEG, PNG or WebP · Up to 5 MB each · Maximum 15 images. Submission requires at least 3 uploaded images and one cover. Use fictional or licensed images.</p>
+    <div className={`property-upload-zone${dropActive ? " is-dragging" : ""}`} onDragOver={event => { event.preventDefault(); if (!disabled && !busy && !selection) setDropActive(true); }} onDragLeave={() => setDropActive(false)} onDrop={event => { event.preventDefault(); setDropActive(false); choose(event.dataTransfer.files); }}>
+      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M7 22v5h18v-5M16 23V5m-7 7 7-7 7 7" /></svg><strong>Drag images here</strong><span>or select several files from your device</span><label className="admin-button secondary property-file-label">Select images<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={disabled || busy || !!selection || items.length >= MAX_IMAGES} aria-label="Select property images" onChange={event => { if (event.target.files) choose(event.target.files); event.target.value = ""; }} /></label>
     </div>
     {selectionError && <p className="admin-alert error" role="alert">{selectionError}</p>}
     {errors.gallery && <p className="admin-alert error" role="alert">{errors.gallery}</p>}
-    <p className="property-gallery-hint">{submissionOnly ? "Uploads are verified before they can be attached. Gallery changes join the listing only after a complete submission for review." : "Uploads are verified before they can be attached. Save as draft to retain gallery changes. If an upload fails, your property details remain in the editor."}</p>
+    <p className="property-gallery-hint">{submissionOnly ? "Images are checked before they can be added. Gallery changes appear after you submit the full listing for review." : "Images are checked before they can be added. Save the draft to keep gallery changes. If an upload fails, your property details stay in the editor."}</p>
     <p className="property-sr-only" role="status" aria-live="polite">{announcement}</p>
+    {selection && <ImageEditor key={selection.index} file={selection.files[selection.index]!} mode="property" position={`${selection.index + 1} of ${selection.files.length}`} onCancel={() => setSelection(null)} onSave={file => {
+      const prepared = [...selection.prepared, file];
+      if (selection.index + 1 === selection.files.length) { setSelection(null); queueFiles(prepared); }
+      else setSelection({ ...selection, index: selection.index + 1, prepared });
+    }} />}
     <ol className="property-gallery-grid">{items.map((item, index) => <li key={item.key} className="property-image-card">
       <figure>{/* Blob previews and server-verified delivery URLs must not pass through the public image optimizer. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={item.url} alt={item.altText.trim() || item.caption.trim() || "Selected image awaiting a descriptive caption"} width={480} height={320} />
         <figcaption>{index + 1}. {item.caption || "Caption needed"}{item.isCover && <span className="admin-badge">Cover</span>}</figcaption>
       </figure>
-      <div className="property-image-fields"><div className="property-upload-status" role="status">{item.state === "ready" ? submissionOnly ? "Verified · ready to submit" : "Verified · ready to save" : item.state === "failed" ? "Upload failed" : item.state === "queued" ? "Waiting to upload…" : item.state === "verifying" ? <><ArchLoader label="Verifying image" />Checking with the server…</> : <><ArchLoader label="Uploading image" />{item.progress < 100 ? `Sending image: ${item.progress}%` : "Bytes sent · provider processing…"}</>}</div>
+      <div className="property-image-fields"><div className="property-upload-status" role="status">{item.state === "ready" ? submissionOnly ? "Ready to submit" : "Ready to save" : item.state === "failed" ? "Upload failed" : item.state === "queued" ? "Waiting to upload…" : item.state === "verifying" ? <><ArchLoader label="Checking image" />Checking the uploaded image…</> : <><ArchLoader label="Uploading image" />{item.progress < 100 ? `Uploading image: ${item.progress}%` : "Upload sent · checking image…"}</>}</div>
         {item.state === "uploading" && <progress max={100} value={item.progress} aria-label={`Upload progress for image ${index + 1}`} />}
         {item.error && <div className="property-image-error" role="alert"><p>{item.error}</p><button className="admin-button secondary" type="button" disabled={disabled || busy} onClick={() => void upload([item])}>Retry upload</button></div>}
         <div className="admin-field"><label htmlFor={`draft-gallery.${index}.caption`}>Caption</label><input id={`draft-gallery.${index}.caption`} value={item.caption} maxLength={200} disabled={disabled} placeholder="e.g. Master bedroom or Garage" aria-invalid={!!errors[`gallery.${index}.caption`]} aria-describedby={errors[`gallery.${index}.caption`] ? `gallery-caption-error-${index}` : undefined} onChange={event => patch(item.key, { caption: event.target.value })} />{errors[`gallery.${index}.caption`] && <small className="admin-field-error" id={`gallery-caption-error-${index}`}>{errors[`gallery.${index}.caption`]}</small>}</div>

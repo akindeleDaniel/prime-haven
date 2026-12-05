@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ApiError } from "../http/errors.js";
 
-const password = z.string().refine(value => Buffer.byteLength(value, "utf8") <= 72 && !value.includes("\0"), "Password must be at most 72 UTF-8 bytes and contain no NUL.");
+const password = z.string().refine(value => Buffer.byteLength(value, "utf8") <= 72 && !value.includes("\0"), "This password is too long or contains an unsupported character. Try a shorter password without unusual control characters.");
 export const newPassword = password.refine(value => Array.from(value).length >= 10, "Password must have at least 10 characters.");
 export const email = z.string().trim().toLowerCase().max(254).email();
 export const loginSchema = z.strictObject({ email, password: password.min(1) });

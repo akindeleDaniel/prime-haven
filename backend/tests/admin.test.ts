@@ -320,6 +320,19 @@ test("profile photo verification accepts EXIF-rotated JPEG dimensions", async ()
   assert.equal(asset.lifecycle,"READY");
 });
 
+test("profile photo verification retries a transient delivery timeout", async () => {
+  const actor = await account("AGENT");
+  const bytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#123456" } }).png().toBuffer();
+  let attempts = 0;
+  cloudinary.inspectHook = async () => { if (++attempts === 1) throw new DOMException("Timed out", "TimeoutError"); };
+  try {
+    const updated = await profiles.photo(...args(actor), bytes, meEtag(actor.user));
+    assert(updated.photoUrl);
+    assert.equal(attempts, 2);
+    assert.equal((await db.cloudinaryAsset.findUniqueOrThrow({ where: { profileForId: actor.user.id } })).lifecycle, "READY");
+  } finally { cloudinary.inspectHook = undefined; }
+});
+
 test("photo completion rechecks sessions and stale profile state after external I/O", async () => {
   const actor = await account("AGENT"), bytes = await sharp({ create: { width: 1, height: 1, channels: 3, background: "#123456" } }).webp().toBuffer();
   cloudinary.uploadHook = async () => { await db.session.updateMany({ where: { userId: actor.user.id }, data: { revokedAt: new Date() } }); };

@@ -108,7 +108,7 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
   let upstream: Response;
   try {
     upstream = await fetch(`${config.api}/api/v1${path}`, { method: photo || operation === "change-password" ? "PUT" : operation === "profile" ? "PATCH" : mutate ? "POST" : "GET", headers, body,
-      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(photo ? 45_000 : 15_000) });
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(photo ? 60_000 : 15_000) });
   } catch (error) {
     return error instanceof Error && error.name === "TimeoutError" ? failure(504, "UPSTREAM_TIMEOUT", "Authentication timed out.") : failure(502, "UPSTREAM_ERROR", "Authentication service is unavailable.");
   }

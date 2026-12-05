@@ -14,8 +14,15 @@ export function fromGallery(images: PrivateImage[]): GalleryItem[] {
 }
 export function imageFileError(file: Pick<File, "size" | "type" | "name">): string | null {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) return "Choose a JPEG, PNG or WebP image.";
-  if (file.size < 1 || file.size > MAX_IMAGE_BYTES) return "Each image must contain 1–5,000,000 bytes.";
-  if (!file.name.trim() || file.name.length > 200 || /[\u0000-\u001f]/.test(file.name)) return "Use a file name of 1–200 characters without control characters.";
+  if (file.size < 1 || file.size > MAX_IMAGE_BYTES) return "Choose an image up to 5 MB.";
+  if (!file.name.trim() || file.name.length > 200 || /[\u0000-\u001f]/.test(file.name)) return "Give this image a shorter file name and try again.";
+  return null;
+}
+export async function imageContentType(file: Blob): Promise<string | null> {
+  const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((value, index) => bytes[index] === value)) return "image/png";
+  if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP") return "image/webp";
   return null;
 }
 export function descriptiveText(value: string): boolean {
@@ -81,10 +88,10 @@ export function imageUploadError(status: number, responseText: string): AgentReq
   } catch { /* An invalid response retains the generic upload error. */ }
   const code = typeof details.code === "string" ? details.code : undefined;
   const requestId = typeof details.requestId === "string" ? details.requestId : undefined;
-  const message = status >= 500 ? "The image provider is unavailable. Your draft is preserved. Retry this upload later."
+  const message = status >= 500 ? "The image service is temporarily unavailable. Your draft is saved; retry this upload later."
     : status === 429 ? "Too many image requests. Wait a minute, then retry."
-    : status === 422 && code === "INVALID_IMAGE" && details.message === "Image content does not match its declared MIME type."
-      ? "This file's actual encoding does not match its declared type or extension. Export it as a genuine JPEG, PNG or WebP image, then retry."
+    : status === 422 && code === "INVALID_IMAGE"
+      ? "This file could not be checked as a JPEG, PNG or WebP image. Export it again, then retry."
     : "The image could not be uploaded. Retry or choose another valid image.";
   return new AgentRequestError(message, status, [], code, requestId);
 }
@@ -114,6 +121,15 @@ export function sendImageBytes(propertyId: string, assetId: string, authorizatio
   });
 }
 export async function verifyImage(propertyId: string, assetId: string, signal: AbortSignal) {
-  const { payload } = await agentRequest<{ data: VerifiedImage }>(`/api/v1/properties/${propertyId}/uploads/${assetId}/verification`, { method: "POST", body: {} }, signal);
-  return payload.data;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const { payload } = await agentRequest<{ data: VerifiedImage }>(`/api/v1/properties/${propertyId}/uploads/${assetId}/verification`, { method: "POST", body: {} }, signal);
+      return payload.data;
+    } catch (error) {
+      if (signal.aborted || !(error instanceof AgentRequestError) ||
+        !["UPLOAD_NOT_READY", "PROVIDER_UNAVAILABLE"].includes(error.code ?? "") || attempt === 2) throw error;
+      await new Promise(resolve => setTimeout(resolve, 400 * (attempt + 1)));
+    }
+  }
+  throw new AgentRequestError("The image could not be checked. Try again.");
 }

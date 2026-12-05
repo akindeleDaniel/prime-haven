@@ -54,24 +54,47 @@ export class CloudinaryHttpProvider implements CloudinaryProvider {
   }
   async inspect(publicId: string) {
     const settings = config();
-    const response = await fetch(settings.base + "/resources/image/upload/" + encodeURIComponent(publicId), {
+    let response: Response;
+    try { response = await fetch(settings.base + "/resources/image/upload/" + encodeURIComponent(publicId), {
       headers: { Authorization: "Basic " + Buffer.from(settings.key + ":" + settings.secret).toString("base64") },
       redirect: "error", signal: AbortSignal.timeout(10000),
-    });
+    }); } catch (error) {
+      console.error(JSON.stringify({ event: "cloudinary_inspection_failed", phase: "metadata", status: null,
+        category: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "transport" }));
+      throw error;
+    }
     if (response.status === 404) throw new ApiError(409, "UPLOAD_NOT_READY", "Upload is not available for verification.");
-    if (!response.ok) throw new Error("Cloudinary metadata unavailable.");
+    if (!response.ok) {
+      console.error(JSON.stringify({ event: "cloudinary_inspection_failed", phase: "metadata", status: response.status, category: "provider_rejection" }));
+      throw new Error("Cloudinary metadata unavailable.");
+    }
     const metadata = metadataSchema.parse(await response.json());
     const url = `https://res.cloudinary.com/${settings.cloud}/image/upload/v${metadata.version}/${publicId}.${metadata.format}`;
     if (metadata.public_id !== publicId || metadata.secure_url !== url) throw new ApiError(422, "INVALID_IMAGE", "Provider asset identity is invalid.");
-    const image = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(10000) });
-    if (!image.ok || !image.body) throw new Error("Cloudinary image unavailable.");
+    let image: Response;
+    try { image = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(10000) }); }
+    catch (error) {
+      console.error(JSON.stringify({ event: "cloudinary_inspection_failed", phase: "delivery", status: null,
+        category: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "transport" }));
+      throw error;
+    }
+    if (!image.ok || !image.body) {
+      console.error(JSON.stringify({ event: "cloudinary_inspection_failed", phase: "delivery", status: image.status, category: "provider_rejection" }));
+      throw new Error("Cloudinary image unavailable.");
+    }
     const chunks: Uint8Array[] = []; let size = 0;
     const reader = image.body.getReader();
-    while (true) {
-      const chunk = await reader.read(); if (chunk.done) break;
-      size += chunk.value.length;
-      if (size > MAX_IMAGE_BYTES) { await reader.cancel(); throw new ApiError(422, "INVALID_IMAGE", "Uploaded image is oversized."); }
-      chunks.push(chunk.value);
+    try {
+      while (true) {
+        const chunk = await reader.read(); if (chunk.done) break;
+        size += chunk.value.length;
+        if (size > MAX_IMAGE_BYTES) { await reader.cancel(); throw new ApiError(422, "INVALID_IMAGE", "Uploaded image is oversized."); }
+        chunks.push(chunk.value);
+      }
+    } catch (error) {
+      console.error(JSON.stringify({ event: "cloudinary_inspection_failed", phase: "delivery_body", status: image.status,
+        category: error instanceof ApiError ? error.code : error instanceof Error && error.name === "TimeoutError" ? "timeout" : "transport" }));
+      throw error;
     }
     return { metadata, bytes: Buffer.concat(chunks) };
   }

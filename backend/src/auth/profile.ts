@@ -47,13 +47,27 @@ export class ProfileService {
         declaredMimeType: decoded.mimeType, declaredByteSize: bytes.length, contentHash: digest(bytes), uploadStartedAt: now,
         createdAt: now, authorizedUntil: new Date(now.getTime() + 600000), deleteAfter: new Date(now.getTime() + 86400000) } });
     }, options);
+    let stage: "upload" | "inspection" | "save" = "upload";
     try {
       await this.provider.upload(asset.cloudinaryPublicId, bytes);
-      const received = await this.provider.inspect(asset.cloudinaryPublicId), metadata = metadataSchema.parse(received.metadata);
+      stage = "inspection";
+      let received: Awaited<ReturnType<CloudinaryProvider["inspect"]>> | null = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try { received = await this.provider.inspect(asset.cloudinaryPublicId); break; }
+        catch (error) {
+          const transient = (error instanceof ApiError && error.code === "UPLOAD_NOT_READY") ||
+            (error instanceof Error && error.name === "TimeoutError");
+          if (!transient || attempt === 2) throw error;
+          await new Promise(resolve => setTimeout(resolve, 300 * (attempt + 1)));
+        }
+      }
+      if (!received) throw new ApiError(503, "PROVIDER_UNAVAILABLE", "The uploaded photo could not be checked. Your current photo is unchanged.");
+      const metadata = metadataSchema.parse(received.metadata);
       const verified = await decodeImage(received.bytes);
       if (metadata.public_id !== asset.cloudinaryPublicId || digest(received.bytes) !== asset.contentHash ||
         metadata.bytes !== verified.byteSize || metadata.width !== verified.width || metadata.height !== verified.height || metadata.format !== verified.format)
         throw new ApiError(422, "INVALID_IMAGE", "Profile image verification failed.");
+      stage = "save";
       return await this.db.$transaction(async tx => {
         const user = await staff(tx, actor, token, () => new Date());
         precondition(meEtag(publicUser(user)), ifMatch);
@@ -67,9 +81,15 @@ export class ProfileService {
         return publicUser(updated);
       }, options);
     } catch (error) {
-      await this.db.cloudinaryAsset.updateMany({ where: { id, lifecycle: "UPLOADING" }, data: { lifecycle: "DELETE_PENDING", deleteAfter: new Date(), lastErrorCode: "PROFILE_UPLOAD_FAILED" } });
+      console.error(JSON.stringify({ event: "profile_photo_failed", stage,
+        category: error instanceof ApiError ? error.code : error instanceof Error && error.name === "ZodError" ? "INVALID_METADATA" : "UNEXPECTED" }));
+      await this.db.cloudinaryAsset.updateMany({ where: { id, lifecycle: "UPLOADING" }, data: { lifecycle: "DELETE_PENDING", deleteAfter: new Date(),
+        lastErrorCode: stage === "upload" ? "PROFILE_UPLOAD_FAILED" : stage === "inspection" ? "PROFILE_VERIFICATION_FAILED" : "PROFILE_SAVE_FAILED" } });
       if (error instanceof ApiError) throw error;
-      throw new ApiError(503, "PROVIDER_UNAVAILABLE", "Profile photo upload could not be verified.");
+      throw new ApiError(503, stage === "save" ? "SERVICE_UNAVAILABLE" : "PROVIDER_UNAVAILABLE",
+        stage === "upload" ? "The photo could not be uploaded. Your current photo is unchanged. Try again later."
+          : stage === "inspection" ? "The uploaded photo could not be checked. Your current photo is unchanged. Try again later."
+            : "The photo could not be saved. Your current photo is unchanged. Try again later.");
     }
   }
 }

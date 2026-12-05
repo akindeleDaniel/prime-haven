@@ -11,7 +11,7 @@ const UnsavedContext = createContext<(dirty: boolean) => void>(() => {});
 export function useUnsavedDraft() { return useContext(UnsavedContext); }
 const navigation = [
   { label: "Overview", href: "/agent" }, { label: "My properties", href: "/agent/properties" },
-  { label: "Create property", href: "/agent/properties/new" }, { label: "Inquiries", href: "/agent/inquiries" }, { label: "My profile", href: null },
+  { label: "Create property", href: "/agent/properties/new" }, { label: "Inquiries", href: "/agent/inquiries" }, { label: "My profile", href: "/agent/profile" },
 ];
 function AgentBrand() {
   return <Link className="admin-brand" href="/agent"><ArchMark title="" /><span>PRIME HAVEN<small>PROPERTIES</small></span></Link>;
@@ -20,7 +20,7 @@ function AgentNavigation({ pathname, close }: { pathname: string; close?: () => 
   return <nav className="admin-nav" aria-label="Agent workspace"><p>AGENT WORKSPACE</p>{navigation.map((item, index) => item.href ?
     <Link key={item.label} href={item.href} aria-current={(item.href === "/agent" || item.href.endsWith("new") ? pathname === item.href : pathname.startsWith(item.href) && !pathname.endsWith("/new")) ? "page" : undefined} onClick={close}><span aria-hidden="true">0{index + 1}</span>{item.label}</Link>
     : <span key={item.label} className="admin-nav-future" aria-disabled="true"><span aria-hidden="true">0{index + 1}</span>{item.label}<small>Later</small></span>)}
-    <div className="admin-nav-note">Sections marked Later are not available yet.</div><Link className="admin-public-link" href="/" onClick={close}>View public website <span aria-hidden="true">↗</span></Link></nav>;
+    <Link className="admin-public-link" href="/" onClick={close}>View public website <span aria-hidden="true">↗</span></Link></nav>;
 }
 function Account({ name, drawer = false }: { name: string; drawer?: boolean }) {
   return <div className={`admin-user ${drawer ? "admin-drawer-user" : "admin-header-user"}`}><span className="admin-avatar" aria-hidden="true">{name.slice(0, 1)}</span><span className="admin-user-name" title={name}>{name}<small>Agent</small></span></div>;
@@ -36,7 +36,7 @@ export function AgentShell({ name, children }: { name: string; children: ReactNo
   const dirty = useRef(false);
   const confirming = useRef(false);
   const markDirty = useCallback((value: boolean) => { dirty.current = value; }, []);
-  const context = pathname.endsWith("/new") ? "Create property" : pathname.startsWith("/agent/properties/") ? "Property" : pathname.startsWith("/agent/properties") ? "My properties" : pathname.startsWith("/agent/inquiries") ? "Inquiries" : "Overview";
+  const context = pathname.endsWith("/new") ? "Create property" : pathname.startsWith("/agent/properties/") ? "Property" : pathname.startsWith("/agent/properties") ? "My properties" : pathname.startsWith("/agent/inquiries") ? "Inquiries" : pathname.startsWith("/agent/profile") ? "My profile" : "Overview";
   useEffect(() => {
     const confirmLeave = () => askConfirmation("Discard unsaved changes?", "Your unsaved property changes will be lost if you leave this page.", "Leave page");
     const beforeUnload = (event: BeforeUnloadEvent) => { if (dirty.current) { event.preventDefault(); event.returnValue = ""; } };
