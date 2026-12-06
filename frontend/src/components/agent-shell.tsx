@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -22,21 +23,33 @@ function AgentNavigation({ pathname, close }: { pathname: string; close?: () => 
     : <span key={item.label} className="admin-nav-future" aria-disabled="true"><span aria-hidden="true">0{index + 1}</span>{item.label}<small>Later</small></span>)}
     <Link className="admin-public-link" href="/" onClick={close}>View public website <span aria-hidden="true">↗</span></Link></nav>;
 }
-function Account({ name, drawer = false }: { name: string; drawer?: boolean }) {
-  return <div className={`admin-user ${drawer ? "admin-drawer-user" : "admin-header-user"}`}><span className="admin-avatar" aria-hidden="true">{name.slice(0, 1)}</span><span className="admin-user-name" title={name}>{name}<small>Agent</small></span></div>;
+function Account({ name, photoUrl, drawer = false }: { name: string; photoUrl: string | null; drawer?: boolean }) {
+  return <div className={`admin-user ${drawer ? "admin-drawer-user" : "admin-header-user"}`}>{photoUrl
+    ? <Image className="agent-account-photo" src={photoUrl} alt="" width={40} height={40} unoptimized referrerPolicy="no-referrer" />
+    : <span className="admin-avatar" aria-hidden="true">{name.slice(0, 1)}</span>}
+    <span className="admin-user-name" title={name}>{name}<small>Agent</small></span></div>;
 }
 function SignOut() { return <nav className="admin-sidebar-bottom" aria-label="Account"><StaffSignOut showIcon /></nav>; }
-export function AgentShell({ name, children }: { name: string; children: ReactNode }) {
+export function AgentShell({ name, photoUrl, children }: { name: string; photoUrl: string | null; children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const confirmation = useConfirmation();
   const askConfirmation = confirmation.ask;
   const [open, setOpen] = useState(false);
+  const [account, setAccount] = useState({ name, photoUrl });
   const drawer = useRef<HTMLDialogElement>(null);
   const dirty = useRef(false);
   const confirming = useRef(false);
   const markDirty = useCallback((value: boolean) => { dirty.current = value; }, []);
   const context = pathname.endsWith("/new") ? "Create property" : pathname.startsWith("/agent/properties/") ? "Property" : pathname.startsWith("/agent/properties") ? "My properties" : pathname.startsWith("/agent/inquiries") ? "Inquiries" : pathname.startsWith("/agent/profile") ? "My profile" : "Overview";
+  useEffect(() => {
+    const updated = (event: Event) => {
+      const detail = (event as CustomEvent<{ name: string; photoUrl: string | null }>).detail;
+      if (detail) setAccount(detail);
+    };
+    window.addEventListener("agent-profile-updated", updated);
+    return () => window.removeEventListener("agent-profile-updated", updated);
+  }, []);
   useEffect(() => {
     const confirmLeave = () => askConfirmation("Discard unsaved changes?", "Your unsaved property changes will be lost if you leave this page.", "Leave page");
     const beforeUnload = (event: BeforeUnloadEvent) => { if (dirty.current) { event.preventDefault(); event.returnValue = ""; } };
@@ -84,9 +97,9 @@ export function AgentShell({ name, children }: { name: string; children: ReactNo
     <a className="admin-skip" href="#agent-content">Skip to workspace</a>
     <aside className="admin-sidebar"><AgentBrand /><AgentNavigation pathname={pathname} /><SignOut /></aside>
     <dialog ref={drawer} id="agent-mobile-drawer" className="admin-drawer" aria-label="Agent menu" onCancel={() => setOpen(false)} onClose={() => setOpen(false)} onClick={event => { if (event.target === event.currentTarget) setOpen(false); }}>
-      <div className="admin-drawer-inner"><div className="admin-drawer-heading"><AgentBrand /><button className="admin-menu-button" type="button" autoFocus onClick={() => setOpen(false)} aria-label="Close agent menu">Close ×</button></div><Account name={name} drawer /><AgentNavigation pathname={pathname} close={() => setOpen(false)} /><SignOut /></div>
+      <div className="admin-drawer-inner"><div className="admin-drawer-heading"><AgentBrand /><button className="admin-menu-button" type="button" autoFocus onClick={() => setOpen(false)} aria-label="Close agent menu">Close ×</button></div><Account {...account} drawer /><AgentNavigation pathname={pathname} close={() => setOpen(false)} /><SignOut /></div>
     </dialog>
-    <div className="admin-main"><header className="admin-topbar"><div className="admin-header-identity"><div className="admin-header-brand"><AgentBrand /></div><p className="admin-page-context"><span>Agent workspace <i>/</i> </span>{context}</p></div><Account name={name} /><button className="admin-menu-button" type="button" aria-label="Open agent menu" aria-expanded={open} aria-controls="agent-mobile-drawer" onClick={() => setOpen(true)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M4 7h16M4 12h16M4 17h16" /></svg><span>Menu</span></button></header>
+    <div className="admin-main"><header className="admin-topbar"><div className="admin-header-identity"><div className="admin-header-brand"><AgentBrand /></div><p className="admin-page-context"><span>Agent workspace <i>/</i> </span>{context}</p></div><Account {...account} /><button className="admin-menu-button" type="button" aria-label="Open agent menu" aria-expanded={open} aria-controls="agent-mobile-drawer" onClick={() => setOpen(true)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M4 7h16M4 12h16M4 17h16" /></svg><span>Menu</span></button></header>
       <main id="agent-content" className="admin-content" tabIndex={-1}>{children}</main><footer className="admin-footer">Prime Haven Properties <span>·</span> Concept project: listings are fictional</footer></div>
   </div></UnsavedContext>;
 }

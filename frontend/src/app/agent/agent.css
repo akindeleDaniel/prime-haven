@@ -2,6 +2,11 @@
 .agent-workspace .agent-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .agent-metric { transition: background .2s, border-color .2s; }
 .agent-metric:hover { background: #eeebe5; border-color: #9f6170; }
+.agent-account-photo { display: block; width: 38px; height: 38px; flex: 0 0 38px; border-radius: 50%; object-fit: cover; background: #e7dce0; }
+.agent-overview-heading { padding: 10px 0 5px; }
+.agent-overview-heading h1 { max-width: 700px; }
+.agent-overview-heading p:not(.admin-eyebrow) { max-width: 580px; }
+.agent-overview-links { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 24px; }
 .agent-overview-columns { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .agent-inquiries, .agent-property-list { list-style: none; margin: 0; padding: 0; }
 .agent-inquiries li { padding: 20px 0; border-top: 1px solid var(--line); }
@@ -50,7 +55,7 @@
 .agent-save-bar strong { font-size: 12px; }
 .agent-save-bar small { display: block; color: #655d55; font-size: 10px; margin-top: 6px; line-height: 1.6; }
 @media (max-width: 1050px) { .agent-overview-columns { grid-template-columns: minmax(0, 1fr); } .agent-property-row { flex-wrap: wrap; } .agent-property-controls { flex-direction: row; align-items: center; justify-content: space-between; width: 100%; flex-wrap: wrap; flex-basis: 100%; } .agent-property-controls .agent-row-actions { justify-content: flex-start; } .agent-amenity-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 740px) { .agent-workspace .agent-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .agent-property-row { padding: 20px 16px; gap: 14px; } .agent-form-grid, .agent-amenity-grid { grid-template-columns: minmax(0, 1fr); } .agent-save-bar { flex-wrap: wrap; } .agent-save-bar > .agent-row-actions { width: 100%; } .agent-save-bar > .agent-row-actions > * { flex: 1; } .agent-workspace .admin-section-heading { flex-wrap: wrap; } }
+@media (max-width: 740px) { .agent-workspace .agent-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .agent-overview-heading { align-items: flex-start; flex-wrap: wrap; } .agent-overview-links { align-items: flex-start; flex-direction: column; } .agent-property-row { padding: 20px 16px; gap: 14px; } .agent-form-grid, .agent-amenity-grid { grid-template-columns: minmax(0, 1fr); } .agent-save-bar { flex-wrap: wrap; } .agent-save-bar > .agent-row-actions { width: 100%; } .agent-save-bar > .agent-row-actions > * { flex: 1; } .agent-workspace .admin-section-heading { flex-wrap: wrap; } }
 @media (prefers-reduced-motion: reduce) { .agent-metric { transition: none; } }
 
 /* Private gallery and review workflow. */

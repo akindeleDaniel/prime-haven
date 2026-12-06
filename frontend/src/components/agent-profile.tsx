@@ -50,6 +50,7 @@ export function AgentProfile() {
 
   function accept(data: Profile, tag: string | null) {
     setProfile(data); setEtag(tag ?? ""); setName(data.name); setPhone(data.phone); setBiography(data.biography ?? "");
+    window.dispatchEvent(new CustomEvent("agent-profile-updated", { detail: { name: data.name, photoUrl: data.photoUrl } }));
   }
   async function load(signal?: AbortSignal) {
     const response = await fetch("/api/v1/me", { cache: "no-store", credentials: "same-origin", signal });
