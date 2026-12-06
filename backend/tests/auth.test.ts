@@ -31,7 +31,7 @@ import sharp from "sharp";
 import { ImageService } from "../src/images/service.js";
 import { decodeImage } from "../src/images/validation.js";
 import { MockCloudinary } from "./cloudinary.mock.js";
-import { CloudinaryHttpProvider } from "../src/images/cloudinary.js";
+import { CloudinaryHttpProvider, CloudinaryUploadError } from "../src/images/cloudinary.js";
 
 const origin = "https://prime-haven.test";
 const key = randomBytes(32).toString("hex");
@@ -872,7 +872,7 @@ test("Cloudinary HTTP adapter signs restricted fields, validates provider URLs a
   const bytes=await sharp({create:{width:2,height:2,channels:3,background:"#334455"}}).png().toBuffer();
   const publicId="properties/test-property/test-asset";
   let uploadPublicId=publicId;
-  let badUrl=false, uploadFailure: "body" | "header" | false=false;
+  let badUrl=false, uploadFailure: "body" | "header" | "timeout" | "server" | false=false;
   try{
     process.env.CLOUDINARY_CLOUD_NAME="mock-cloud";process.env.CLOUDINARY_API_KEY="mock-key";process.env.CLOUDINARY_API_SECRET="mock-secret";
     globalThis.fetch=async(url,init)=>{
@@ -889,6 +889,8 @@ test("Cloudinary HTTP adapter signs restricted fields, validates provider URLs a
         if(uploadFailure === "body")return Response.json({error:{message:"Provider response must not be logged"}},{status:403});
         if(uploadFailure === "header")return Response.json({error:{message:"Provider response must not be logged"}},{status:403,
           headers:{"X-Cld-Error":"API key mock-key cannot upload with signature "+form.get("signature")}});
+        if(uploadFailure === "timeout")throw new DOMException("Timed out", "TimeoutError");
+        if(uploadFailure === "server")return Response.json({error:{message:"Provider response must not be logged"}},{status:503});
         return Response.json({});
       }
       if(address.includes("/resources/image/upload/")){
@@ -912,15 +914,21 @@ test("Cloudinary HTTP adapter signs restricted fields, validates provider URLs a
     const originalError=console.error, diagnostics:string[]=[];
     try {
       console.error=(value: string)=>{diagnostics.push(value);};
-      await assert.rejects(provider.upload(publicId,bytes),/Cloudinary upload failed/);
+      await assert.rejects(provider.upload(publicId,bytes), (error: unknown) => error instanceof CloudinaryUploadError && error.outcome === "definitive");
       uploadFailure="header";
-      await assert.rejects(provider.upload(publicId,bytes),/Cloudinary upload failed/);
+      await assert.rejects(provider.upload(publicId,bytes), (error: unknown) => error instanceof CloudinaryUploadError && error.outcome === "definitive");
+      uploadFailure="timeout";
+      await assert.rejects(provider.upload(publicId,bytes), (error: unknown) => error instanceof CloudinaryUploadError && error.outcome === "uncertain");
+      uploadFailure="server";
+      await assert.rejects(provider.upload(publicId,bytes), (error: unknown) => error instanceof CloudinaryUploadError && error.outcome === "uncertain");
       delete process.env.CLOUDINARY_API_KEY;
-      await assert.rejects(provider.upload(publicId,bytes),/Cloudinary upload failed/);
+      await assert.rejects(provider.upload(publicId,bytes), (error: unknown) => error instanceof CloudinaryUploadError && error.outcome === "definitive");
     } finally { console.error=originalError; }
     assert.deepEqual(diagnostics.map(value=>JSON.parse(value)),[
       {event:"cloudinary_upload_failed",status:403,category:"provider_rejection"},
       {event:"cloudinary_upload_failed",status:403,category:"provider_rejection"},
+      {event:"cloudinary_upload_failed",status:null,category:"timeout"},
+      {event:"cloudinary_upload_failed",status:503,category:"provider_rejection"},
       {event:"cloudinary_upload_failed",status:null,category:"request_setup"},
     ]);
   }finally{globalThis.fetch=originalFetch;for(const[name,value]of Object.entries(saved)){if(value===undefined)delete process.env[name];else process.env[name]=value;}}

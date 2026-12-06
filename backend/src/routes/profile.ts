@@ -24,7 +24,7 @@ export function profileRouter(auth: AuthService, service: ProfileService) {
     const values = [...form.entries()], file = form.get("file");
     if (values.length !== 1 || values[0]![0] !== "file" || !(file instanceof File)) throw new ApiError(400, "INVALID_REQUEST", "Send exactly one file field.");
     if (file.size > MAX_IMAGE_BYTES) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "Profile image exceeds 5,000,000 bytes.");
-    const data = await service.photo(currentUser(req), bearer(req)!, Buffer.from(await file.arrayBuffer()), req.get("If-Match"));
+    const data = await service.photo(currentUser(req), bearer(req)!, Buffer.from(await file.arrayBuffer()), req.get("If-Match"), String(res.locals.requestId));
     res.setHeader("ETag", meEtag(data)); res.json({ data });
   });
   return router;

@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { ProfileService, meEtag } from "../src/auth/profile.js";
+import { CloudinaryUploadError } from "../src/images/cloudinary.js";
 import { MockCloudinary } from "./cloudinary.mock.js";
 import "dotenv/config";
 import { before, after, test } from "node:test";
@@ -331,6 +332,70 @@ test("profile photo verification retries a transient delivery timeout", async ()
     assert.equal(attempts, 2);
     assert.equal((await db.cloudinaryAsset.findUniqueOrThrow({ where: { profileForId: actor.user.id } })).lifecycle, "READY");
   } finally { cloudinary.inspectHook = undefined; }
+});
+
+test("timed-out profile upload recovers the same asset when Cloudinary stores it later", async () => {
+  const actor = await account("AGENT"), bytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#234567" } }).webp().toBuffer();
+  const requestId = randomUUID(), diagnostics: Record<string, unknown>[] = [];
+  let inspections = 0, uploadedId = "";
+  const provider = {
+    upload: async (publicId: string, sent: Buffer) => {
+      uploadedId = publicId; cloudinary.assets.set(publicId, Buffer.from(sent));
+      throw new CloudinaryUploadError("uncertain");
+    },
+    inspect: async (publicId: string) => {
+      if (++inspections < 3) throw new ApiError(409, "UPLOAD_NOT_READY", "Upload is still being processed.");
+      return cloudinary.inspect(publicId);
+    },
+    destroy: (publicId: string) => cloudinary.destroy(publicId),
+  };
+  const originalError = console.error;
+  try {
+    console.error = value => { diagnostics.push(JSON.parse(String(value)) as Record<string, unknown>); };
+    const updated = await new ProfileService(db, provider).photo(...args(actor), bytes, meEtag(actor.user), requestId);
+    assert(updated.photoUrl); assert.equal(inspections, 3);
+    const asset = await db.cloudinaryAsset.findUniqueOrThrow({ where: { profileForId: actor.user.id } });
+    assert.equal(asset.cloudinaryPublicId, uploadedId); assert.equal(asset.lifecycle, "READY");
+    assert(diagnostics.some(entry => entry.event === "profile_photo_upload_uncertain" && entry.requestId === requestId && entry.assetId === asset.id && entry.stage === "upload" && typeof entry.elapsedMs === "number"));
+    assert(diagnostics.some(entry => entry.event === "profile_photo_saved" && entry.assetId === asset.id && entry.stage === "save"));
+  } finally { console.error = originalError; }
+});
+
+test("consecutive profile replacements retain only the latest attached photo", async () => {
+  const actor = await account("AGENT");
+  const firstBytes = await sharp({ create: { width: 7, height: 7, channels: 3, background: "#123456" } }).png().toBuffer();
+  const secondBytes = await sharp({ create: { width: 9, height: 9, channels: 3, background: "#654321" } }).png().toBuffer();
+  const first = await profiles.photo(...args(actor), firstBytes, meEtag(actor.user));
+  const firstAsset = await db.cloudinaryAsset.findUniqueOrThrow({ where: { profileForId: actor.user.id } });
+  const second = await profiles.photo(...args(actor), secondBytes, meEtag(first));
+  const secondAsset = await db.cloudinaryAsset.findUniqueOrThrow({ where: { profileForId: actor.user.id } });
+  assert.notEqual(first.photoUrl, second.photoUrl);
+  assert.notEqual(firstAsset.id, secondAsset.id);
+  assert.equal((await db.cloudinaryAsset.findUniqueOrThrow({ where: { id: firstAsset.id } })).lifecycle, "DELETE_PENDING");
+  assert.equal(secondAsset.lifecycle, "READY");
+  assert.equal((await db.user.findUniqueOrThrow({ where: { id: actor.user.id } })).photoUrl, second.photoUrl);
+});
+
+test("definitive rejection and uncertain failure preserve the current profile photo", async () => {
+  const actor = await account("AGENT"), bytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#345678" } }).png().toBuffer();
+  const current = await profiles.photo(...args(actor), bytes, meEtag(actor.user));
+  const oldAsset = await db.cloudinaryAsset.findUniqueOrThrow({ where: { profileForId: actor.user.id } });
+  let inspections = 0;
+  const rejected = new ProfileService(db, { upload: async () => { throw new CloudinaryUploadError("definitive"); },
+    inspect: async () => { inspections++; return cloudinary.inspect(oldAsset.cloudinaryPublicId); }, destroy: id => cloudinary.destroy(id) });
+  await assert.rejects(rejected.photo(...args(actor), bytes, meEtag(current)),
+    (error: unknown) => error instanceof ApiError && error.code === "PROVIDER_REJECTED");
+  assert.equal(inspections, 0);
+  const failed = await db.cloudinaryAsset.findFirstOrThrow({ where: { uploadedById: actor.user.id, lastErrorCode: "PROFILE_UPLOAD_REJECTED" } });
+  assert.equal(failed.lifecycle, "DELETE_PENDING"); assert(failed.deleteAfter && failed.deleteAfter <= new Date());
+  const uncertain = new ProfileService(db, { upload: async () => { throw new CloudinaryUploadError("uncertain"); },
+    inspect: async () => { throw new Error("Metadata service unavailable"); }, destroy: id => cloudinary.destroy(id) });
+  await assert.rejects(uncertain.photo(...args(actor), bytes, meEtag(current)),
+    (error: unknown) => error instanceof ApiError && error.code === "PROVIDER_UNAVAILABLE");
+  const pending = await db.cloudinaryAsset.findFirstOrThrow({ where: { uploadedById: actor.user.id, lastErrorCode: "PROFILE_UPLOAD_UNCERTAIN" } });
+  assert.equal(pending.lifecycle, "DELETE_PENDING"); assert(pending.deleteAfter && pending.deleteAfter > new Date(Date.now() + 23 * 3600_000));
+  assert.equal((await db.user.findUniqueOrThrow({ where: { id: actor.user.id } })).photoUrl, current.photoUrl);
+  assert.equal((await db.cloudinaryAsset.findUniqueOrThrow({ where: { id: oldAsset.id } })).profileForId, actor.user.id);
 });
 
 test("photo completion rechecks sessions and stale profile state after external I/O", async () => {

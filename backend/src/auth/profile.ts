@@ -7,7 +7,7 @@ import { parseInput } from "./validation.js";
 import { precondition } from "../admin/common.js";
 import { ApiError } from "../http/errors.js";
 import { decodeImage } from "../images/validation.js";
-import { metadataSchema, type CloudinaryProvider } from "../images/cloudinary.js";
+import { CloudinaryUploadError, metadataSchema, type CloudinaryProvider } from "../images/cloudinary.js";
 
 export const meEtag = (user: CurrentUser) => `"${createHash("sha256").update(JSON.stringify(user)).digest("hex")}"`;
 const text = z.string().trim().refine(value => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value));
@@ -15,6 +15,11 @@ const schema = z.strictObject({ name: text.pipe(z.string().min(1).max(120)), pho
   biography: text.pipe(z.string().max(1000)).nullable(), photoUrl: z.null() }).partial().refine(value => Object.keys(value).length > 0);
 const options = { maxWait: 15000, timeout: 15000 };
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const verificationWindowMs = 50_000; // Leave room for the final transaction inside the BFF's 60-second limit.
+const inspectionCallBudgetMs = 10_000; // CloudinaryHttpProvider's existing per-call limit.
+const failureCategory = (error: unknown) => error instanceof ApiError ? error.code :
+  error instanceof Error && error.name === "ZodError" ? "INVALID_METADATA" :
+    error instanceof Error && ["TimeoutError", "TypeError"].includes(error.name) ? error.name.toUpperCase() : "UNEXPECTED";
 
 export class ProfileService {
   constructor(private db: PrismaClient, private provider: CloudinaryProvider) {}
@@ -35,8 +40,11 @@ export class ProfileService {
       return publicUser(updated);
     }, options);
   }
-  async photo(actor: CurrentUser, token: string, bytes: Buffer, ifMatch?: string) {
+  async photo(actor: CurrentUser, token: string, bytes: Buffer, ifMatch?: string, requestId: string = randomUUID()) {
+    const started = Date.now();
     const decoded = await decodeImage(bytes), id = randomUUID();
+    const diagnostic = (event: string, stage: string, details: Record<string, string | number | boolean> = {}) =>
+      console.error(JSON.stringify({ event, requestId, assetId: id, stage, elapsedMs: Date.now() - started, ...details }));
     const asset = await this.db.$transaction(async tx => {
       const user = await staff(tx, actor, token, () => new Date());
       precondition(meEtag(publicUser(user)), ifMatch);
@@ -48,27 +56,43 @@ export class ProfileService {
         createdAt: now, authorizedUntil: new Date(now.getTime() + 600000), deleteAfter: new Date(now.getTime() + 86400000) } });
     }, options);
     let stage: "upload" | "inspection" | "save" = "upload";
+    let uploadUncertain = false, inspectionUncertain = false;
     try {
-      await this.provider.upload(asset.cloudinaryPublicId, bytes);
+      try { await this.provider.upload(asset.cloudinaryPublicId, bytes); }
+      catch (error) {
+        if (error instanceof CloudinaryUploadError && error.outcome === "definitive") {
+          diagnostic("profile_photo_upload_rejected", stage, { category: "PROVIDER_REJECTED" });
+          throw new ApiError(503, "PROVIDER_REJECTED", "The photo service rejected this upload. Your current photo is unchanged.");
+        }
+        uploadUncertain = true;
+        diagnostic("profile_photo_upload_uncertain", stage, { category: failureCategory(error) });
+      }
       stage = "inspection";
       let received: Awaited<ReturnType<CloudinaryProvider["inspect"]>> | null = null;
-      for (let attempt = 0; attempt < 3; attempt++) {
+      const attempts = uploadUncertain ? 16 : 3;
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        if (Date.now() + inspectionCallBudgetMs >= started + verificationWindowMs) break;
         try { received = await this.provider.inspect(asset.cloudinaryPublicId); break; }
         catch (error) {
           const transient = (error instanceof ApiError && error.code === "UPLOAD_NOT_READY") ||
-            (error instanceof Error && error.name === "TimeoutError");
-          if (!transient || attempt === 2) throw error;
-          await new Promise(resolve => setTimeout(resolve, 300 * (attempt + 1)));
+            (error instanceof Error && ["TimeoutError", "TypeError"].includes(error.name));
+          diagnostic("profile_photo_inspection_failed", stage, { attempt: attempt + 1, category: failureCategory(error), transient });
+          if (!transient) throw error;
+          inspectionUncertain = true;
+          const waitMs = uploadUncertain ? Math.min(1000 + attempt * 500, 3000) : 300 * (attempt + 1);
+          if (attempt + 1 === attempts || Date.now() + waitMs + inspectionCallBudgetMs >= started + verificationWindowMs) break;
+          await new Promise(resolve => setTimeout(resolve, waitMs));
         }
       }
       if (!received) throw new ApiError(503, "PROVIDER_UNAVAILABLE", "The uploaded photo could not be checked. Your current photo is unchanged.");
+      diagnostic("profile_photo_inspection_succeeded", stage);
       const metadata = metadataSchema.parse(received.metadata);
       const verified = await decodeImage(received.bytes);
       if (metadata.public_id !== asset.cloudinaryPublicId || digest(received.bytes) !== asset.contentHash ||
         metadata.bytes !== verified.byteSize || metadata.width !== verified.width || metadata.height !== verified.height || metadata.format !== verified.format)
         throw new ApiError(422, "INVALID_IMAGE", "Profile image verification failed.");
       stage = "save";
-      return await this.db.$transaction(async tx => {
+      const updated = await this.db.$transaction(async tx => {
         const user = await staff(tx, actor, token, () => new Date());
         precondition(meEtag(publicUser(user)), ifMatch);
         await tx.$queryRaw`SELECT id FROM "CloudinaryAsset" WHERE id = ${id}::uuid FOR UPDATE`;
@@ -80,11 +104,16 @@ export class ProfileService {
         await this.audit(tx, user.id);
         return publicUser(updated);
       }, options);
+      diagnostic("profile_photo_saved", stage);
+      return updated;
     } catch (error) {
-      console.error(JSON.stringify({ event: "profile_photo_failed", stage,
-        category: error instanceof ApiError ? error.code : error instanceof Error && error.name === "ZodError" ? "INVALID_METADATA" : "UNEXPECTED" }));
+      const delayedCleanup = stage === "inspection" && (uploadUncertain || inspectionUncertain) &&
+        !(error instanceof ApiError && [413, 422].includes(error.status)) &&
+        !(error instanceof Error && error.name === "ZodError");
+      diagnostic("profile_photo_failed", stage, { category: failureCategory(error), delayedCleanup });
       await this.db.cloudinaryAsset.updateMany({ where: { id, lifecycle: "UPLOADING" }, data: { lifecycle: "DELETE_PENDING", deleteAfter: new Date(),
-        lastErrorCode: stage === "upload" ? "PROFILE_UPLOAD_FAILED" : stage === "inspection" ? "PROFILE_VERIFICATION_FAILED" : "PROFILE_SAVE_FAILED" } });
+        lastErrorCode: stage === "upload" ? "PROFILE_UPLOAD_REJECTED" : delayedCleanup ? "PROFILE_UPLOAD_UNCERTAIN" : stage === "inspection" ? "PROFILE_VERIFICATION_FAILED" : "PROFILE_SAVE_FAILED",
+        ...(delayedCleanup ? { deleteAfter: asset.deleteAfter } : {}) } });
       if (error instanceof ApiError) throw error;
       throw new ApiError(503, stage === "save" ? "SERVICE_UNAVAILABLE" : "PROVIDER_UNAVAILABLE",
         stage === "upload" ? "The photo could not be uploaded. Your current photo is unchanged. Try again later."

@@ -15,6 +15,9 @@ export interface CloudinaryProvider {
   inspect(publicId: string): Promise<{ metadata: ProviderMetadata; bytes: Buffer }>;
   destroy(publicId: string): Promise<void>;
 }
+export class CloudinaryUploadError extends Error {
+  constructor(public readonly outcome: "definitive" | "uncertain") { super("Cloudinary upload failed."); }
+}
 function config() {
   const cloud = process.env.CLOUDINARY_CLOUD_NAME, key = process.env.CLOUDINARY_API_KEY, secret = process.env.CLOUDINARY_API_SECRET;
   if (!cloud || !/^[a-z0-9_-]+$/i.test(cloud) || !key || !secret) throw new Error("Cloudinary is not configured.");
@@ -36,7 +39,7 @@ export class CloudinaryHttpProvider implements CloudinaryProvider {
       form.set("file", new Blob([new Uint8Array(bytes)]), "property-image");
     } catch {
       console.error(JSON.stringify({ event: "cloudinary_upload_failed", status: null, category: "request_setup" }));
-      throw new Error("Cloudinary upload failed.");
+      throw new CloudinaryUploadError("definitive");
     }
     let response: Response;
     try {
@@ -44,13 +47,13 @@ export class CloudinaryHttpProvider implements CloudinaryProvider {
     } catch (error) {
       console.error(JSON.stringify({ event: "cloudinary_upload_failed", status: null,
         category: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "transport" }));
-      throw new Error("Cloudinary upload failed.");
+      throw new CloudinaryUploadError("uncertain");
     }
     if (!response.ok) {
       console.error(JSON.stringify({ event: "cloudinary_upload_failed", status: response.status, category: "provider_rejection" }));
-      throw new Error("Cloudinary upload failed.");
+      throw new CloudinaryUploadError(response.status >= 400 && response.status < 500 && ![408, 409, 429].includes(response.status) ? "definitive" : "uncertain");
     }
-    await response.body?.cancel();
+    await response.body?.cancel().catch(() => undefined);
   }
   async inspect(publicId: string) {
     const settings = config();
