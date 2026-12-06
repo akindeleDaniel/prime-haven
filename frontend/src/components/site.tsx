@@ -23,14 +23,14 @@ export function Brand({ inverse = false }: { inverse?: boolean }) {
   </Link>;
 }
 
-export function SiteHeader({ featured = false, active = "" }: { featured?: boolean; active?: "properties" | "contact" | "" }) {
+export function SiteHeader({ featured = false, active = "" }: { featured?: boolean; active?: "properties" | "favourites" | "about" | "contact" | "" }) {
   const propertyLink = <Link href="/properties" aria-current={active === "properties" ? "page" : undefined}>Properties</Link>;
   return <header className="site-header"><Brand />
     <nav className="main-nav" aria-label="Main navigation">
-      {propertyLink}<Link href="/#discover">Find a home</Link>{featured && <Link href="/#featured">Featured</Link>}<Link href="/#agency">Our approach</Link><Link href="/contact" aria-current={active === "contact" ? "page" : undefined}>Contact</Link>
+      {propertyLink}<Link href="/favourites" aria-current={active === "favourites" ? "page" : undefined}>Favourites</Link><Link href="/about" aria-current={active === "about" ? "page" : undefined}>About us</Link><Link href="/contact" aria-current={active === "contact" ? "page" : undefined}>Contact</Link>
     </nav>
     <Link className="header-cta" href="/properties">Begin your search <svg className="header-arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15 15 4M6 4h9v9" /></svg></Link>
-    <details className="mobile-site-menu"><summary>Menu</summary><nav aria-label="Mobile navigation">{propertyLink}<Link href="/#discover">Find a home</Link>{featured && <Link href="/#featured">Featured</Link>}<Link href="/#agency">Our approach</Link><Link href="/contact" aria-current={active === "contact" ? "page" : undefined}>Contact</Link><Link href="/properties">Begin your search ↗</Link></nav></details>
+    <details className="mobile-site-menu"><summary>Menu</summary><nav aria-label="Mobile navigation">{propertyLink}<Link href="/favourites" aria-current={active === "favourites" ? "page" : undefined}>Favourites</Link>{featured && <Link href="/#featured">Featured</Link>}<Link href="/about" aria-current={active === "about" ? "page" : undefined}>About us</Link><Link href="/contact" aria-current={active === "contact" ? "page" : undefined}>Contact</Link><Link href="/properties">Begin your search ↗</Link></nav></details>
   </header>;
 }
 
@@ -109,6 +109,7 @@ export function StatusBadge({ label, tone = "verified" }: { label: string; tone?
 export function SiteFooter() {
   return <footer className="site-footer" id="contact">
     <div className="footer-top"><div><Brand inverse /><p className="footer-tagline">A Higher Standard of Living.</p></div><div className="footer-note"><p>Thoughtfully found.<br />Considered at every turn.</p><Link href="/#discover">Explore the collection <svg className="inline-arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15 15 4M6 4h9v9" /></svg></Link></div><ArchMark className="footer-watermark" title="" /></div>
+    <nav className="footer-navigation" aria-label="Footer navigation"><div><Link href="/properties">Properties</Link><Link href="/favourites">Favourites</Link><Link href="/about">About us</Link><Link href="/contact">Contact</Link></div><div><Link href="/privacy">Privacy policy</Link><Link href="/terms">Terms of use</Link><Link className="footer-staff-link" href="/staff/sign-in">Staff sign-in</Link></div></nav>
     <div className="footer-bottom"><span>© {new Date().getFullYear()} Prime Haven Properties</span><span className="fiction-notice">Concept project: listings are fictional</span><span>LAGOS · NIGERIA</span></div>
   </footer>;
 }
