@@ -68,4 +68,25 @@
 .detail-state > p:not(.eyebrow):not(.detail-concept) { max-width: 460px; line-height: 1.7; }
 .detail-state .detail-primary-link { display: inline-block; margin-top: 18px; background: var(--crimson); color: white; border-color: var(--crimson); }
 @media (max-width: 900px) { .detail-columns { grid-template-columns: 1fr; gap: 15px; } .detail-agent-card { position: static; } .detail-heading { align-items: flex-start; flex-direction: column; } }
-@media (max-width: 600px) { .property-detail-page { padding-top: 22px; } .detail-breadcrumb { margin-bottom: 20px; } .detail-heading h1 { font-size: clamp(3rem, 11vw, 4.8rem); } .detail-topline { padding: 16px 0 20px; } .detail-topline li { font-size: 11px; } .detail-gallery-main { height: 62vw; min-height: 230px; } .detail-gallery-main > span { right: 10px; bottom: 10px; } .detail-lightbox-inner { grid-template-columns: 35px minmax(0,1fr) 35px; } .detail-lightbox button { min-height: 40px; font-size: 25px; } .detail-lightbox-close { width: 40px; } .detail-facts, .detail-amenities { grid-template-columns: 1fr; } .detail-similar-heading { align-items: flex-start; flex-direction: column; } }
+@media (max-width: 600px) {
+  .property-detail-page { padding-top: 20px; }
+  .detail-breadcrumb { margin-bottom: 16px; }
+  .detail-heading { gap: 14px; margin-bottom: 15px; }
+  .detail-heading h1 { font-size: clamp(2.8rem, 10vw, 3.9rem); margin-bottom: 10px; }
+  .detail-action-controls { padding-bottom: 0; }
+  .detail-topline { padding: 15px 0 18px; gap: 10px; }
+  .detail-topline li { font-size: 11px; }
+  .detail-gallery-main { height: 62vw; min-height: 230px; }
+  .detail-gallery-main > span { right: 10px; bottom: 10px; }
+  .detail-lightbox-inner { grid-template-columns: 35px minmax(0,1fr) 35px; }
+  .detail-lightbox button { min-height: 40px; font-size: 25px; }
+  .detail-lightbox-close { width: 40px; }
+  .detail-columns { padding-top: 26px; }
+  .detail-content section { padding: 20px 0 24px; }
+  .detail-content h2 { margin-bottom: 13px; }
+  .detail-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 18px; }
+  .detail-facts div { min-width: 0; padding: 12px 0; }
+  .detail-facts dd { overflow-wrap: anywhere; }
+  .detail-amenities { grid-template-columns: 1fr; }
+  .detail-similar-heading { align-items: flex-start; flex-direction: column; }
+}
