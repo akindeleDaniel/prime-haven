@@ -13,8 +13,25 @@ export function emailDeliveryEnabled(): boolean {
   throw new Error("EMAIL_ENABLED must be true or false.");
 }
 
+export function otpAdminEnforced(): boolean {
+  if (process.env.OTP_ADMIN_ENFORCED === undefined || process.env.OTP_ADMIN_ENFORCED === "false") return false;
+  if (process.env.OTP_ADMIN_ENFORCED === "true") return true;
+  throw new Error("OTP_ADMIN_ENFORCED must be true or false.");
+}
+
+export function otpSecret(): string {
+  const secret = process.env.OTP_HMAC_SECRET;
+  if (!secret || !/^[\x21-\x7e]{43,256}$/.test(secret)) throw new Error("OTP_HMAC_SECRET must be a dedicated secret of at least 43 printable characters.");
+  return secret;
+}
+
 export function getEnvironment(): Environment {
   const emailEnabled = emailDeliveryEnabled();
+  if (otpAdminEnforced()) {
+    if (!emailEnabled || !process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL || process.env.OTP_EMAIL_READY !== "true")
+      throw new Error("Administrator OTP enforcement requires enabled, operator-verified Resend delivery (OTP_EMAIL_READY=true).");
+    if (otpSecret() === process.env.BFF_SHARED_SECRET) throw new Error("OTP_HMAC_SECRET must differ from BFF_SHARED_SECRET.");
+  }
   if (process.env.NODE_ENV === "production" && emailEnabled &&
       (!process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL)) {
     throw new Error("Enabled email requires Resend credentials in production.");

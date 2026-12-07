@@ -1,15 +1,29 @@
 import { agentInclude, agentProjection } from "./agents.js";
 import { precondition } from "../admin/common.js";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import type { PrismaClient, User, Prisma } from "../generated/prisma/client.js";
 import { ApiError } from "../http/errors.js";
 import { hashPassword, verifyPassword } from "./password.js";
 import { agentCreateSchema, agentIdSchema, bootstrapSchema, invitationAcceptanceSchema, parseInput, passwordChangeSchema, passwordResetRequestSchema, passwordResetSchema } from "./validation.js";
 import { type InvitationMailer, ResendInvitationMailer } from "./email.js";
+import { emailDeliveryEnabled, otpAdminEnforced, otpSecret } from "../config/environment.js";
 
 export const IDLE_MS = 12 * 60 * 60 * 1000;
 export const ABSOLUTE_MS = 7 * 24 * 60 * 60 * 1000;
 const LOCKOUT_MS = 15 * 60 * 1000;
+const OTP_CODE_MS = 5 * 60_000;
+const OTP_CHALLENGE_MS = 10 * 60_000;
+const OTP_RESEND_MS = 60_000;
+const otpRequired = (user: User): boolean => user.role === "ADMINISTRATOR" ? otpAdminEnforced() : user.emailOtpEnabled;
+const otpKey = (): string => {
+  try {
+    const secret = otpSecret();
+    if (secret === process.env.BFF_SHARED_SECRET) throw new Error("Shared secret reused");
+    return secret;
+  } catch { throw new ApiError(503, "VERIFICATION_UNAVAILABLE", "Verification is temporarily unavailable. Try again later."); }
+};
+const otpDigest = (secret: string, challengeId: string, code: string): string => createHmac("sha256", secret).update(`${challengeId}:${code}`).digest("hex");
+const matchesDigest = (actual: string, expected: string): boolean => timingSafeEqual(Buffer.from(actual, "hex"), Buffer.from(expected, "hex"));
 export const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 export const hashToken = (token: string): string => createHash("sha256").update(token).digest("hex");
 export const publicUser = (user: User) => ({ id: user.id, role: user.role, name: user.name,
@@ -25,6 +39,9 @@ export async function revokeUserSessions(tx: Prisma.TransactionClient, userId: s
   // Caller takes the User lock first, as do login/authenticate/logout.
   await tx.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
 }
+async function revokeChallenges(tx: Prisma.TransactionClient, userId: string, now: Date): Promise<void> {
+  await tx.emailOtpChallenge.updateMany({ where: { userId, revokedAt: null, consumedAt: null }, data: { revokedAt: now } });
+}
 
 async function lockAdministrator(tx: Prisma.TransactionClient, actorId: string, subjectId: string | undefined, token: string, clock: () => Date): Promise<void> {
   if (!token || !tokenPattern.test(token)) throw new ApiError(401, "UNAUTHENTICATED", "Sign in is required.");
@@ -36,7 +53,7 @@ async function lockAdministrator(tx: Prisma.TransactionClient, actorId: string, 
   if (token) {
     const session = await tx.session.findUnique({ where: { tokenHash: hashToken(token) } });
     const now = clock();
-    if (!session || session.userId !== actorId || session.revokedAt || session.idleExpiresAt <= now || session.absoluteExpiresAt <= now) throw new ApiError(401, "UNAUTHENTICATED", "Sign in is required.");
+    if (!session || session.userId !== actorId || session.revokedAt || session.idleExpiresAt <= now || session.absoluteExpiresAt <= now || (actor && otpRequired(actor) && !session.otpVerifiedAt)) throw new ApiError(401, "UNAUTHENTICATED", "Sign in is required.");
   }
   if (!actor || actor.role !== "ADMINISTRATOR" || !eligible(actor)) {
     throw new ApiError(403, "FORBIDDEN", "An active Administrator is required.");
@@ -103,6 +120,7 @@ export class AuthService {
       await tx.user.update({ where: { id: user.id }, data: { passwordHash, failedLoginCount: 0, lockoutUntil: null } });
       await tx.passwordResetToken.updateMany({ where: { userId: user.id, consumedAt: null, revokedAt: null }, data: { revokedAt: now } });
       await revokeUserSessions(tx, user.id, now);
+      await revokeChallenges(tx, user.id, now);
       await tx.auditLog.create({ data: { actorId: user.id, affectedUserId: user.id, action: "PASSWORD_RESET", subjectType: "USER", subjectReference: user.id, summary: "Password reset; all sessions revoked." } });
       return true;
     }, options);
@@ -129,6 +147,7 @@ export class AuthService {
       await tx.user.update({ where: { id: user.id }, data: { passwordHash, failedLoginCount: 0, lockoutUntil: null } });
       await tx.passwordResetToken.updateMany({ where: { userId: user.id, consumedAt: null, revokedAt: null }, data: { revokedAt: now } });
       await revokeUserSessions(tx, user.id, now);
+      await revokeChallenges(tx, user.id, now);
       await tx.auditLog.create({ data: { actorId: user.id, affectedUserId: user.id, action: "PASSWORD_CHANGED", subjectType: "USER", subjectReference: user.id, summary: "Password changed; all sessions revoked." } });
     }, options);
   }
@@ -221,6 +240,7 @@ export class AuthService {
       if (consumed.count !== 1) return null;
       await tx.user.update({ where: { id: user.id }, data: { passwordHash, passwordActivatedAt: now, version: { increment: 1 } } });
       await revokeUserSessions(tx, user.id, now);
+      await revokeChallenges(tx, user.id, now);
       await tx.auditLog.create({ data: { actorId: user.id, affectedUserId: user.id, action: "PASSWORD_ACTIVATED", subjectType: "USER", subjectReference: user.id, summary: "Agent password activated." } });
       return user.id;
     }, options);
@@ -262,6 +282,23 @@ export class AuthService {
         return null; // Commit failures/lockout; throwing inside this transaction would undo them.
       }
       await tx.user.update({ where: { id: user.id }, data: { failedLoginCount: 0, lockoutUntil: null } });
+      if (otpRequired(user)) {
+        if (!emailDeliveryEnabled() || !this.invitationMailer.sendOtp) throw new ApiError(503, "VERIFICATION_UNAVAILABLE", "Verification is temporarily unavailable. Try again later.");
+        const secret = otpKey();
+        const windowStart = user.otpRequestWindowAt && now.getTime() - user.otpRequestWindowAt.getTime() < OTP_CHALLENGE_MS ? user.otpRequestWindowAt : now;
+        const requests = windowStart === user.otpRequestWindowAt ? user.otpRequestCount + 1 : 1;
+        if (requests > 5) throw new ApiError(429, "RATE_LIMITED", "Too many verification requests. Try again later.");
+        await tx.user.update({ where: { id: user.id }, data: { otpRequestCount: requests, otpRequestWindowAt: windowStart } });
+        await revokeChallenges(tx, user.id, now);
+        const challengeId = randomUUID();
+        const challengeToken = randomBytes(32).toString("base64url");
+        const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
+        await tx.emailOtpChallenge.create({ data: { id: challengeId, userId: user.id, tokenHash: hashToken(challengeToken), codeHash: otpDigest(secret, challengeId, code),
+          createdAt: now, expiresAt: new Date(now.getTime() + OTP_CHALLENGE_MS), codeExpiresAt: new Date(now.getTime() + OTP_CODE_MS), sentAt: now,
+          previousSessionHash: previousToken && tokenPattern.test(previousToken) ? hashToken(previousToken) : null } });
+        return { challenge: true as const, challengeToken, challengeId, code, recipientName: user.name, recipientEmail: user.email, purpose: "LOGIN" as const,
+          expiresAt: new Date(now.getTime() + OTP_CHALLENGE_MS), resendAfter: new Date(now.getTime() + OTP_RESEND_MS) };
+      }
       if (previousToken && tokenPattern.test(previousToken)) {
         // Scope replacement revocation to this user; never lock another user's session out of order.
         await tx.session.updateMany({ where: { userId: user.id, tokenHash: hashToken(previousToken), revokedAt: null }, data: { revokedAt: now } });
@@ -277,8 +314,130 @@ export class AuthService {
       securityEvent("SIGN_IN_FAILED");
       throw new ApiError(401, "INVALID_CREDENTIALS", "Invalid email or password.");
     }
+    if (result.challenge === true) {
+      await this.deliverOtp(result);
+      return { challenge: true as const, challengeToken: result.challengeToken, expiresAt: result.expiresAt, resendAfter: result.resendAfter };
+    }
     securityEvent("SIGN_IN_SUCCEEDED", result.user.id);
     return result;
+  }
+
+  private async deliverOtp(message: { challengeId: string; challengeToken: string; code: string; recipientName: string; recipientEmail: string; purpose: "LOGIN" | "SETTING" }): Promise<void> {
+    try {
+      if (!this.invitationMailer.sendOtp) throw new Error("OTP mailer unavailable");
+      await this.invitationMailer.sendOtp(message);
+    } catch {
+      await this.db.emailOtpChallenge.updateMany({ where: { id: message.challengeId, consumedAt: null, revokedAt: null }, data: { revokedAt: this.clock() } });
+      console.warn(JSON.stringify({ event: "OTP_DELIVERY_FAILED" }));
+      throw new ApiError(503, "VERIFICATION_UNAVAILABLE", "Verification email could not be sent. Try again later.");
+    }
+  }
+
+  async resendOtp(challengeToken: string | undefined): Promise<{ expiresAt: Date; resendAfter: Date }> {
+    if (!challengeToken || !tokenPattern.test(challengeToken)) throw new ApiError(401, "CHALLENGE_EXPIRED", "Return to sign in and try again.");
+    const initial = await this.db.emailOtpChallenge.findUnique({ where: { tokenHash: hashToken(challengeToken) } });
+    if (!initial) throw new ApiError(401, "CHALLENGE_EXPIRED", "Return to sign in and try again.");
+    const issued = await this.db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${initial.userId}::uuid FOR UPDATE`;
+      const user = await tx.user.findUnique({ where: { id: initial.userId } });
+      const challenge = await tx.emailOtpChallenge.findUnique({ where: { id: initial.id } });
+      const now = this.clock();
+      if (!user || !eligible(user) || !challenge || challenge.revokedAt || challenge.consumedAt || challenge.expiresAt <= now || challenge.failedAttempts >= 5 ||
+        (challenge.purpose === "LOGIN" && !otpRequired(user)) || (challenge.purpose === "SETTING" && (!challenge.boundSessionHash || !await this.liveBoundSession(tx, user.id, challenge.boundSessionHash, now))))
+        throw new ApiError(401, "CHALLENGE_EXPIRED", "Return to sign in and try again.");
+      if (challenge.sentAt.getTime() + OTP_RESEND_MS > now.getTime() || challenge.resendCount >= 3) throw new ApiError(429, "RESEND_LIMIT", "Please wait before requesting another code.");
+      const secret = otpKey();
+      let code: string;
+      do { code = randomInt(0, 1_000_000).toString().padStart(6, "0"); } while (otpDigest(secret, challenge.id, code) === challenge.codeHash);
+      await tx.emailOtpChallenge.update({ where: { id: challenge.id }, data: { codeHash: otpDigest(secret, challenge.id, code),
+        codeExpiresAt: new Date(Math.min(now.getTime() + OTP_CODE_MS, challenge.expiresAt.getTime())), sentAt: now, resendCount: { increment: 1 } } });
+      return { challengeId: challenge.id, challengeToken, code, recipientName: user.name, recipientEmail: user.email,
+        purpose: challenge.purpose as "LOGIN" | "SETTING", expiresAt: challenge.expiresAt, resendAfter: new Date(now.getTime() + OTP_RESEND_MS) };
+    }, options);
+    await this.deliverOtp(issued);
+    return { expiresAt: issued.expiresAt, resendAfter: issued.resendAfter };
+  }
+
+  private async liveBoundSession(tx: Prisma.TransactionClient, userId: string, tokenHash: string, now: Date): Promise<boolean> {
+    const session = await tx.session.findUnique({ where: { tokenHash } });
+    return !!session && session.userId === userId && !session.revokedAt && session.idleExpiresAt > now && session.absoluteExpiresAt > now;
+  }
+
+  async verifyOtp(challengeToken: string | undefined, code: string, sessionToken?: string) {
+    if (!challengeToken || !tokenPattern.test(challengeToken)) throw new ApiError(401, "CHALLENGE_EXPIRED", "Return to sign in and try again.");
+    const initial = await this.db.emailOtpChallenge.findUnique({ where: { tokenHash: hashToken(challengeToken) } });
+    if (!initial) throw new ApiError(401, "CHALLENGE_EXPIRED", "Return to sign in and try again.");
+    const result = await this.db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${initial.userId}::uuid FOR UPDATE`;
+      const user = await tx.user.findUnique({ where: { id: initial.userId } });
+      const challenge = await tx.emailOtpChallenge.findUnique({ where: { id: initial.id } });
+      const now = this.clock();
+      if (!user || !eligible(user) || !challenge || challenge.revokedAt || challenge.consumedAt || challenge.expiresAt <= now || challenge.codeExpiresAt <= now || challenge.failedAttempts >= 5 ||
+        (challenge.purpose === "LOGIN" && !otpRequired(user)) || (challenge.purpose === "SETTING" && (!sessionToken || hashToken(sessionToken) !== challenge.boundSessionHash || !await this.liveBoundSession(tx, user.id, challenge.boundSessionHash, now))))
+        return { invalid: "expired" as const };
+      if (!matchesDigest(otpDigest(otpKey(), challenge.id, code), challenge.codeHash)) {
+        await tx.emailOtpChallenge.update({ where: { id: challenge.id }, data: { failedAttempts: { increment: 1 }, ...(challenge.failedAttempts === 4 ? { revokedAt: now } : {}) } });
+        return { invalid: "code" as const };
+      }
+      const consumed = await tx.emailOtpChallenge.updateMany({ where: { id: challenge.id, consumedAt: null, revokedAt: null }, data: { consumedAt: now } });
+      if (consumed.count !== 1) return { invalid: "expired" as const };
+      if (challenge.purpose === "SETTING") {
+        if (user.role !== "AGENT" || challenge.targetEnabled === null) return { invalid: "expired" as const };
+        await tx.user.update({ where: { id: user.id }, data: { emailOtpEnabled: challenge.targetEnabled, version: { increment: 1 } } });
+        await revokeChallenges(tx, user.id, now);
+        await revokeUserSessions(tx, user.id, now);
+        await tx.auditLog.create({ data: { action: "EMAIL_OTP_SETTING_CHANGED", actorId: user.id, affectedUserId: user.id, subjectType: "USER",
+          subjectReference: user.id, summary: challenge.targetEnabled ? "Agent email verification enabled; sessions revoked." : "Agent email verification disabled; sessions revoked." } });
+        return { setting: true as const, enabled: challenge.targetEnabled };
+      }
+      if (challenge.previousSessionHash) await tx.session.updateMany({ where: { userId: user.id, tokenHash: challenge.previousSessionHash, revokedAt: null }, data: { revokedAt: now } });
+      const token = randomBytes(32).toString("base64url");
+      const absoluteExpiresAt = new Date(now.getTime() + ABSOLUTE_MS);
+      await tx.session.create({ data: { userId: user.id, tokenHash: hashToken(token), createdAt: now, lastActivityAt: now,
+        idleExpiresAt: new Date(now.getTime() + IDLE_MS), absoluteExpiresAt, otpVerifiedAt: now } });
+      await tx.auditLog.create({ data: { action: "SIGN_IN_SUCCEEDED", actorId: user.id, affectedUserId: user.id, subjectType: "USER", subjectReference: user.id, summary: "Signed in with email verification." } });
+      return { user: publicUser(user), token, absoluteExpiresAt };
+    }, options);
+    if ("invalid" in result) throw new ApiError(result.invalid === "code" ? 422 : 401, result.invalid === "code" ? "INVALID_CODE" : "CHALLENGE_EXPIRED",
+      result.invalid === "code" ? "That code is incorrect. Try again." : "The verification request expired. Return to sign in.");
+    return result;
+  }
+
+  async securitySettings(token: string | undefined) {
+    const user = await this.authenticate(token);
+    const row = await this.db.user.findUniqueOrThrow({ where: { id: user.id } });
+    return { enabled: otpRequired(row), required: row.role === "ADMINISTRATOR" && otpAdminEnforced() };
+  }
+
+  async requestOtpSetting(token: string | undefined, enabled: boolean, currentPassword: string) {
+    const actor = await this.authenticate(token);
+    if (actor.role !== "AGENT" || !token) throw new ApiError(403, "FORBIDDEN", "Only agents can change this setting.");
+    if (!emailDeliveryEnabled() || !this.invitationMailer.sendOtp) throw new ApiError(503, "VERIFICATION_UNAVAILABLE", "Verification email is unavailable. Try again later.");
+    const secret = otpKey();
+    const issued = await this.db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${actor.id}::uuid FOR UPDATE`;
+      const user = await tx.user.findUniqueOrThrow({ where: { id: actor.id } });
+      const now = this.clock();
+      if (!eligible(user) || !await this.liveBoundSession(tx, user.id, hashToken(token), now)) throw new ApiError(401, "UNAUTHENTICATED", "Sign in is required.");
+      if (!await verifyPassword(currentPassword, user.passwordHash)) throw new ApiError(422, "CURRENT_PASSWORD_INVALID", "The current password is incorrect.");
+      if (user.emailOtpEnabled === enabled) throw new ApiError(409, "UNCHANGED", "This setting is already active.");
+      const recent = await tx.emailOtpChallenge.findFirst({ where: { userId: user.id, purpose: "SETTING", createdAt: { gt: new Date(now.getTime() - OTP_RESEND_MS) } } });
+      if (recent) throw new ApiError(429, "RATE_LIMITED", "Please wait before requesting another code.");
+      const windowStart = user.otpRequestWindowAt && now.getTime() - user.otpRequestWindowAt.getTime() < OTP_CHALLENGE_MS ? user.otpRequestWindowAt : now;
+      const requests = windowStart === user.otpRequestWindowAt ? user.otpRequestCount + 1 : 1;
+      if (requests > 5) throw new ApiError(429, "RATE_LIMITED", "Too many verification requests. Try again later.");
+      await tx.user.update({ where: { id: user.id }, data: { otpRequestCount: requests, otpRequestWindowAt: windowStart } });
+      await revokeChallenges(tx, user.id, now);
+      const challengeId = randomUUID(), challengeToken = randomBytes(32).toString("base64url");
+      const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
+      await tx.emailOtpChallenge.create({ data: { id: challengeId, userId: user.id, tokenHash: hashToken(challengeToken), codeHash: otpDigest(secret, challengeId, code),
+        createdAt: now, expiresAt: new Date(now.getTime() + OTP_CHALLENGE_MS), codeExpiresAt: new Date(now.getTime() + OTP_CODE_MS), sentAt: now,
+        purpose: "SETTING", targetEnabled: enabled, boundSessionHash: hashToken(token) } });
+      return { challengeId, challengeToken, code, recipientName: user.name, recipientEmail: user.email, purpose: "SETTING" as const,
+        expiresAt: new Date(now.getTime() + OTP_CHALLENGE_MS), resendAfter: new Date(now.getTime() + OTP_RESEND_MS) };
+    }, options);
+    await this.deliverOtp(issued);
+    return { challengeToken: issued.challengeToken, expiresAt: issued.expiresAt, resendAfter: issued.resendAfter };
   }
 
   async authenticate(token: string | undefined): Promise<CurrentUser> {
@@ -294,7 +453,7 @@ export class AuthService {
         await revokeUserSessions(tx, initial.userId, now);
         return null;
       }
-      if (!session || session.revokedAt || session.idleExpiresAt <= now || session.absoluteExpiresAt <= now) return null;
+      if (!session || session.revokedAt || session.idleExpiresAt <= now || session.absoluteExpiresAt <= now || (otpRequired(account) && !session.otpVerifiedAt)) return null;
       // Monotonic activity; never extend absolute expiry or resurrect an expired/revoked session.
       const activity = new Date(Math.max(now.getTime(), session.lastActivityAt.getTime()));
       await tx.session.update({ where: { id: session.id }, data: { lastActivityAt: activity,

@@ -185,6 +185,8 @@ Every page is server-rendered with unique title, meta description and canonical 
 ### 6.1 Authentication
 Email/password sign-in. Password minimum 10 characters; store salted password hashes using Argon2id or bcrypt. Lock account for 15 minutes after five failed attempts. Sessions use HTTP-only, Secure and SameSite cookies; expire after 12 hours of inactivity or seven days absolute; logout immediately revokes the session. Password reset uses a single-use emailed link valid 30 minutes. Password change requires current password.
 
+Email two-step verification is mandatory for Administrators when the explicitly controlled rollout is enabled and optional for Agents through account security settings. Each applicable new sign-in requires a six-digit emailed code before a session is issued. Codes expire in five minutes; challenges have a fixed ten-minute lifetime, five cumulative verification attempts, a 60-second resend cooldown and at most three resends. Agents confirm their current password and an emailed code to change the setting; the change revokes existing sessions. No trusted devices, authenticator apps, QR codes or recovery codes are used.
+
 **Approved session architecture:** PostgreSQL-backed server-managed sessions using cryptographically random opaque tokens. Store only a hash of the session token. Enforce idle and absolute expiry server-side. Revoke sessions on logout, password/security events as specified, and agent deactivation. Never log raw session tokens. Cookie domain, SameSite mode, CSRF protections and cross-origin configuration must be finalized in technical design.
 
 ### 6.2 Account activation

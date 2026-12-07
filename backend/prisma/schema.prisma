@@ -36,6 +36,7 @@ enum AuditAction {
   PASSWORD_RESET_REQUESTED
   PASSWORD_RESET
   PASSWORD_CHANGED
+  EMAIL_OTP_SETTING_CHANGED
   PROPERTY_CREATED
   PROPERTY_EDITED
   PROPERTY_DUPLICATED
@@ -82,11 +83,15 @@ model User {
   deactivatedAt       DateTime?     @db.Timestamptz(3)
   failedLoginCount    Int           @default(0)
   lockoutUntil        DateTime?     @db.Timestamptz(3)
+  emailOtpEnabled     Boolean       @default(false)
+  otpRequestCount     Int           @default(0)
+  otpRequestWindowAt  DateTime?     @db.Timestamptz(3)
   createdAt           DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime      @updatedAt @db.Timestamptz(3)
   sessions            Session[]
   invitations         Invitation[]
   passwordResetTokens PasswordResetToken[]
+  otpChallenges       EmailOtpChallenge[]
   actorAuditEvents    AuditLog[]    @relation("AuditActor")
   subjectAuditEvents  AuditLog[]    @relation("AuditAffectedUser")
   properties          Property[]   @relation("PropertyOwner")
@@ -119,10 +124,34 @@ model Session {
   idleExpiresAt     DateTime  @db.Timestamptz(3)
   absoluteExpiresAt DateTime  @db.Timestamptz(3)
   revokedAt         DateTime? @db.Timestamptz(3)
+  otpVerifiedAt     DateTime? @db.Timestamptz(3)
   user              User      @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@index([userId, revokedAt])
   @@index([absoluteExpiresAt])
+}
+
+model EmailOtpChallenge {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @db.Uuid
+  tokenHash      String    @unique
+  codeHash       String
+  createdAt      DateTime  @db.Timestamptz(3)
+  expiresAt      DateTime  @db.Timestamptz(3)
+  codeExpiresAt  DateTime  @db.Timestamptz(3)
+  sentAt         DateTime  @db.Timestamptz(3)
+  resendCount    Int       @default(0)
+  failedAttempts Int       @default(0)
+  consumedAt     DateTime? @db.Timestamptz(3)
+  revokedAt      DateTime? @db.Timestamptz(3)
+  previousSessionHash String?
+  purpose        String    @default("LOGIN")
+  targetEnabled  Boolean?
+  boundSessionHash String?
+  user           User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, revokedAt, consumedAt])
+  @@index([expiresAt])
 }
 
 model Invitation {

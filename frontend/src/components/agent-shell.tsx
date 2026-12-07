@@ -12,7 +12,7 @@ const UnsavedContext = createContext<(dirty: boolean) => void>(() => {});
 export function useUnsavedDraft() { return useContext(UnsavedContext); }
 const navigation = [
   { label: "Overview", href: "/agent" }, { label: "My properties", href: "/agent/properties" },
-  { label: "Create property", href: "/agent/properties/new" }, { label: "Inquiries", href: "/agent/inquiries" }, { label: "My profile", href: "/agent/profile" },
+  { label: "Create property", href: "/agent/properties/new" }, { label: "Inquiries", href: "/agent/inquiries" }, { label: "My profile", href: "/agent/profile" }, { label: "Account security", href: "/agent/security" },
 ];
 function AgentBrand() {
   return <Link className="admin-brand" href="/agent"><ArchMark title="" /><span>PRIME HAVEN<small>PROPERTIES</small></span></Link>;

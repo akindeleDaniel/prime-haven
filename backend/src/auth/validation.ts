@@ -5,6 +5,8 @@ const password = z.string().refine(value => Buffer.byteLength(value, "utf8") <= 
 export const newPassword = password.refine(value => Array.from(value).length >= 10, "Password must have at least 10 characters.");
 export const email = z.string().trim().toLowerCase().max(254).email();
 export const loginSchema = z.strictObject({ email, password: password.min(1) });
+export const otpCodeSchema = z.strictObject({ code: z.string().regex(/^\d{6}$/) });
+export const otpSettingSchema = z.strictObject({ enabled: z.boolean(), currentPassword: password.min(1) });
 export const emptySchema = z.strictObject({});
 export const bootstrapSchema = z.strictObject({
   name: z.string().trim().min(1).max(120), email,

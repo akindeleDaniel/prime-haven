@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Resend } from "resend";
 import { emailDeliveryEnabled } from "../config/environment.js";
 import { renderEmail } from "../email/template.js";
@@ -12,6 +12,7 @@ export interface InvitationEmail {
 export interface InvitationMailer {
   sendInvitation(message: InvitationEmail): Promise<void>;
   sendPasswordReset(message: InvitationEmail): Promise<void>;
+  sendOtp?(message: { recipientName: string; recipientEmail: string; code: string; challengeId: string; purpose: "LOGIN" | "SETTING" }): Promise<void>;
 }
 export class EmailDeliveryError extends Error {
   constructor(public uncertain: boolean) { super("Email delivery could not be confirmed."); }
@@ -43,6 +44,14 @@ export async function sendTransactionalEmail(message: {
   }
 }
 export class ResendInvitationMailer implements InvitationMailer {
+  async sendOtp(message: { recipientName: string; recipientEmail: string; code: string; challengeId: string; purpose: "LOGIN" | "SETTING" }): Promise<void> {
+    const content = renderEmail({ eyebrow: "Account security", title: "Your verification code",
+      paragraphs: [`Hello ${message.recipientName},`, `Your Prime Haven verification code is ${message.code}.`,
+        "It expires in five minutes. If you did not request it, you can ignore this email."], footer: "Concept project: listings are fictional" });
+    await sendTransactionalEmail({ recipientEmail: message.recipientEmail, recipientName: message.recipientName,
+      subject: "Your Prime Haven verification code", ...content,
+      idempotencyKey: `otp/${message.challengeId}/${randomUUID()}` });
+  }
   async sendInvitation(message: InvitationEmail): Promise<void> { await this.sendAccountEmail(message, false); }
   async sendPasswordReset(message: InvitationEmail): Promise<void> { await this.sendAccountEmail(message, true); }
   private async sendAccountEmail(message: InvitationEmail, reset: boolean): Promise<void> {

@@ -3,7 +3,7 @@ import { Router } from "express";
 import { ApiError } from "../http/errors.js";
 import { bearer, currentUser, loginRateLimit, requireAuthentication, requireRoles } from "../auth/middleware.js";
 import type { AuthService } from "../auth/service.js";
-import { agentCreateSchema, emptySchema, loginSchema, parseInput } from "../auth/validation.js";
+import { agentCreateSchema, emptySchema, loginSchema, otpCodeSchema, otpSettingSchema, parseInput } from "../auth/validation.js";
 
 export function authRouter(service: AuthService): Router {
   const router = Router();
@@ -27,10 +27,36 @@ export function authRouter(service: AuthService): Router {
   router.post("/auth/sign-in", loginRateLimit(), async (request, response) => {
     const input = parseInput(loginSchema, request.body);
     const session = await service.login(input.email, input.password, bearer(request));
+    if (session.challenge === true) {
+      response.setHeader("X-OTP-Challenge", session.challengeToken);
+      response.status(202).json({ data: { verificationRequired: true, expiresAt: session.expiresAt, resendAfter: session.resendAfter } });
+      return;
+    }
     // Internal only: Next validates these, owns Set-Cookie and strips the headers.
     response.setHeader("X-Session-Token", session.token);
     response.setHeader("X-Session-Expires", session.absoluteExpiresAt.toISOString());
     response.json({ data: session.user });
+  });
+  router.post("/auth/otp-verifications", loginRateLimit(30), async (request, response) => {
+    const { code } = parseInput(otpCodeSchema, request.body);
+    const result = await service.verifyOtp(request.get("X-OTP-Challenge") ?? undefined, code, bearer(request));
+    if ("setting" in result) { response.status(204).end(); return; }
+    response.setHeader("X-Session-Token", result.token);
+    response.setHeader("X-Session-Expires", result.absoluteExpiresAt.toISOString());
+    response.json({ data: result.user });
+  });
+  router.post("/auth/otp-resends", loginRateLimit(15), async (request, response) => {
+    parseInput(emptySchema, request.body);
+    response.json({ data: await service.resendOtp(request.get("X-OTP-Challenge") ?? undefined) });
+  });
+  router.get("/me/security", requireAuthentication(service), requireRoles("AGENT", "ADMINISTRATOR"), async (request, response) => {
+    response.json({ data: await service.securitySettings(bearer(request)) });
+  });
+  router.post("/me/security/otp-requests", loginRateLimit(15), requireAuthentication(service), requireRoles("AGENT"), async (request, response) => {
+    const data = parseInput(otpSettingSchema, request.body);
+    const challenge = await service.requestOtpSetting(bearer(request), data.enabled, data.currentPassword);
+    response.setHeader("X-OTP-Challenge", challenge.challengeToken);
+    response.status(202).json({ data: { verificationRequired: true, expiresAt: challenge.expiresAt, resendAfter: challenge.resendAfter } });
   });
   router.post("/auth/sign-out", async (request, response) => {
     parseInput(emptySchema, request.body ?? {});

@@ -52,6 +52,7 @@ let adminId: string;
 let namespaceCreated = false;
 const sentInvitationEmails: InvitationEmail[] = [];
 const resetEmails: InvitationEmail[] = [];
+const otpEmails: { code: string; challengeId: string; recipientEmail: string }[] = [];
 let failResetEmail = false;
 let failNextInvitationEmail = false;
 
@@ -83,14 +84,14 @@ before(async () => {
   namespaceCreated = true;
   url.searchParams.set("schema", schema);
   db = createDatabaseClient(url.toString());
-  for (const migration of ["20261127010000_auth_foundation", "20261127020000_agent_invitations", "20261128010000_password_recovery", "20261128020000_property_drafts", "20261128030000_property_images", "20261128040000_property_moderation", "20261128050000_public_discovery", "20261129010000_inquiries", "20261129020000_administration", "20261129030000_inquiry_privacy", "20261130010000_backend_stabilization"]) {
+  for (const migration of ["20261127010000_auth_foundation", "20261127020000_agent_invitations", "20261128010000_password_recovery", "20261128020000_property_drafts", "20261128030000_property_images", "20261128040000_property_moderation", "20261128050000_public_discovery", "20261129010000_inquiries", "20261129020000_administration", "20261129030000_inquiry_privacy", "20261130010000_backend_stabilization", "20261207010000_email_otp"]) {
     const sql = await readFile(`prisma/migrations/${migration}/migration.sql`, "utf8");
     for (const statement of sql.split(";").filter(part => part.trim())) await db.$executeRawUnsafe(statement);
   }
   service = new AuthService(db, () => new Date(time), { sendInvitation: async email => {
     sentInvitationEmails.push(email);
     if (failNextInvitationEmail) { failNextInvitationEmail = false; throw new Error("Mock delivery failure"); }
-  }, sendPasswordReset: async email => {
+  }, sendOtp: async email => { otpEmails.push(email); }, sendPasswordReset: async email => {
     resetEmails.push(email);
     if (failResetEmail) throw new Error("Mock provider failure with sensitive data");
   } });
@@ -174,6 +175,28 @@ test("email configuration requires an explicit flag and production credentials w
   }
 });
 
+test("OTP rollout configuration requires explicit verified delivery and a separate secret", () => {
+  const names = ["APP_ORIGIN", "BFF_SHARED_SECRET", "EMAIL_ENABLED", "RESEND_API_KEY", "RESEND_FROM_EMAIL", "OTP_ADMIN_ENFORCED", "OTP_EMAIL_READY", "OTP_HMAC_SECRET"] as const;
+  const saved = Object.fromEntries(names.map(name => [name, process.env[name]]));
+  try {
+    process.env.APP_ORIGIN = origin;
+    process.env.BFF_SHARED_SECRET = key;
+    process.env.EMAIL_ENABLED = "true";
+    process.env.RESEND_API_KEY = "mock-only-token";
+    process.env.RESEND_FROM_EMAIL = "sender@example.test";
+    process.env.OTP_ADMIN_ENFORCED = "true";
+    process.env.OTP_HMAC_SECRET = randomBytes(32).toString("hex");
+    process.env.OTP_EMAIL_READY = "false";
+    assert.throws(getEnvironment);
+    process.env.OTP_EMAIL_READY = "true";
+    assert.equal(getEnvironment().appOrigin, origin);
+    process.env.OTP_HMAC_SECRET = key;
+    assert.throws(getEnvironment);
+  } finally {
+    for (const name of names) { if (saved[name] === undefined) delete process.env[name]; else process.env[name] = saved[name]; }
+  }
+});
+
 test("bcrypt salts differ; 72-byte limit rejects Unicode truncation and weak passwords", async () => {
   const hash = await hashPassword(password);
   const user = await db.user.findUniqueOrThrow({ where: { id: adminId } });
@@ -246,6 +269,100 @@ test("logout racing activity cannot resurrect a session; successful login rotate
   const fresh = await service.login("admin@example.test", password, old.token);
   assert.notEqual(old.token, fresh.token);
   await assert.rejects(service.authenticate(old.token), denied(401));
+});
+
+test("email OTP gates administrator sessions and agent opt-in, resends and replay", async () => {
+  const saved = { EMAIL_ENABLED: process.env.EMAIL_ENABLED, OTP_HMAC_SECRET: process.env.OTP_HMAC_SECRET, OTP_ADMIN_ENFORCED: process.env.OTP_ADMIN_ENFORCED };
+  try {
+    process.env.EMAIL_ENABLED = "true";
+    process.env.OTP_HMAC_SECRET = randomBytes(32).toString("hex");
+    process.env.OTP_ADMIN_ENFORCED = "false";
+    const oldAdmin = await service.login("admin@example.test", password);
+    assert(oldAdmin.challenge !== true);
+    const agent = await db.user.create({ data: { name: "OTP Agent", email: "otp-agent@example.test", phone: "+2348000000099", role: "AGENT",
+      passwordHash: await hashPassword(password), passwordActivatedAt: new Date(time) } });
+    const original = await service.login(agent.email, password);
+    assert(original.challenge !== true);
+    const setting = await service.requestOtpSetting(original.token, true, password);
+    const settingCode = otpEmails.at(-1)!.code;
+    await assert.rejects(service.verifyOtp(setting.challengeToken, settingCode === "999999" ? "888888" : "999999", original.token), denied(422));
+    assert.deepEqual(await service.verifyOtp(setting.challengeToken, settingCode, original.token), { setting: true, enabled: true });
+    await assert.rejects(service.authenticate(original.token), denied(401));
+    const start = await service.login(agent.email, password);
+    assert(start.challenge === true);
+    const oldCode = otpEmails.at(-1)!.code;
+    const stored = await db.emailOtpChallenge.findUniqueOrThrow({ where: { tokenHash: hashToken(start.challengeToken) } });
+    assert.notEqual(stored.codeHash, oldCode);
+    assert(!JSON.stringify(stored).includes(oldCode));
+    await assert.rejects(service.verifyOtp(start.challengeToken, oldCode === "999999" ? "888888" : "999999"), denied(422));
+    await assert.rejects(service.resendOtp(start.challengeToken), denied(429));
+    time += 60_000;
+    await service.resendOtp(start.challengeToken);
+    assert.notEqual(otpEmails.at(-1)!.code, oldCode);
+    await assert.rejects(service.verifyOtp(start.challengeToken, oldCode), denied(422));
+    time += 60_000;
+    await service.resendOtp(start.challengeToken);
+    time += 60_000;
+    await service.resendOtp(start.challengeToken);
+    time += 60_000;
+    await assert.rejects(service.resendOtp(start.challengeToken), denied(429));
+    const code = otpEmails.at(-1)!.code;
+    const concurrent = await Promise.allSettled([service.verifyOtp(start.challengeToken, code), service.verifyOtp(start.challengeToken, code)]);
+    assert.equal(concurrent.filter(item => item.status === "fulfilled").length, 1);
+    assert.equal(concurrent.filter(item => item.status === "rejected").length, 1);
+    const verified = concurrent.find(item => item.status === "fulfilled")!.value;
+    assert("token" in verified);
+    assert.equal((await service.authenticate(verified.token)).id, agent.id);
+    await assert.rejects(service.verifyOtp(start.challengeToken, code), denied(401));
+    process.env.OTP_ADMIN_ENFORCED = "true";
+    await assert.rejects(service.authenticate(oldAdmin.token), denied(401));
+    assert.equal((await apiFetch("/me", { headers: { Authorization: `Bearer ${oldAdmin.token}` } })).status, 401);
+    const adminStart = await service.login("admin@example.test", password);
+    assert(adminStart.challenge === true);
+    const adminCode = otpEmails.at(-1)!.code;
+    const adminVerified = await service.verifyOtp(adminStart.challengeToken, adminCode);
+    assert("token" in adminVerified);
+    assert.equal((await service.authenticate(adminVerified.token)).role, "ADMINISTRATOR");
+    const failing = new AuthService(db, () => new Date(time), { sendInvitation: async () => {}, sendPasswordReset: async () => {},
+      sendOtp: async () => { throw new Error("Mock delivery failure"); } });
+    await assert.rejects(failing.login("admin@example.test", password), denied(503));
+    const failedDelivery = await db.emailOtpChallenge.findFirstOrThrow({ where: { userId: adminId, revokedAt: { not: null } }, orderBy: { createdAt: "desc" } });
+    assert(failedDelivery.revokedAt);
+    const httpStart = await apiFetch("/auth/sign-in", { method: "POST", body: JSON.stringify({ email: agent.email, password }) });
+    assert.equal(httpStart.status, 202);
+    const httpChallenge = httpStart.headers.get("X-OTP-Challenge")!;
+    const httpBody = await httpStart.text();
+    assert(!httpBody.includes(otpEmails.at(-1)!.code));
+    assert(!httpBody.includes(httpChallenge));
+    const httpVerified = await apiFetch("/auth/otp-verifications", { method: "POST", headers: { "X-OTP-Challenge": httpChallenge },
+      body: JSON.stringify({ code: otpEmails.at(-1)!.code }) });
+    assert.equal(httpVerified.status, 200);
+    const attempts = await service.login(agent.email, password);
+    assert(attempts.challenge === true);
+    const wrong = otpEmails.at(-1)!.code === "999999" ? "888888" : "999999";
+    for (let index = 0; index < 5; index++) await assert.rejects(service.verifyOtp(attempts.challengeToken, wrong), denied(422));
+    await assert.rejects(service.verifyOtp(attempts.challengeToken, otpEmails.at(-1)!.code), denied(401));
+    await assert.rejects(service.resendOtp(attempts.challengeToken), denied(401));
+    const expiring = await service.login(agent.email, password);
+    assert(expiring.challenge === true);
+    time += 5 * 60_000;
+    await assert.rejects(service.verifyOtp(expiring.challengeToken, otpEmails.at(-1)!.code), denied(401));
+    time += 5 * 60_000;
+    await assert.rejects(service.resendOtp(expiring.challengeToken), denied(401));
+    const beforeReset = await service.login(agent.email, password);
+    assert(beforeReset.challenge === true);
+    await service.requestPasswordReset({ email: agent.email });
+    await service.waitForResetDeliveries();
+    const resetToken = resetEmails.at(-1)!.token;
+    await service.resetPassword({ token: resetToken, newPassword: password + "new" });
+    await assert.rejects(service.verifyOtp(beforeReset.challengeToken, otpEmails.at(-1)!.code), denied(401));
+    const afterReset = await service.login(agent.email, password + "new");
+    assert(afterReset.challenge === true);
+    await db.user.update({ where: { id: agent.id }, data: { accountStatus: "DEACTIVATED", deactivatedAt: new Date(time) } });
+    await assert.rejects(service.verifyOtp(afterReset.challengeToken, otpEmails.at(-1)!.code), denied(401));
+  } finally {
+    for (const [name, value] of Object.entries(saved)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+  }
 });
 
 test("current role, activation and account status are authoritative; revoked sessions remain revoked", async () => {

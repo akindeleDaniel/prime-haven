@@ -354,6 +354,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .staff-form-wrap h1 em, .staff-portal-content h1 em { color: var(--crimson); font-weight: 400; }
 .staff-form-intro { margin: 12px 0 25px; color: #595751; font-size: 13px; line-height: 1.65; }
 .staff-sign-in-form { display: flex; flex-direction: column; gap: 18px; }
+.otp-fieldset { min-width: 0; padding: 0; border: 0; }
+.otp-fieldset legend { margin-bottom: 10px; font-size: 11px; font-weight: 700; letter-spacing: .04em; }
+.otp-inputs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.otp-inputs input { width: 100%; min-width: 0; height: 54px; border: 1px solid rgba(22,22,22,.26); background: rgba(255,255,255,.34); color: var(--obsidian); text-align: center; font-size: 22px; font-variant-numeric: tabular-nums; }
+.otp-inputs input:focus-visible { border-color: var(--crimson); outline: 2px solid rgba(113,0,20,.17); outline-offset: 2px; }
+.staff-auth .staff-sign-in-form .otp-resend { align-self: flex-start; border: 0; background: transparent; cursor: pointer; }
+.staff-auth .staff-sign-in-form .otp-resend:disabled { opacity: .65; cursor: default; }
 .staff-input-group { display: flex; flex-direction: column; gap: 9px; }
 .staff-input-group > label { font-size: 11px; font-weight: 700; letter-spacing: .04em; }
 .staff-input-group input { width: 100%; height: 50px; padding: 0 14px; border: 1px solid rgba(22,22,22,.26); border-radius: 0; background: rgba(255,255,255,.34); color: var(--obsidian); font-size: 14px; outline: 0; }

@@ -53,6 +53,7 @@ export class AdministrationService {
       if (data.accountStatus === "DEACTIVATED") {
         if (data.mode === "NORMAL" && await tx.property.count({ where: { ownerId: id } })) throw new ApiError(409, "PROPERTIES_REQUIRE_REASSIGNMENT", "Reassign every property, including archived records, before normal deactivation.");
         await revokeUserSessions(tx, id, now);
+        await tx.emailOtpChallenge.updateMany({ where: { userId: id, consumedAt: null, revokedAt: null }, data: { revokedAt: now } });
         await tx.invitation.updateMany({ where: { userId: id, consumedAt: null, revokedAt: null }, data: { revokedAt: now } });
         await tx.passwordResetToken.updateMany({ where: { userId: id, consumedAt: null, revokedAt: null }, data: { revokedAt: now } });
         if (data.mode === "EMERGENCY") {

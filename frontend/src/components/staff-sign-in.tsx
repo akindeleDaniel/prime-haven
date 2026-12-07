@@ -35,6 +35,10 @@ export function SignInForm({ initialMessage, activated = false }: { initialMessa
       const csrf = { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1" };
       const signedIn = await fetch("/api/v1/auth/sign-in", { method: "POST", headers: csrf, body: JSON.stringify({ email: email.trim(), password }) });
       const signInPayload = await readPayload(signedIn);
+      if (signedIn.status === 202 && signInPayload.data && "verificationRequired" in signInPayload.data) {
+        router.push("/staff/verify");
+        return;
+      }
       if (!signedIn.ok || !signInPayload.data || !["AGENT", "ADMINISTRATOR"].includes(signInPayload.data.role)) {
         if (signedIn.status === 422 && signInPayload.error?.fields?.length) {
           setFieldErrors(Object.fromEntries(signInPayload.error.fields.map(field => [field.path ?? "", field.message ?? "Check this field."])));

@@ -3,7 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
-type Operation = "profile" | "photo" | "sign-in" | "sign-out" | "me" | "create-agent" | "resend-invitation" | "accept-invitation" | "password-reset-requests" | "password-resets" | "change-password";
+type Operation = "profile" | "photo" | "sign-in" | "sign-out" | "me" | "create-agent" | "resend-invitation" | "accept-invitation" | "password-reset-requests" | "password-resets" | "change-password" | "otp-verify" | "otp-resend" | "security" | "otp-setting-request";
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 export const NO_STORE = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Vary": "Cookie" };
 
@@ -20,7 +20,8 @@ export function configuration() {
   const key = process.env.BFF_SHARED_SECRET;
   if (!key || !/^[\x21-\x7e]{32,256}$/.test(key)) throw new Error("Authentication transport is not configured.");
   return { origin: app.origin, api: api.origin, key, secure: app.protocol === "https:",
-    cookie: app.protocol === "https:" ? "__Host-ph-session" : "ph-session" };
+    cookie: app.protocol === "https:" ? "__Host-ph-session" : "ph-session",
+    otpCookie: app.protocol === "https:" ? "__Host-ph-otp" : "ph-otp" };
 }
 
 export function failure(status: number, code: string, message: string) {
@@ -57,7 +58,7 @@ function safeMe(value: unknown) {
 export async function handleAuth(request: NextRequest, operation: Operation, agentId?: string): Promise<NextResponse> {
   let config: ReturnType<typeof configuration>;
   try { config = configuration(); } catch { return failure(503, "SERVICE_UNAVAILABLE", "Authentication is not configured."); }
-  const mutate = operation !== "me";
+  const mutate = operation !== "me" && operation !== "security";
   const photo = operation === "photo";
   const adminOperation = operation === "create-agent" || operation === "resend-invitation";
   const origin = request.headers.get("origin");
@@ -75,6 +76,10 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
   if (cookieOccurrences > 1) return failure(400, "INVALID_REQUEST", "Ambiguous session cookie.");
   const candidate = cookies[0]?.value;
   const token = candidate && TOKEN.test(candidate) ? candidate : undefined;
+  const otpOccurrences = (request.headers.get("cookie") ?? "").split(";").filter(part => part.trim().split("=", 1)[0] === config.otpCookie).length;
+  if (otpOccurrences > 1) return failure(400, "INVALID_REQUEST", "Ambiguous verification cookie.");
+  const otpCandidate = request.cookies.get(config.otpCookie)?.value;
+  const otpToken = otpCandidate && TOKEN.test(otpCandidate) ? otpCandidate : undefined;
   let body: string | Uint8Array<ArrayBuffer> | undefined;
   try {
     if (photo) {
@@ -88,6 +93,7 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
   catch (error) { return error instanceof RangeError ? failure(413, "PAYLOAD_TOO_LARGE", "Request body is too large.") : failure(400, "INVALID_REQUEST", "Invalid request body."); }
 
   const headers = new Headers({ "X-BFF-Key": config.key });
+  if (otpToken && ["otp-verify", "otp-resend"].includes(operation)) headers.set("X-OTP-Challenge", otpToken);
   if (["resend-invitation", "profile", "photo"].includes(operation) && request.headers.get("if-match")) headers.set("If-Match", request.headers.get("if-match")!);
   // No inbound Authorization, Cookie, forwarding headers or caller-selected URL is relayed.
   if (token && !["accept-invitation", "password-reset-requests", "password-resets"].includes(operation)) headers.set("Authorization", `Bearer ${token}`);
@@ -98,6 +104,10 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
   }
   const routePath = operation === "me" || operation === "profile" ? "/me" : photo ? "/me/photo"
     : operation === "change-password" ? "/me/password"
+    : operation === "security" ? "/me/security"
+    : operation === "otp-setting-request" ? "/me/security/otp-requests"
+    : operation === "otp-verify" ? "/auth/otp-verifications"
+    : operation === "otp-resend" ? "/auth/otp-resends"
     : operation === "create-agent" ? "/admin/agents"
       : operation === "resend-invitation" ? `/admin/agents/${agentId ?? ""}/invitations`
         : operation === "accept-invitation" ? "/auth/invitation-acceptances" : `/auth/${operation}`;
@@ -120,11 +130,30 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
     response = NextResponse.json({ error: json.error }, { status: upstream.status, headers: NO_STORE });
     const retry = upstream.headers.get("Retry-After");
     if (upstream.status === 429 && retry && /^\d+$/.test(retry)) response.headers.set("Retry-After", retry);
-  } else if (["sign-out", "accept-invitation", "password-resets", "change-password"].includes(operation) && upstream.status === 204) {
+  } else if (["sign-out", "accept-invitation", "password-resets", "change-password", "otp-verify"].includes(operation) && upstream.status === 204) {
     response = new NextResponse(null, { status: 204, headers: NO_STORE });
   } else if (operation === "password-reset-requests" && upstream.status === 202) {
     // Fixed public projection; never relay eligibility or provider details.
     response = NextResponse.json({ data: { message: "If eligible, password reset instructions will be sent." } }, { status: 202, headers: NO_STORE });
+  } else if ((operation === "sign-in" || operation === "otp-setting-request") && upstream.status === 202) {
+    const payload: unknown = await upstream.json().catch(() => null);
+    const data = payload && typeof payload === "object" && "data" in payload ? payload.data : null;
+    const challenge = upstream.headers.get("X-OTP-Challenge");
+    if (!data || typeof data !== "object" || !("verificationRequired" in data) || data.verificationRequired !== true || !challenge || !TOKEN.test(challenge))
+      return failure(502, "UPSTREAM_ERROR", "Invalid verification response.");
+    response = NextResponse.json({ data: { verificationRequired: true, expiresAt: "expiresAt" in data ? data.expiresAt : null,
+      resendAfter: "resendAfter" in data ? data.resendAfter : null } }, { status: 202, headers: NO_STORE });
+    response.cookies.set(config.otpCookie, challenge, { httpOnly: true, secure: config.secure, sameSite: "strict", path: "/", maxAge: 600 });
+  } else if (operation === "otp-resend") {
+    const payload: unknown = await upstream.json().catch(() => null);
+    const data = payload && typeof payload === "object" && "data" in payload ? payload.data : null;
+    if (!data || typeof data !== "object" || typeof (data as Record<string, unknown>).resendAfter !== "string") return failure(502, "UPSTREAM_ERROR", "Invalid verification response.");
+    response = NextResponse.json({ data }, { headers: NO_STORE });
+  } else if (operation === "security") {
+    const payload: unknown = await upstream.json().catch(() => null);
+    const data = payload && typeof payload === "object" && "data" in payload ? payload.data : null;
+    if (!data || typeof data !== "object" || typeof (data as Record<string, unknown>).enabled !== "boolean" || typeof (data as Record<string, unknown>).required !== "boolean") return failure(502, "UPSTREAM_ERROR", "Invalid security response.");
+    response = NextResponse.json({ data }, { headers: NO_STORE });
   } else if (operation === "create-agent" || operation === "resend-invitation") {
     if (upstream.status !== (operation === "create-agent" ? 201 : 202)) return failure(502, "UPSTREAM_ERROR", "Invalid authentication response.");
     const payload: unknown = await upstream.json().catch(() => null);
@@ -150,7 +179,7 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
   }
   if (operation === "create-agent" && upstream.ok && upstream.headers.get("etag")) response.headers.set("ETag", upstream.headers.get("etag")!);
   const cookieOptions = { httpOnly: true, secure: config.secure, sameSite: "strict" as const, path: "/" };
-  if (operation === "sign-in" && upstream.ok) {
+  if ((operation === "sign-in" || operation === "otp-verify") && upstream.status === 200) {
     const created = upstream.headers.get("X-Session-Token");
     const expires = new Date(upstream.headers.get("X-Session-Expires") ?? "");
     if (!created || !TOKEN.test(created) || !Number.isFinite(expires.getTime()) || expires.getTime() <= Date.now() || expires.getTime() > Date.now() + 7 * 86400_000 + 60_000) {
@@ -158,7 +187,9 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
     }
     response.cookies.set(config.cookie, created, { ...cookieOptions, expires });
   }
-  if ((["sign-out", "password-resets", "change-password"].includes(operation) && upstream.status === 204) || upstream.status === 401 && (["me", "sign-out", "profile", "photo"].includes(operation) || adminOperation || operation === "change-password")) {
+  if (operation === "otp-verify" && upstream.ok) response.cookies.set(config.otpCookie, "", { ...cookieOptions, expires: new Date(0), maxAge: 0 });
+  if (operation === "sign-out" && upstream.status === 204) response.cookies.set(config.otpCookie, "", { ...cookieOptions, expires: new Date(0), maxAge: 0 });
+  if ((["sign-out", "password-resets", "change-password"].includes(operation) && upstream.status === 204) || (operation === "otp-verify" && upstream.status === 204) || upstream.status === 401 && (["me", "sign-out", "profile", "photo", "security", "otp-setting-request"].includes(operation) || adminOperation || operation === "change-password")) {
     response.cookies.set(config.cookie, "", { ...cookieOptions, expires: new Date(0), maxAge: 0 });
   }
   return response;
