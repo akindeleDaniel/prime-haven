@@ -6,5 +6,5 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
 export default async function ReviewQueuePage({ searchParams }: Props) {
   await requireStaffRole("ADMINISTRATOR");
   const query = adminPropertyQuery(await searchParams, true);
-  return <AdminProperties key={query} query={query} reviewQueue />;
+  return <AdminProperties query={query} reviewQueue />;
 }

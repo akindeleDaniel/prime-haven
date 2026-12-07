@@ -5,12 +5,14 @@ import Link from "next/link";
 import { useConfirmation, ToastNotice } from "./portal-feedback";
 import { ArchLoader } from "./arch-loader";
 import { inquiryActions, inquiryError, inquiryRequest, inquiryStatuses, type Inquiry, type InquiryPage, type Note, type Notification } from "@/lib/inquiries";
+import { AutoFilterForm } from "./auto-filter-form";
 
 type Role = "agent" | "admin";
 type Page<T> = { data: T[]; pagination: InquiryPage["pagination"] };
 const date = (value: string) => new Date(value).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Lagos" });
 
 export function InquiryManagement({ role, query }: { role: Role; query: string }) {
+  const filterVersion = useRef(0);
   const admin = role === "admin", base = `/${role}/inquiries`;
   const params = new URLSearchParams(query);
   const confirmation = useConfirmation();
@@ -43,9 +45,10 @@ export function InquiryManagement({ role, query }: { role: Role; query: string }
   }, [admin]);
   useEffect(() => {
     const controller = new AbortController();
+    const version = filterVersion.current;
     inquiryRequest<InquiryPage>(`/api/v1/${role}/inquiries?${query}`, undefined, controller.signal)
-      .then(({ payload }) => { if (!controller.signal.aborted) setList(payload); })
-      .catch(caught => { if (!controller.signal.aborted) setError(inquiryError(caught)); });
+      .then(({ payload }) => { if (!controller.signal.aborted && version === filterVersion.current) setList(payload); })
+      .catch(caught => { if (!controller.signal.aborted && version === filterVersion.current) setError(inquiryError(caught)); });
     return () => controller.abort();
   }, [role, query, revision]);
   useEffect(() => {
@@ -98,10 +101,10 @@ export function InquiryManagement({ role, query }: { role: Role; query: string }
   const propertyOptions = [...new Map([...propertyChoices.map(item => [item.id, item.reference] as const), ...(list?.data ?? []).filter(item => item.propertyId).map(item => [item.propertyId!, item.propertySnapshot?.reference ?? item.propertyId!] as const)]).entries()];
   return <>{confirmation.element}<ToastNotice message={notice} onDismiss={() => setNotice("")} />
     <div className="admin-page-heading"><div><p className="admin-eyebrow">{admin ? "AGENCY OVERSIGHT" : "YOUR PORTFOLIO"}</p><h1>Inquiries</h1><p>{admin ? "Review property and general contact inquiries across the agency." : "Respond to visitors interested in properties assigned to you."}</p></div><button type="button" className="admin-button secondary" onClick={refresh}>Refresh</button></div>
-    <section className="admin-card admin-roster" aria-label="Inquiry inventory"><form className="admin-filters" action={base} method="get"><label className="admin-field">Status<select name="status" defaultValue={params.get("status") ?? ""}><option value="">All statuses</option>{Object.entries(inquiryStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+    <section className="admin-card admin-roster" aria-label="Inquiry inventory"><AutoFilterForm className="admin-filters" action={base} query={query} onFilterChange={() => { filterVersion.current++; setList(null); setError(""); }}><label className="admin-field">Status<select name="status" defaultValue={params.get("status") ?? ""}><option value="">All statuses</option>{Object.entries(inquiryStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       <label className="admin-field">Property ID<input name="propertyId" list="inquiry-properties" defaultValue={params.get("propertyId") ?? ""} placeholder="All properties" /></label><datalist id="inquiry-properties">{propertyOptions.map(([id, reference]) => <option key={id} value={id} label={reference} />)}</datalist>
       {admin && <><label className="admin-field">Agent ID<input name="agentId" list="inquiry-agents" defaultValue={params.get("agentId") ?? ""} placeholder="All agents" /></label><datalist id="inquiry-agents">{agentChoices.map(item => <option key={item.id} value={item.id} label={item.name} />)}</datalist><label className="admin-field">Type<select name="inquiryType" defaultValue={params.get("inquiryType") ?? ""}><option value="">All types</option><option value="GENERAL">General inquiry</option><option value="VIEWING_REQUEST">Viewing request</option></select></label></>}
-      <button className="admin-button secondary" type="submit">Apply filters</button><Link className="admin-text-link" href={base}>Clear</Link></form>
+      <Link className="admin-text-link" href={base}>Clear</Link></AutoFilterForm>
       {error ? <div className="admin-state" role="alert"><h2>Inquiries unavailable</h2><p>{error}</p><button className="admin-button secondary" type="button" onClick={refresh}>Retry</button></div> : !list ? <div className="admin-state" role="status"><ArchLoader label="Loading inquiries" /><p>Loading inquiries…</p></div> : !list.data.length ? <div className="admin-state"><h2>No matching inquiries</h2><p>Try another filter or check back later.</p></div> : <><p className="admin-table-summary">{list.pagination.total.toLocaleString("en-NG")} matching inquiries</p><ul className="inquiry-list">{list.data.map(item => <li key={item.id}><button type="button" className={selectedId === item.id ? "is-selected" : ""} onClick={() => select(item.id)} aria-pressed={selectedId === item.id}><span className="inquiry-list-top"><strong>{item.propertySnapshot?.title || (item.propertyId ? "Property inquiry" : "General contact")}</strong><span className="admin-badge">{inquiryStatuses[item.status]}</span></span><span>{item.name ?? "Contact details removed"} · {item.inquiryType === "VIEWING_REQUEST" ? "Viewing request" : "General inquiry"}</span><small>{date(item.createdAt)} · {item.propertySnapshot?.reference ?? "Agency"}</small></button></li>)}</ul><nav className="admin-pagination" aria-label="Inquiry pages"><span>Page {list.pagination.page} of {Math.max(1, list.pagination.totalPages)}</span><div>{list.pagination.page > 1 && <Link className="admin-button secondary" href={pageHref(list.pagination.page - 1)}>Previous</Link>}{list.pagination.page < list.pagination.totalPages && <Link className="admin-button secondary" href={pageHref(list.pagination.page + 1)}>Next</Link>}</div></nav></>}
     </section>
     {selectedId && <section className="admin-card inquiry-detail" aria-labelledby="inquiry-detail-title"><div className="admin-section-heading"><h2 id="inquiry-detail-title">Inquiry details</h2><button type="button" className="admin-button secondary" onClick={refresh}>Reload details</button></div>

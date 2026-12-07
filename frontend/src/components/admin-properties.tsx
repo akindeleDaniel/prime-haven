@@ -1,13 +1,15 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- Authorized staff delivery URLs bypass the public optimizer cache. */
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { adminRequest, requestMessage, type AgentAccount } from "@/lib/admin-client";
 import { adminStatuses, propertyDate, type AdminPropertyList } from "@/lib/admin-properties";
 import { propertyPrice } from "@/lib/agent-properties";
 import { ArchLoader } from "./arch-loader";
+import { AutoFilterForm } from "./auto-filter-form";
 
 export function AdminProperties({ query, reviewQueue = false }: { query: string; reviewQueue?: boolean }) {
+  const filterVersion = useRef(0);
   const [result, setResult] = useState<AdminPropertyList | null>(null);
   const [owners, setOwners] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
@@ -16,8 +18,9 @@ export function AdminProperties({ query, reviewQueue = false }: { query: string;
   const base = reviewQueue ? "/admin/review-queue" : "/admin/properties";
   useEffect(() => {
     const controller = new AbortController();
+    const version = filterVersion.current;
     adminRequest<AdminPropertyList>(`/api/v1/admin/properties?${query}`, undefined, controller.signal).then(async ({ payload }) => {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || version !== filterVersion.current) return;
       setResult(payload);
       const ids = [...new Set(payload.data.map(property => property.ownerId))];
       const names = await Promise.all(ids.map(async id => {
@@ -26,8 +29,8 @@ export function AdminProperties({ query, reviewQueue = false }: { query: string;
           return [id, agent.data.name] as const;
         } catch { return [id, "Agent unavailable"] as const; }
       }));
-      if (!controller.signal.aborted) setOwners(Object.fromEntries(names));
-    }).catch(caught => { if (!controller.signal.aborted) setError(requestMessage(caught)); });
+      if (!controller.signal.aborted && version === filterVersion.current) setOwners(Object.fromEntries(names));
+    }).catch(caught => { if (!controller.signal.aborted && version === filterVersion.current) setError(requestMessage(caught)); });
     return () => controller.abort();
   }, [query, revision]);
   function reload() { setResult(null); setOwners({}); setError(""); setRevision(value => value + 1); }
@@ -35,14 +38,14 @@ export function AdminProperties({ query, reviewQueue = false }: { query: string;
   return <>
     <div className="admin-page-heading"><div><p className="admin-eyebrow">{reviewQueue ? "MODERATION" : "AGENCY PORTFOLIO"}</p><h1>{reviewQueue ? "Review queue" : "Properties"}</h1><p>{reviewQueue ? "Review complete submissions in the order they arrived, oldest first." : "Find listings across all agents and statuses."}</p></div>{!reviewQueue && <Link className="admin-button secondary" href="/admin/review-queue">Open review queue</Link>}</div>
     <section className="admin-card admin-roster" aria-label={reviewQueue ? "Pending property reviews" : "Property inventory"}>
-      {!reviewQueue && <form className="admin-filters" action={base} method="get">
+      {!reviewQueue && <AutoFilterForm className="admin-filters" action={base} query={query} onFilterChange={() => { filterVersion.current++; setResult(null); setError(""); }}>
         <div className="admin-field"><label htmlFor="admin-property-status">Status</label><select id="admin-property-status" name="status" defaultValue={params.get("status") ?? ""}><option value="">All statuses</option>{Object.entries(adminStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
         <div className="admin-field"><label htmlFor="admin-property-owner">Assigned agent account ID</label><input id="admin-property-owner" name="ownerId" type="text" defaultValue={params.get("ownerId") ?? ""} placeholder="From the agent's account details" pattern="[0-9a-fA-F-]{36}" /></div>
         <div className="admin-field"><label htmlFor="admin-property-verified">Verified</label><select id="admin-property-verified" name="verified" defaultValue={params.get("verified") ?? ""}><option value="">Any</option><option value="true">Verified</option><option value="false">Not verified</option></select></div>
         <div className="admin-field"><label htmlFor="admin-property-featured">Featured</label><select id="admin-property-featured" name="featured" defaultValue={params.get("featured") ?? ""}><option value="">Any</option><option value="true">Featured</option><option value="false">Not featured</option></select></div>
         <div className="admin-field"><label htmlFor="admin-property-sort">Sort by</label><select id="admin-property-sort" name="sort" defaultValue={params.get("sort") ?? "updated_desc"}><option value="updated_desc">Recently updated</option><option value="submitted_asc">Oldest submission</option></select></div>
-        <button className="admin-button secondary" type="submit">Apply filters</button><Link className="admin-text-link" href={base}>Clear</Link>
-      </form>}
+        <Link className="admin-text-link" href={base}>Clear</Link>
+      </AutoFilterForm>}
       {error ? <div className="admin-state" role="alert"><h2>Could not load properties</h2><p>{error}</p><button className="admin-button secondary" type="button" onClick={reload}>Retry</button></div> : !result ? <div className="admin-state admin-loading" role="status"><ArchLoader label="Loading properties" /> Loading properties…</div> : <>
         <div className="admin-table-summary"><span>{result.pagination.total.toLocaleString("en-NG")} {reviewQueue ? "awaiting review" : "matching properties"}</span><button className="admin-text-link" type="button" onClick={reload}>Refresh</button></div>
         {!result.data.length ? <div className="admin-state"><h2>{reviewQueue ? "No properties awaiting review" : "No matching properties"}</h2><p>{reviewQueue ? "New complete submissions will appear here." : "Adjust the filters to find a listing."}</p>{result.pagination.page > 1 && <Link className="admin-text-link" href={pageHref(1)}>Return to the first page</Link>}</div> : <div className="admin-table-scroll" tabIndex={0} role="region" aria-label="Properties table"><table className="admin-table"><thead><tr><th scope="col">Property</th><th scope="col">Assigned agent</th><th scope="col">Price</th><th scope="col">Status</th><th scope="col">Dates</th><th scope="col">Review</th></tr></thead><tbody>{result.data.map(property => {

@@ -1,6 +1,7 @@
 ﻿import Image from "next/image";
 import Link from "next/link";
 import { FavouriteButton } from "./favourite-button";
+import { AutoFilterForm } from "./auto-filter-form";
 
 type Property = {
   id: string; slug: string; title: string; purpose: string; propertyType: string; priceNaira: string; status?: string;
@@ -35,7 +36,9 @@ export function SiteHeader({ featured = false, active = "" }: { featured?: boole
 }
 
 export function PropertySearch({ initial }: { initial: Record<string, string | string[] | undefined> }) {
-  return <form className="property-search" action="/properties" method="get">
+  const query = new URLSearchParams();
+  for (const key of ["purpose", "propertyType", "location", "maxPriceNaira"]) if (typeof initial[key] === "string") query.set(key, initial[key]);
+  return <AutoFilterForm className="property-search" action="/" submitAction="/properties" query={query.toString()}>
     <label className="search-field"><span>Looking to</span><select name="purpose" defaultValue={typeof initial.purpose === "string" ? initial.purpose : ""}>
       <option value="">Buy or rent</option><option value="FOR_SALE">Buy</option><option value="FOR_RENT">Rent</option>
     </select></label>
@@ -45,7 +48,7 @@ export function PropertySearch({ initial }: { initial: Record<string, string | s
     <label className="search-field search-location"><span>Where</span><input type="search" name="location" placeholder="City or neighbourhood" defaultValue={typeof initial.location === "string" ? initial.location : ""} maxLength={120} /></label>
     <label className="search-field search-price"><span>Maximum price</span><input inputMode="numeric" pattern="[1-9][0-9]{0,18}" maxLength={19} name="maxPriceNaira" placeholder="Any price" aria-label="Maximum price in naira" defaultValue={typeof initial.maxPriceNaira === "string" ? initial.maxPriceNaira : ""} /></label>
     <button className="search-submit" type="submit" aria-label="Search properties"><span>Find a home</span><svg className="button-arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15 15 4M6 4h9v9" /></svg></button>
-  </form>;
+  </AutoFilterForm>;
 }
 
 function PropertyCard({ property, index }: { property: Property; index: number }) {

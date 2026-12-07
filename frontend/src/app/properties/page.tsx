@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { PropertyGrid, SiteFooter, SiteHeader } from "@/components/site";
+import { AutoFilterForm } from "@/components/auto-filter-form";
 import { fetchDiscovery } from "@/lib/server/discovery";
 
 export const metadata: Metadata = {
@@ -92,7 +93,7 @@ function urlFor(query: URLSearchParams, changes: { page?: number; remove?: strin
 function SearchFilters({ query, amenities, amenitiesUnavailable }: { query: URLSearchParams; amenities: Amenity[]; amenitiesUnavailable: boolean }) {
   const value = (key: string) => query.get(key) ?? "";
   const checkedIds = query.getAll("amenityId");
-  return <form action="/properties" method="get" className="listing-filter-form" id="property-filters">
+  return <AutoFilterForm action="/properties" query={query.toString()} className="listing-filter-form" id="property-filters">
     <input type="hidden" name="page" value="1" />
     <input type="hidden" name="pageSize" value="12" />
     <details className="listing-filters" open>
@@ -110,10 +111,10 @@ function SearchFilters({ query, amenities, amenitiesUnavailable }: { query: URLS
         {amenities.length > 0 && <fieldset className="amenity-filter"><legend>Amenities <small>All selected amenities must match</small></legend><div>{amenities.map(amenity => <label key={amenity.id}><input type="checkbox" name="amenityId" value={amenity.id} defaultChecked={checkedIds.includes(amenity.id)} /><span>{amenity.name}</span></label>)}</div></fieldset>}
         {amenitiesUnavailable && <p className="amenities-unavailable" role="status">Amenity filters are temporarily unavailable. Other search filters remain available.</p>}
         <label className="filter-field"><span>Sort by</span><select name="sort" defaultValue={value("sort") || "newest"}><option value="newest">Newest</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option></select></label>
-        <div className="filter-actions"><button className="filter-apply" type="submit">Apply filters <span aria-hidden="true">&#8599;</span></button><Link className="filter-reset" href="/properties">Clear all</Link></div>
+        <div className="filter-actions"><Link className="filter-reset" href="/properties">Clear all</Link></div>
       </div>
     </details>
-  </form>;
+  </AutoFilterForm>;
 }
 
 function ActiveFilters({ query, amenities }: { query: URLSearchParams; amenities: Amenity[] }) {

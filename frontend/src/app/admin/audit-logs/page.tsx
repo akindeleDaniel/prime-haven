@@ -8,5 +8,5 @@ export default async function AuditLogsPage({ searchParams }: { searchParams: Pr
   await requireStaffRole("ADMINISTRATOR");
   const input = await searchParams;
   const query = auditQuery(input);
-  return <AuditLogs key={query} query={query} filters={input} />;
+  return <AuditLogs query={query} filters={input} />;
 }

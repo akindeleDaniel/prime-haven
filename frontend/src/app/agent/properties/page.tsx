@@ -6,5 +6,5 @@ export const metadata: Metadata = { title: "My properties" };
 export default async function MyPropertiesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireStaffRole("AGENT");
   const query = propertyQuery(await searchParams);
-  return <AgentInventory key={query} query={query} />;
+  return <AgentInventory query={query} />;
 }

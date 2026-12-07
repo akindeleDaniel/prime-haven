@@ -6,5 +6,5 @@ export const metadata: Metadata = { title: "My inquiries" };
 export default async function AgentInquiriesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireStaffRole("AGENT");
   const query = inquiryQuery(await searchParams, false);
-  return <InquiryManagement key={query} role="agent" query={query} />;
+  return <InquiryManagement role="agent" query={query} />;
 }

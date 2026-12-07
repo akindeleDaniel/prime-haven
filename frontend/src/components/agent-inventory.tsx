@@ -6,8 +6,10 @@ import { agentRequest, agentError, AgentRequestError } from "@/lib/agent-client"
 import { lifecycleActions, propertyPrice, propertyTypes, statuses, type Inventory, type LifecycleAction, type PrivateProperty } from "@/lib/agent-properties";
 import { ArchLoader } from "./arch-loader";
 import { ToastNotice, useConfirmation } from "./portal-feedback";
+import { AutoFilterForm } from "./auto-filter-form";
 
 export function AgentInventory({ query }: { query: string }) {
+  const filterVersion = useRef(0);
   const router = useRouter();
   const confirmation = useConfirmation();
   const [result, setResult] = useState<Inventory | null>(null);
@@ -21,7 +23,8 @@ export function AgentInventory({ query }: { query: string }) {
   const params = new URLSearchParams(query);
   useEffect(() => {
     const controller = new AbortController();
-    agentRequest<Inventory>(`/api/v1/agent/properties?${query}`, undefined, controller.signal).then(({ payload }) => { if (!controller.signal.aborted) setResult(payload); }).catch(caught => { if (!controller.signal.aborted) setError(agentError(caught)); });
+    const version = filterVersion.current;
+    agentRequest<Inventory>(`/api/v1/agent/properties?${query}`, undefined, controller.signal).then(({ payload }) => { if (!controller.signal.aborted && version === filterVersion.current) setResult(payload); }).catch(caught => { if (!controller.signal.aborted && version === filterVersion.current) setError(agentError(caught)); });
     return () => controller.abort();
   }, [query, revision]);
   function reload() { setResult(null); setError(""); setActionError(""); setRevision(value => value + 1); }
@@ -52,11 +55,11 @@ export function AgentInventory({ query }: { query: string }) {
   }
   return <>{confirmation.element}<ToastNotice message={notice} onDismiss={() => setNotice("")} /><div className="admin-page-heading"><div><p className="admin-eyebrow">YOUR PORTFOLIO</p><h1>My properties</h1><p>Manage your drafts and keep track of every listing.</p></div><Link className="admin-button" href="/agent/properties/new">+ Create property</Link></div>
     {actionError && <div className="admin-alert error" role="alert"><p>{actionError}</p><button className="admin-button secondary" type="button" onClick={reload}>Refresh inventory</button></div>}
-    <section className="admin-card admin-roster" aria-label="Property inventory"><form className="admin-filters" action="/agent/properties" method="get">
+    <section className="admin-card admin-roster" aria-label="Property inventory"><AutoFilterForm className="admin-filters" action="/agent/properties" query={query} onFilterChange={() => { filterVersion.current++; setResult(null); setError(""); }}>
       <div className="admin-field"><label htmlFor="property-status">Status</label><select name="status" id="property-status" defaultValue={params.get("status") ?? ""}><option value="">All statuses</option>{Object.entries(statuses).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></div>
       <div className="admin-field"><label htmlFor="property-sort">Sort by</label><select name="sort" id="property-sort" defaultValue={params.get("sort") ?? "updated_desc"}><option value="updated_desc">Recently updated</option><option value="created_desc">Newest created</option></select></div>
       <label className="agent-check agent-filter-check"><input type="checkbox" name="rejectedOnly" value="true" defaultChecked={params.get("rejectedOnly") === "true"} />Returned with feedback</label>
-      <button className="admin-button secondary" type="submit">Apply filters</button><Link className="admin-text-link" href="/agent/properties">Clear</Link></form>
+      <Link className="admin-text-link" href="/agent/properties">Clear</Link></AutoFilterForm>
       {error ? <div className="admin-state" role="alert"><h2>Could not load properties</h2><p>{error}</p><button className="admin-button secondary" type="button" onClick={reload}>Retry</button></div> : !result ? <div className="admin-state" role="status"><ArchLoader label="Loading your properties" /><p>Loading your properties…</p></div> : <>
         <div className="admin-table-summary"><span>{result.pagination.total.toLocaleString("en-NG")} matching {result.pagination.total === 1 ? "property" : "properties"}</span><button className="admin-text-link" type="button" onClick={reload}>Refresh</button></div>
         {!result.data.length ? <div className="admin-state"><h2>{result.pagination.total ? "No properties on this page" : "No matching properties"}</h2><p>Create a private draft or adjust your filters.</p><Link className="admin-button" href="/agent/properties/new">Create property</Link>{result.pagination.page > 1 && <p><Link className="admin-text-link" href={pageHref(1)}>Return to the first page</Link></p>}</div> : <ul className="agent-property-list">{result.data.map(property => <li key={property.id} className="agent-property-row"><div className="agent-property-copy"><p className="agent-reference">{property.reference}</p><h2>{property.content.title || "Untitled property"}</h2><p>{property.content.propertyType ? propertyTypes[property.content.propertyType] : "Type not set"} <span aria-hidden="true">·</span> {[property.content.neighbourhood, property.content.city, property.content.state].filter(Boolean).join(", ") || "Location not set"}</p><p className="agent-property-price">{propertyPrice(property.content)}{property.content.negotiable && <small>Negotiable</small>}</p>{property.rejectionReason && <p className="agent-rejection">Returned with feedback: {property.rejectionReason}</p>}<p className="admin-fine-print">Updated {new Date(property.updatedAt).toLocaleDateString("en-NG", { timeZone: "Africa/Lagos" })}</p></div><div className="agent-property-controls"><span className={`admin-badge ${property.status === "PUBLISHED" ? "positive" : ""}`}>{statuses[property.status]}</span><div className="agent-row-actions">{(["DRAFT", "PUBLISHED", "UNDER_OFFER"].includes(property.status)) && <Link className="admin-button secondary" href={`/agent/properties/${property.id}`}>{property.status === "DRAFT" ? property.rejectionReason ? "Correct & resubmit" : "Edit draft" : "Edit listing"}</Link>}<Link className="admin-button secondary" href={`/agent/properties/${property.id}/preview`}>Preview</Link>{lifecycleActions(property).map(item => <button key={item.status} className="admin-button secondary" type="button" disabled={changing !== null || duplicating !== null} onClick={() => void changeStatus(property, item)}>{changing === property.id ? "Working..." : item.label}</button>)}<button className="admin-button secondary" type="button" disabled={duplicating !== null || changing !== null} onClick={() => void duplicate(property)} aria-label={`Duplicate ${property.reference}`}>{duplicating === property.id ? <><ArchLoader label="Duplicating property" />Duplicating...</> : "Duplicate"}</button></div></div></li>)}</ul>}
