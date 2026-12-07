@@ -41,7 +41,7 @@ Explain unfamiliar concepts, important changes and trade-offs in plain English w
 
 ## 4. Architecture, frontend, backend and security
 
-- Approved stack: Next.js App Router/TypeScript/Tailwind on Vercel; Express/TypeScript on Render; Render PostgreSQL; Prisma/Migrate; Cloudinary; ZeptoMail; PostgreSQL opaque sessions. Cloudflare/vinext are cancelled.
+- Approved stack: Next.js App Router/TypeScript/Tailwind on Vercel; Express/TypeScript on Render; Render PostgreSQL; Prisma/Migrate; Cloudinary; Resend; PostgreSQL opaque sessions. Cloudflare/vinext are cancelled.
 - DEC-027: browser -> same-origin Next.js route handlers -> server-only HTTPS Express. No unrestricted generic proxy. Express independently owns authentication, role/current ownership and business rules, including direct API calls. BFF/CORS are not authorization boundaries.
 - Never expose database access, credentials or private keys to frontend code. Validate untrusted input and reject unexpected fields server-side. Use parameterized queries/safe ORM; distrust browser role, ownership and asset claims.
 - Follow reviewed cookie/forwarding/CSRF design before authentication. Retain secure password hashing, expiry/revocation, rate limits and content/metadata/ownership checks for uploads. Never weaken protections for convenience or log credentials/tokens/unnecessary PII.
