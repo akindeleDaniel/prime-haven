@@ -13,7 +13,7 @@ import { createApp } from "../src/app.js";
 import { InquiryService } from "../src/inquiries/service.js";
 import { parseSubmission, phone, privacyDue } from "../src/inquiries/validation.js";
 import { lockInquiry } from "../src/inquiries/persistence.js";
-import { type InquiryEmail, ZeptoMailInquiryMailer } from "../src/inquiries/email.js";
+import { type InquiryEmail, ResendInquiryMailer } from "../src/inquiries/email.js";
 import { ApiError } from "../src/http/errors.js";
 
 const schema = `inquiry_test_${randomBytes(8).toString("hex")}`, key = randomBytes(32).toString("hex"), origin = "https://prime-haven.test";
@@ -202,23 +202,23 @@ test("privacy-due inquiries redact data and prohibit late notes, status writes a
   const slot = await db.inquiryNotification.findFirstOrThrow({ where: { inquiryId: inquiry.id } });
   await assert.rejects(service.notifications.retry(...actor(admin), inquiry.id, slot.id, {}), denied(409));
 });
-test("missing administrator configuration leaves a recoverable slot and ZeptoMail bodies are escaped with mocked HTTP", async () => {
+test("missing administrator configuration leaves a recoverable slot and Resend bodies are escaped with mocked SDK HTTP", async () => {
   await db.siteSettings.delete({ where: { id: 1 } }); const inquiry = await service.submit(input()); await service.notifications.waitForDeliveries();
   const slot = await db.inquiryNotification.findFirstOrThrow({ where: { inquiryId: inquiry.id, recipientKind: "ADMINISTRATOR" } }); assert.equal(slot.lastErrorCode, "RECIPIENT_UNAVAILABLE");
   await db.siteSettings.create({ data: { contactEmail: "configured-admin@example.test", phone: "+2348000000002", whatsappNumber: "+2348000000002", address: "Fictional agency" } });
   await service.notifications.retry(...actor(admin), inquiry.id, slot.id, {}); await service.notifications.waitForDeliveries();
-  const originalFetch = globalThis.fetch, oldToken = process.env.ZEPTOMAIL_API_TOKEN, oldFrom = process.env.ZEPTOMAIL_FROM_EMAIL, oldEnabled = process.env.EMAIL_ENABLED;
-  process.env.EMAIL_ENABLED = "true"; process.env.ZEPTOMAIL_API_TOKEN = "mock-token"; process.env.ZEPTOMAIL_FROM_EMAIL = "mock@example.test";
+  const originalFetch = globalThis.fetch, oldToken = process.env.RESEND_API_KEY, oldFrom = process.env.RESEND_FROM_EMAIL, oldEnabled = process.env.EMAIL_ENABLED;
+  process.env.EMAIL_ENABLED = "true"; process.env.RESEND_API_KEY = "mock-token"; process.env.RESEND_FROM_EMAIL = "mock@example.test";
   globalThis.fetch = async (url, options) => {
-    assert.equal(String(url), "https://api.zeptomail.com/v1.1/email"); assert.equal(options?.redirect, "error");
-    const body = JSON.parse(options!.body as string); assert(body.htmlbody.includes("&lt;script&gt;")); assert(!body.htmlbody.includes("<script>")); assert(body.textbody.includes("<script>"));
-    return new Response("{}", { status: 200 });
+    assert.equal(String(url), "https://api.resend.com/emails");
+    const body = JSON.parse(options!.body as string); assert(body.html.includes("&lt;script&gt;")); assert(!body.html.includes("<script>")); assert(body.text.includes("<script>"));
+    return new Response(JSON.stringify({ id: "mock-message-id" }), { status: 200, headers: { "Content-Type": "application/json" } });
   };
-  try { await new ZeptoMailInquiryMailer().sendInquiry({ recipientEmail: "mock@example.test", recipientName: "Mock", recipientKind: "ADMINISTRATOR", inquiry: { ...(await db.inquiry.findUniqueOrThrow({ where: { id: inquiry.id } })), message: "<script>Fictional test</script>" } }); }
-  finally { globalThis.fetch = originalFetch; for (const [name, value] of Object.entries({ EMAIL_ENABLED: oldEnabled, ZEPTOMAIL_API_TOKEN: oldToken, ZEPTOMAIL_FROM_EMAIL: oldFrom })) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } }
+  try { await new ResendInquiryMailer().sendInquiry({ recipientEmail: "mock@example.test", recipientName: "Mock", recipientKind: "ADMINISTRATOR", inquiry: { ...(await db.inquiry.findUniqueOrThrow({ where: { id: inquiry.id } })), message: "<script>Fictional test</script>" } }); }
+  finally { globalThis.fetch = originalFetch; for (const [name, value] of Object.entries({ EMAIL_ENABLED: oldEnabled, RESEND_API_KEY: oldToken, RESEND_FROM_EMAIL: oldFrom })) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } }
 });
 
-test("disabled ZeptoMail keeps submitted inquiries and retryable notifications without provider requests", async () => {
+test("disabled email keeps submitted inquiries and retryable notifications without provider requests", async () => {
   const originalFetch = globalThis.fetch, previous = process.env.EMAIL_ENABLED;
   let requests = 0;
   try {

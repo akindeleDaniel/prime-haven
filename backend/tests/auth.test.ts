@@ -21,7 +21,7 @@ import { ApiError, requestContext, errorHandler } from "../src/http/errors.js";
 import { createApp } from "../src/app.js";
 import { loginRateLimit, requireAuthentication, requireRoles } from "../src/auth/middleware.js";
 import { getEnvironment } from "../src/config/environment.js";
-import { EmailDeliveryError, type InvitationEmail, ZeptoMailInvitationMailer } from "../src/auth/email.js";
+import { EmailDeliveryError, type InvitationEmail, ResendInvitationMailer } from "../src/auth/email.js";
 import { InquiryService } from "../src/inquiries/service.js";
 import { PublicDiscoveryService } from "../src/public/service.js";
 import { PropertyService } from "../src/properties/service.js";
@@ -151,19 +151,19 @@ test("authentication configuration refuses weak keys and non-loopback HTTP", () 
 
 test("email configuration requires an explicit flag and production credentials when enabled", () => {
   const saved = { APP_ORIGIN: process.env.APP_ORIGIN, BFF_SHARED_SECRET: process.env.BFF_SHARED_SECRET, NODE_ENV: process.env.NODE_ENV,
-    EMAIL_ENABLED: process.env.EMAIL_ENABLED, ZEPTOMAIL_API_TOKEN: process.env.ZEPTOMAIL_API_TOKEN, ZEPTOMAIL_FROM_EMAIL: process.env.ZEPTOMAIL_FROM_EMAIL };
+    EMAIL_ENABLED: process.env.EMAIL_ENABLED, RESEND_API_KEY: process.env.RESEND_API_KEY, RESEND_FROM_EMAIL: process.env.RESEND_FROM_EMAIL };
   try {
     process.env.APP_ORIGIN = origin;
     process.env.BFF_SHARED_SECRET = key;
     process.env.NODE_ENV = "production";
-    delete process.env.ZEPTOMAIL_API_TOKEN;
-    delete process.env.ZEPTOMAIL_FROM_EMAIL;
+    delete process.env.RESEND_API_KEY;
+    delete process.env.RESEND_FROM_EMAIL;
     process.env.EMAIL_ENABLED = "false";
     assert.doesNotThrow(getEnvironment);
     process.env.EMAIL_ENABLED = "true";
-    assert.throws(getEnvironment, /Enabled email requires ZeptoMail credentials/);
-    process.env.ZEPTOMAIL_API_TOKEN = "mock-only-token";
-    process.env.ZEPTOMAIL_FROM_EMAIL = "sender@example.test";
+    assert.throws(getEnvironment, /Enabled email requires Resend credentials/);
+    process.env.RESEND_API_KEY = "mock-only-token";
+    process.env.RESEND_FROM_EMAIL = "sender@example.test";
     assert.doesNotThrow(getEnvironment);
     process.env.EMAIL_ENABLED = "invalid";
     assert.throws(getEnvironment, /EMAIL_ENABLED must be true or false/);
@@ -370,7 +370,7 @@ test("email failure preserves an unactivated account and records delivery failur
   assert.equal(invitation.deliveryStatus, "FAILED");
 });
 
-test("disabled ZeptoMail leaves invitations failed and does not request reset delivery", async () => {
+test("disabled email leaves invitations failed and does not request reset delivery", async () => {
   const originalFetch = globalThis.fetch, previous = process.env.EMAIL_ENABLED;
   let requests = 0;
   try {
@@ -386,7 +386,7 @@ test("disabled ZeptoMail leaves invitations failed and does not request reset de
     assert.equal(user.passwordHash, null);
     assert.equal(user.passwordActivatedAt, null);
     assert.equal((await db.invitation.findFirstOrThrow({ where: { userId: user.id } })).deliveryStatus, "FAILED");
-    await assert.rejects(new ZeptoMailInvitationMailer().sendPasswordReset({ recipientName: "Test", recipientEmail: "recipient@example.test",
+    await assert.rejects(new ResendInvitationMailer().sendPasswordReset({ recipientName: "Test", recipientEmail: "recipient@example.test",
       token: "fictional-test-token", expiresAt: new Date(time + 30 * 60_000) }),
     error => error instanceof EmailDeliveryError && !error.uncertain);
     assert.equal(requests, 0);
@@ -528,30 +528,30 @@ test("recovery endpoints rate limit independently of account existence or spoofe
   } finally { await close(server); }
 });
 
-test("ZeptoMail reset uses a trusted origin, escaped content and bounded provider request with mocked fetch", async () => {
+test("Resend reset uses a trusted origin, escaped content and bounded SDK request with mocked fetch", async () => {
   const originalFetch = globalThis.fetch;
-  const saved = { APP_ORIGIN: process.env.APP_ORIGIN, EMAIL_ENABLED: process.env.EMAIL_ENABLED, ZEPTOMAIL_API_TOKEN: process.env.ZEPTOMAIL_API_TOKEN, ZEPTOMAIL_FROM_EMAIL: process.env.ZEPTOMAIL_FROM_EMAIL };
+  const saved = { APP_ORIGIN: process.env.APP_ORIGIN, EMAIL_ENABLED: process.env.EMAIL_ENABLED, RESEND_API_KEY: process.env.RESEND_API_KEY, RESEND_FROM_EMAIL: process.env.RESEND_FROM_EMAIL };
   let captured: Record<string, unknown> | undefined;
   try {
     process.env.APP_ORIGIN = origin;
     process.env.EMAIL_ENABLED = "true";
-    process.env.ZEPTOMAIL_API_TOKEN = "mock-only-token";
-    process.env.ZEPTOMAIL_FROM_EMAIL = "sender@example.test";
+    process.env.RESEND_API_KEY = "mock-only-token";
+    process.env.RESEND_FROM_EMAIL = "sender@example.test";
     globalThis.fetch = async (url, init) => {
-      assert.equal(url, "https://api.zeptomail.com/v1.1/email");
-      assert.equal(new Headers(init?.headers).get("Authorization"), "Zoho-enczapikey mock-only-token");
-      assert.equal(init?.redirect, "error");
+      assert.equal(String(url), "https://api.resend.com/emails");
+      assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer mock-only-token");
+      assert(new Headers(init?.headers).get("Idempotency-Key"));
       assert(init?.signal);
       captured = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      return new Response("{}", { status: 202 });
+      return new Response(JSON.stringify({ id: "mock-message-id" }), { status: 200, headers: { "Content-Type": "application/json" } });
     };
-    await new ZeptoMailInvitationMailer().sendPasswordReset({ recipientName: "<script>", recipientEmail: "recipient@example.test", token: "mock-reset-token", expiresAt: new Date(time + 30 * 60_000) });
+    await new ResendInvitationMailer().sendPasswordReset({ recipientName: "<script>", recipientEmail: "recipient@example.test", token: "mock-reset-token", expiresAt: new Date(time + 30 * 60_000) });
     assert(captured);
-    assert(String(captured.htmlbody).includes("&lt;script&gt;"));
-    assert(String(captured.htmlbody).includes(origin + "/reset-password?token=mock-reset-token"));
-    assert(String(captured.textbody).includes("30 minutes"));
+    assert(String(captured.html).includes("&lt;script&gt;"));
+    assert(String(captured.html).includes(origin + "/reset-password?token=mock-reset-token"));
+    assert(String(captured.text).includes("30 minutes"));
     globalThis.fetch = async () => { throw new Error("Simulated failure"); };
-    await assert.rejects(new ZeptoMailInvitationMailer().sendPasswordReset({ recipientName: "Name", recipientEmail: "recipient@example.test", token: "mock-reset-token", expiresAt: new Date(time) }));
+    await assert.rejects(new ResendInvitationMailer().sendPasswordReset({ recipientName: "Name", recipientEmail: "recipient@example.test", token: "mock-reset-token", expiresAt: new Date(time) }));
   } finally {
     globalThis.fetch = originalFetch;
     for (const [name, value] of Object.entries(saved)) {

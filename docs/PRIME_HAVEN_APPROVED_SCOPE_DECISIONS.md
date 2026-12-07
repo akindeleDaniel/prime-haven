@@ -57,7 +57,7 @@ REV-039 is the current owner direction. The earlier REV-008 entry remains as his
 JPEG/JPG, PNG and WebP only. Reject unsupported, invalid or corrupt content; verify actual file type/structure through backend-controlled validation, not extension or browser MIME alone. Maximum 5,000,000 bytes per image, minimum 3 before submission, maximum 15, exactly one cover when images exist. Preserve signed upload authorization, ownership and metadata verification. PDF/DOCX and land-title document uploads remain out of scope.
 
 ## Previously approved architecture (not reopened by scope review)
-- Next.js and TypeScript frontend; Express and TypeScript backend; PostgreSQL on Render; Prisma ORM and migrations; Vercel frontend; Render API; Cloudinary media; ZeptoMail email.
+- Next.js and TypeScript frontend; Express and TypeScript backend; PostgreSQL on Render; Prisma ORM and migrations; Vercel frontend; Render API; Cloudinary media; Resend transactional email (owner-directed replacement, 6 December 2026).
 - Next.js BFF request path per DEC-027: browser -> Next.js -> Express -> PostgreSQL; Express remains authoritative for auth, permissions, business rules and persistence.
 - PostgreSQL-backed opaque session cookies, hashed tokens, idle/absolute expiry, revocation, secure password hashing, validated input, safe SQL, CSRF protections, role and ownership enforcement.
 - No visitor account; no real payments, live chat, map search, document verification or other unchanged out-of-scope features.

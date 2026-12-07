@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 
 type User = { role: "AGENT" | "ADMINISTRATOR" };
 type Payload = { data?: User; error?: { code?: string; message?: string; fields?: { path?: string; message?: string }[] } };
@@ -74,6 +75,7 @@ export function SignInForm({ initialMessage, activated = false }: { initialMessa
       <label htmlFor="staff-password">Password</label>
       <div className="staff-password-field"><input id="staff-password" name="password" type={visible ? "text" : "password"} autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} aria-invalid={!!passwordError} aria-describedby={passwordError ? "staff-password-error" : undefined} /><button type="button" className="staff-visibility" onClick={() => setVisible(value => !value)} aria-label={visible ? "Hide password" : "Show password"} aria-pressed={visible}>{visible ? "HIDE" : "SHOW"}</button></div>
       {passwordError && <p className="staff-field-error" id="staff-password-error">{passwordError}</p>}
+      <Link className="staff-recovery-link" href="/forgot-password">Forgot your password?</Link>
     </div>
     <button className="staff-submit" type="submit" disabled={pending}>{pending ? <><span className="staff-spinner" aria-hidden="true" /> Signing in securely…</> : <>Sign in <span aria-hidden="true">↗</span></>}</button>
     <p className="staff-submit-hint" aria-live="polite">{pending ? "Verifying your account and preparing your workspace." : "Your sign in is protected by a secure session."}</p>

@@ -51,7 +51,7 @@ export class InquiryNotifications {
       const updated = await tx.inquiryNotification.update({ where: { id }, data: { status: valid.success ? "SENDING" : "FAILED", sendToken: valid.success ? sendToken : null,
         startedAt: now, sentAt: null, lastErrorCode: valid.success ? null : "RECIPIENT_UNAVAILABLE" } });
       if (retry) await audit(tx, row, retry.actor.id, "INQUIRY_NOTIFICATION_RETRIED");
-      const claim: Claim | null = valid.success ? { id, sendToken, inquiryId, message: { recipientEmail: valid.data, recipientName, recipientKind: notification.recipientKind, inquiry: row } } : null;
+      const claim: Claim | null = valid.success ? { id, sendToken, inquiryId, message: { recipientEmail: valid.data, recipientName, recipientKind: notification.recipientKind, inquiry: row, deliveryKey: sendToken } } : null;
       return { claim, notification: updated };
     }, transactionOptions);
   }

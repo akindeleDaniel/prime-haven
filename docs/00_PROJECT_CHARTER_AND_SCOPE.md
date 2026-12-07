@@ -41,7 +41,7 @@ Detailed rules and acceptance criteria remain in the FRS; this charter is an ori
 
 ## 4. Architecture and quality
 
-Next.js App Router/TypeScript/Tailwind on Vercel; Express/TypeScript on Render; Render PostgreSQL and Prisma/Migrate; Cloudinary; ZeptoMail; PostgreSQL opaque sessions. DEC-027: browser -> same-origin Next.js BFF -> server-only HTTPS Express -> PostgreSQL. Express owns authentication, authorization and business rules. No browser database access or client secrets. Cloudflare/vinext remain cancelled history.
+Next.js App Router/TypeScript/Tailwind on Vercel; Express/TypeScript on Render; Render PostgreSQL and Prisma/Migrate; Cloudinary; Resend; PostgreSQL opaque sessions. DEC-027: browser -> same-origin Next.js BFF -> server-only HTTPS Express -> PostgreSQL. Express owns authentication, authorization and business rules. No browser database access or client secrets. Cloudflare/vinext remain cancelled history.
 
 Preserve CSRF protection, secure hashing/sessions, server validation, safe SQL, ownership checks, rate limits, safe uploads, user-immutable audit, public SSR/SEO, accessibility/mobile performance, independent backups and restore verification. Prioritize free/low-cost approved providers; verify actual limits before deployment and obtain approval before purchases.
 

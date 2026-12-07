@@ -13,9 +13,12 @@ Password recovery/change, property workflows, public discovery, inquiries and th
    PostgreSQL credentials. Set the same random `BFF_SHARED_SECRET` (32 random bytes or more) in both
    server environments; never use `NEXT_PUBLIC_*` or commit environment files. Generate a value with
    `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
-   Set backend `EMAIL_ENABLED=false` while ZeptoMail is deferred. To resume delivery, set `EMAIL_ENABLED=true`,
-   configure the backend ZeptoMail send token and a verified sender address, then restart the backend. Missing
-   credentials prevent production startup when email is enabled. Automated tests use mock senders or HTTP.
+   Keep backend `EMAIL_ENABLED=false` until live delivery is approved. Configure server-only `RESEND_API_KEY`,
+   `RESEND_FROM_EMAIL` and optional `RESEND_FROM_NAME`. For a controlled development test, use
+   `onboarding@resend.dev` as the sender and Resend test recipients; turn on `EMAIL_ENABLED` only with approval.
+   Missing credentials prevent production startup when email is enabled. Automated tests use mocked delivery.
+   To view sample branded emails without sending anything, run `npm run email:preview` in `backend`
+   and open the printed local HTML files in a browser. Preview links are intentionally invalid.
 3. From `backend`, run `npm run db:generate`, then `npm run db:migrate:local`. The guarded command
    confirms named loopback development PostgreSQL, creates a custom-format `pg_dump` backup under the
    OS temporary directory, then applies additive migrations. PostgreSQL tools must be on PATH.
@@ -64,7 +67,8 @@ after the 60-second persistent cooldown. Provider failures log only a safe event
 `POST /api/v1/auth/password-resets` takes `{token,newPassword}`; `PUT /api/v1/me/password` takes
 `{currentPassword,newPassword}` and requires a live session. Both revoke all existing sessions and outstanding
 reset links atomically and clear the caller cookie on success. They do not sign in automatically.
-The reset email targets `/reset-password`; its UI remains planned.
+The reset email targets `/reset-password`. Staff can request it from `/forgot-password`, reached from
+the sign-in form. These pages use the existing BFF routes and do not reveal whether an email has an account.
 
 HTTPS cookie: `__Host-ph-session; Path=/; HttpOnly; Secure; SameSite=Strict`, no Domain, seven-day absolute
 expiry. Explicit loopback HTTP uses `ph-session` without Secure. Express independently enforces twelve-hour
@@ -116,7 +120,7 @@ administrator audit browsing is implemented. Roadmap acceptance remains separate
 
 ### Inquiry delivery operations
 
-Inquiry storage commits before initial email delivery. Inquiry notifications reuse the existing ZeptoMail environment variables; the administrator recipient is the validated SiteSettings.contactEmail. Missing configuration leaves a recoverable failed notification and never discards the inquiry. No contact values are invented or seeded.
+Inquiry storage commits before initial email delivery. Inquiry notifications use the same server-only Resend configuration as account emails; the administrator recipient is the validated SiteSettings.contactEmail. Missing configuration leaves a recoverable failed notification and never discards the inquiry. No contact values are invented or seeded.
 
 Administrators inspect per-inquiry notifications through the approved API: sends interrupted for over two minutes become UNKNOWN; Pending records older than two minutes can be manually recovered. UNKNOWN retries require explicit acknowledgement of possible duplicate delivery. Retry resolves the current property owner; already dispatched mail cannot be recalled. No automatic retry scheduler is installed.
 

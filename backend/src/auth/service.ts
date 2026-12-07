@@ -5,7 +5,7 @@ import type { PrismaClient, User, Prisma } from "../generated/prisma/client.js";
 import { ApiError } from "../http/errors.js";
 import { hashPassword, verifyPassword } from "./password.js";
 import { agentCreateSchema, agentIdSchema, bootstrapSchema, invitationAcceptanceSchema, parseInput, passwordChangeSchema, passwordResetRequestSchema, passwordResetSchema } from "./validation.js";
-import { type InvitationMailer, ZeptoMailInvitationMailer } from "./email.js";
+import { type InvitationMailer, ResendInvitationMailer } from "./email.js";
 
 export const IDLE_MS = 12 * 60 * 60 * 1000;
 export const ABSOLUTE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -44,7 +44,7 @@ async function lockAdministrator(tx: Prisma.TransactionClient, actorId: string, 
 }
 
 export class AuthService {
-  constructor(private db: PrismaClient, private clock: () => Date = () => new Date(), private invitationMailer: InvitationMailer = new ZeptoMailInvitationMailer()) {}
+  constructor(private db: PrismaClient, private clock: () => Date = () => new Date(), private invitationMailer: InvitationMailer = new ResendInvitationMailer()) {}
   private resetDeliveries = new Set<Promise<void>>();
 
   // Bounded in-process delivery; a restart can lose pending mail, so users may request again.

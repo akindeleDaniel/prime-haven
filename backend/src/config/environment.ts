@@ -8,16 +8,16 @@ export interface Environment {
 
 export function emailDeliveryEnabled(): boolean {
   const value = process.env.EMAIL_ENABLED;
-  if (value === undefined || value === "true") return true;
-  if (value === "false") return false;
+  if (value === "true") return true;
+  if (value === undefined || value === "false") return false;
   throw new Error("EMAIL_ENABLED must be true or false.");
 }
 
 export function getEnvironment(): Environment {
   const emailEnabled = emailDeliveryEnabled();
   if (process.env.NODE_ENV === "production" && emailEnabled &&
-      (!process.env.ZEPTOMAIL_API_TOKEN || !process.env.ZEPTOMAIL_FROM_EMAIL)) {
-    throw new Error("Enabled email requires ZeptoMail credentials in production.");
+      (!process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL)) {
+    throw new Error("Enabled email requires Resend credentials in production.");
   }
   const portValue = process.env.PORT;
 

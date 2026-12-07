@@ -7,7 +7,7 @@ import { ApiError } from "../http/errors.js";
 import { parseId } from "../properties/validation.js";
 import { publicVisibility } from "../public/service.js";
 import { InquiryNotifications } from "./notifications.js";
-import { type InquiryMailer, ZeptoMailInquiryMailer } from "./email.js";
+import { type InquiryMailer, ResendInquiryMailer } from "./email.js";
 import { audit, ensurePrivateWritable, inquiryEtag, inquiryProjection, lockInquiry, notFound, staff, transactionOptions } from "./persistence.js";
 import { canonicalMessage, noteSchema, pageSchema, parseList, parseSubmission, privacyDue, queryValues, statusSchema } from "./validation.js";
 
@@ -15,7 +15,7 @@ const pagination = (page: number, pageSize: number, total: number) => ({ page, p
 export class InquiryService {
   readonly notifications: InquiryNotifications;
   readonly privacy: InquiryPrivacyService;
-  constructor(private db: PrismaClient, private duplicateKey: string, mailer: InquiryMailer = new ZeptoMailInquiryMailer(), private clock = () => new Date()) {
+  constructor(private db: PrismaClient, private duplicateKey: string, mailer: InquiryMailer = new ResendInquiryMailer(), private clock = () => new Date()) {
     if (duplicateKey.length < 32) throw new Error("Inquiry duplicate protection requires a strong server key.");
     this.notifications = new InquiryNotifications(db, mailer, clock);
     this.privacy = new InquiryPrivacyService(db, clock);
