@@ -2,13 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { imageContentType, imageFileError, safeImageFileName } from "@/lib/property-gallery";
+import { imageDragDelta, PREVIEW_HEIGHT, PREVIEW_WIDTH } from "@/lib/image-editor-drag";
 import "./image-editor.css";
 
 type Mode = "profile" | "property";
 type Props = { file: File; mode: Mode; onSave: (file: File) => void; onCancel: () => void; onSkip?: () => void; position?: string };
 type Frame = { width: number; height: number; left: number; top: number };
-const PREVIEW_WIDTH = 600;
-const PREVIEW_HEIGHT = 450;
 
 export function cropFrame(mode: Mode, widthPercent: number, heightPercent: number): Frame {
   const width = mode === "profile" ? 370 : Math.round(PREVIEW_WIDTH * widthPercent / 100);
@@ -30,19 +29,23 @@ export function panLimits(frame: Frame, sourceWidth: number, sourceHeight: numbe
     y: Math.max(0, ((turned ? sourceWidth : sourceHeight) * scale - frame.height) / 2) };
 }
 function paint(canvas: HTMLCanvasElement, image: ImageBitmap, frame: Frame, rotation: number, zoom: number, x: number, y: number, exportMode = false) {
-  const context = canvas.getContext("2d"); if (!context) return;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("This image could not be prepared. Try another image.");
   const factor = exportMode ? canvas.width / frame.width : 1;
   const output = outputSize(frame, image.width, image.height, rotation, zoom);
   context.clearRect(0, 0, canvas.width, canvas.height);
   context.save();
-  if (exportMode) { context.scale(factor, factor); context.translate(-frame.left, -frame.top); }
-  context.beginPath(); context.rect(frame.left, frame.top, frame.width, frame.height); context.clip();
-  const limits = panLimits(frame, image.width, image.height, rotation, zoom);
-  context.translate(PREVIEW_WIDTH / 2 + Math.max(-limits.x, Math.min(limits.x, x)), PREVIEW_HEIGHT / 2 + Math.max(-limits.y, Math.min(limits.y, y)));
-  context.rotate(rotation * Math.PI / 180);
-  context.scale(output.scale, output.scale);
-  context.drawImage(image, -image.width / 2, -image.height / 2);
-  context.restore();
+  try {
+    if (exportMode) { context.scale(factor, factor); context.translate(-frame.left, -frame.top); }
+    context.beginPath(); context.rect(frame.left, frame.top, frame.width, frame.height); context.clip();
+    const limits = panLimits(frame, image.width, image.height, rotation, zoom);
+    context.translate(PREVIEW_WIDTH / 2 + Math.max(-limits.x, Math.min(limits.x, x)), PREVIEW_HEIGHT / 2 + Math.max(-limits.y, Math.min(limits.y, y)));
+    context.rotate(rotation * Math.PI / 180);
+    context.scale(output.scale, output.scale);
+    context.drawImage(image, -image.width / 2, -image.height / 2);
+  } finally {
+    context.restore();
+  }
   if (!exportMode) {
     context.fillStyle = "rgba(16, 15, 15, .56)";
     context.fillRect(0, 0, PREVIEW_WIDTH, frame.top);
@@ -87,24 +90,37 @@ export function ImageEditor({ file, mode, onSave, onCancel, onSkip, position }: 
   }, [file]);
   useEffect(() => {
     if (!ready || !image.current || !canvas.current) return;
-    paint(canvas.current, image.current, frame, rotation, zoom, x, y);
-    if (mode === "profile" && preview.current) {
-      const previewCanvas = preview.current;
-      const ctx = previewCanvas.getContext("2d"); if (!ctx) return;
-      const temp = document.createElement("canvas"); temp.width = frame.width; temp.height = frame.height;
-      paint(temp, image.current, frame, rotation, zoom, x, y, true);
-      ctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
-      ctx.save(); ctx.beginPath(); ctx.arc(64, 64, 64, 0, 2 * Math.PI); ctx.clip();
-      ctx.drawImage(temp, 0, 0, 128, 128); ctx.restore();
+    try {
+      paint(canvas.current, image.current, frame, rotation, zoom, x, y);
+      if (mode === "profile" && preview.current) {
+        const previewCanvas = preview.current;
+        const ctx = previewCanvas.getContext("2d");
+        if (!ctx) throw new Error("This image could not be previewed. Try another image.");
+        const temp = document.createElement("canvas"); temp.width = frame.width; temp.height = frame.height;
+        try {
+          paint(temp, image.current, frame, rotation, zoom, x, y, true);
+          ctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+          ctx.save();
+          try { ctx.beginPath(); ctx.arc(64, 64, 64, 0, 2 * Math.PI); ctx.clip(); ctx.drawImage(temp, 0, 0, 128, 128); }
+          finally { ctx.restore(); }
+        } finally { temp.width = 0; temp.height = 0; }
+      }
+    } catch {
+      image.current?.close(); image.current = null;
+      setReady(false);
+      setError("This image could not be previewed. Try another image or skip it. Your other changes are still here.");
     }
   }, [ready, mode, frame, rotation, zoom, x, y]);
   function reset() { setRotation(0); setZoom(1); setX(0); setY(0); setWidthPercent(90); setHeightPercent(88); setKeepOriginal(false); }
   function drag(event: PointerEvent<HTMLCanvasElement>) {
-    if (keepOriginal || !pointer.current || pointer.current.id !== event.pointerId) return;
+    const previous = pointer.current;
+    if (keepOriginal || !previous || previous.id !== event.pointerId) return;
     const bounds = event.currentTarget.getBoundingClientRect();
-    setX(value => value + (event.clientX - pointer.current!.x) * PREVIEW_WIDTH / bounds.width);
-    setY(value => value + (event.clientY - pointer.current!.y) * PREVIEW_HEIGHT / bounds.height);
+    if (!bounds.width || !bounds.height) return;
+    const delta = imageDragDelta(previous, { x: event.clientX, y: event.clientY }, bounds.width, bounds.height);
     pointer.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    setX(value => value + delta.x);
+    setY(value => value + delta.y);
   }
   async function save() {
     if (saving || !image.current) return;
@@ -116,13 +132,16 @@ export function ImageEditor({ file, mode, onSave, onCancel, onSkip, position }: 
       }
       const size = outputSize(frame, image.current.width, image.current.height, rotation, zoom);
       const output = document.createElement("canvas"); output.width = size.width; output.height = size.height;
-      paint(output, image.current, frame, rotation, zoom, x, y, true);
-      const blob = await new Promise<Blob | null>(resolve => output.toBlob(resolve, "image/webp", .88));
+      let blob: Blob | null;
+      try {
+        paint(output, image.current, frame, rotation, zoom, x, y, true);
+        blob = await new Promise<Blob | null>(resolve => output.toBlob(resolve, "image/webp", .88));
+      } finally { output.width = 0; output.height = 0; }
       if (!blob || !["image/jpeg", "image/png", "image/webp"].includes(blob.type) || await imageContentType(blob) !== blob.type) throw new Error("Your browser could not export this image in a supported format.");
       const edited = new File([blob], safeImageFileName(blob.type), { type: blob.type });
       const validation = imageFileError(edited); if (validation) throw new Error(validation);
       onSave(edited);
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "The edited image could not be prepared. Try a smaller crop or keep the original."); setSaving(false); }
+    } catch (caught) { setError(caught instanceof DOMException ? "The edited image could not be prepared. Try a smaller crop or keep the original." : caught instanceof Error ? caught.message : "The edited image could not be prepared. Try a smaller crop or keep the original."); setSaving(false); }
   }
   return <dialog ref={dialog} className="image-editor-dialog" aria-labelledby="image-editor-title" onCancel={event => { event.preventDefault(); if (!saving) onCancel(); }}>
     <div className="image-editor-heading"><div><p className="admin-eyebrow">IMAGE PREPARATION{position ? ` · ${position}` : ""}</p><h2 id="image-editor-title">{mode === "profile" ? "Edit profile photo" : "Prepare property image"}</h2><p>{mode === "profile" ? "Move and zoom the image to choose what appears in your round avatar." : "Crop the image or keep its original framing. Captions and cover selection come next."}</p></div><button type="button" className="image-editor-close" aria-label="Cancel image editing" disabled={saving} onClick={onCancel}>×</button></div>

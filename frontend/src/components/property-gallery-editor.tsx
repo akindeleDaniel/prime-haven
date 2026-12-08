@@ -21,6 +21,14 @@ export function PropertyGalleryEditor({ items, setItems, ensureDraft, disabled, 
     const urls = objectUrls.current;
     return () => { controller.current?.abort(); for (const url of urls) URL.revokeObjectURL(url); };
   }, []);
+  useEffect(() => {
+    const inUse = new Set(items.map(item => item.url));
+    for (const url of objectUrls.current) {
+      if (inUse.has(url)) continue;
+      URL.revokeObjectURL(url);
+      objectUrls.current.delete(url);
+    }
+  }, [items]);
   function patch(key: string, changes: Partial<GalleryItem>) { setItems(previous => previous.map(item => item.key === key ? { ...item, ...changes } : item)); }
   async function upload(queue: GalleryItem[]) {
     if (lock.current || disabled) return;
@@ -37,7 +45,7 @@ export function PropertyGalleryEditor({ items, setItems, ensureDraft, disabled, 
           if (assetId) {
             try {
               const verified = await verifyImage(propertyId, assetId, abort.signal);
-              patch(item.key, { state: "ready", assetId, url: verified.url, progress: 100 });
+              patch(item.key, { state: "ready", assetId, url: verified.url, progress: 100, file: undefined });
               continue;
             } catch (caught) {
               if (!(caught instanceof AgentRequestError) || ![409, 422].includes(caught.status)) throw caught;
@@ -51,7 +59,7 @@ export function PropertyGalleryEditor({ items, setItems, ensureDraft, disabled, 
           await sendImageBytes(propertyId, assetId, payload.data.parameters.uploadAuthorization, item.file, progress => patch(item.key, { progress }), abort.signal);
           patch(item.key, { state: "verifying", progress: 100 });
           const verified = await verifyImage(propertyId, assetId, abort.signal);
-          patch(item.key, { state: "ready", url: verified.url, progress: 100 });
+          patch(item.key, { state: "ready", url: verified.url, progress: 100, file: undefined });
         } catch (caught) {
           if (!abort.signal.aborted) patch(item.key, { state: "failed", assetId, error: caught instanceof AgentRequestError ? caught.status >= 500 ? "The image service is temporarily unavailable. Your draft is saved; retry later." : agentError(caught) : "The image could not be processed. Your draft is saved. Retry or remove this image." });
           if (caught instanceof AgentRequestError && [401, 403, 404, 429].includes(caught.status)) {
