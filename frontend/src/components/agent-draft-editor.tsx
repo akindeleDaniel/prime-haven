@@ -8,7 +8,7 @@ import { useUnsavedDraft } from "./agent-shell";
 import { ArchLoader } from "./arch-loader";
 import { PropertyGalleryEditor } from "./property-gallery-editor";
 import { fromGallery, galleryErrors, galleryInput, readiness, submissionErrors, type GalleryItem } from "@/lib/property-gallery";
-import { ToastNotice, useConfirmation } from "./portal-feedback";
+import { useConfirmation } from "./portal-feedback";
 
 export function AgentDraftEditor({ id, duplicated = false }: { id?: string; duplicated?: boolean }) {
   const [property, setProperty] = useState<PrivateProperty | null>(null);
@@ -55,6 +55,13 @@ function DraftForm({ property, duplicated, reload }: { property: PrivateProperty
   const [amenityRevision, setAmenityRevision] = useState(0);
   const errorSummary = useRef<HTMLDivElement>(null);
   const dirty = JSON.stringify(values) !== savedValues || gallery.some(item => item.state !== "ready") || JSON.stringify(galleryInput(gallery)) !== savedGallery;
+  const saveConfirmed = Boolean(saved && !pending && !uploadBusy && !dirty);
+  const saveStatus = pending ? action === "submit" ? "Submitting for review…" : "Saving draft…"
+    : uploadBusy ? "Uploading images…" : dirty ? "Unsaved changes" : saved || (record ? "No unsaved changes" : "New private draft");
+  const saveHint = uploadBusy ? "Wait for image verification before submitting."
+    : saveConfirmed ? "Your changes are saved. You can continue editing."
+      : publicEdit ? "Complete changes are saved together when you submit for administrator review."
+        : "Preview saves your current draft first. Submission sends the full listing for review.";
   useEffect(() => { markDirty(dirty); return () => markDirty(false); }, [dirty, markDirty]);
   useEffect(() => {
     const controller = new AbortController();
@@ -188,9 +195,8 @@ function DraftForm({ property, duplicated, reload }: { property: PrivateProperty
         </section>
       </fieldset>
       <PropertyGalleryEditor items={gallery} setItems={setGallery} ensureDraft={ensureDraft} disabled={pending || blocked} errors={errors} onBusyChange={setUploadBusy} submissionOnly={publicEdit} />
-      <div className="agent-save-bar property-action-bar"><div role="status"><strong>{pending ? action === "submit" ? "Submitting for review…" : "Saving draft…" : uploadBusy ? "Uploading images…" : dirty ? "Unsaved changes" : record ? "No unsaved changes" : "New private draft"}</strong><small>{uploadBusy ? "Wait for image verification before submitting." : publicEdit ? "Complete changes are saved together when you submit for administrator review." : "Preview saves your current draft first. Submission sends the full listing for review."}</small></div><div className="agent-row-actions">{!publicEdit && <><button className="admin-button secondary" type="submit" disabled={pending || blocked || uploadBusy}>Save as draft</button><button className="admin-button secondary" type="button" disabled={pending || blocked || uploadBusy} onClick={() => void runAction("preview")}>Preview property</button></>}<button className="admin-button" type="button" disabled={pending || blocked || uploadBusy} onClick={() => void runAction("submit")}>{pending && action === "submit" && <ArchLoader label="Submitting listing" />}{publicEdit ? "Submit changes for review" : property?.rejectionReason ? "Resubmit for review" : "Submit for review"}</button></div></div>
+      <div className="agent-save-bar property-action-bar"><div role="status"><strong className={saveConfirmed ? "property-save-confirmed" : undefined}>{saveStatus}</strong><small>{saveHint}</small></div><div className="agent-row-actions">{!publicEdit && <><button className="admin-button secondary" type="submit" disabled={pending || blocked || uploadBusy}>Save as draft</button><button className="admin-button secondary" type="button" disabled={pending || blocked || uploadBusy} onClick={() => void runAction("preview")}>Preview property</button></>}<button className="admin-button" type="button" disabled={pending || blocked || uploadBusy} onClick={() => void runAction("submit")}>{pending && action === "submit" && <ArchLoader label="Submitting listing" />}{publicEdit ? "Submit changes for review" : property?.rejectionReason ? "Resubmit for review" : "Submit for review"}</button></div></div>
     </form>
-    <ToastNotice message={saved} onDismiss={() => setSaved("")} />
     {confirmation.element}
   </>;
 }
