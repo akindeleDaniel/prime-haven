@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ToastNotice, useConfirmation } from "./portal-feedback";
 import { ImageEditor } from "./image-editor";
-import { imageFileError } from "@/lib/property-gallery";
+import { imageFileError, safeImageFileName } from "@/lib/property-gallery";
 
 type Profile = { id: string; name: string; email: string; phone: string; photoUrl: string | null; biography: string | null; role: "AGENT" };
 type Field = "name" | "phone" | "biography" | "currentPassword" | "newPassword";
@@ -98,7 +98,7 @@ export function AgentProfile() {
     }
     actionBusy.current = true; setBusy(true); setError("");
     try {
-      const form = new FormData(); form.append("file", file);
+      const form = new FormData(); form.append("file", file, safeImageFileName(file.type));
       const response = await fetch("/api/v1/me/photo", { method: "PUT", credentials: "same-origin",
         headers: { "X-Prime-Haven-CSRF": "1", "If-Match": etag }, body: form });
       if (!response.ok) throw new Error((await responseError(response)).message);

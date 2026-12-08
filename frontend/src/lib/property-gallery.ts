@@ -12,11 +12,30 @@ export type VerifiedImage = { assetId: string; state: "READY"; url: string; widt
 export function fromGallery(images: PrivateImage[]): GalleryItem[] {
   return images.map(image => ({ key: image.assetId, assetId: image.assetId, url: image.url, caption: image.caption, altText: image.altText, isCover: image.isCover, state: "ready", progress: 100 }));
 }
-export function imageFileError(file: Pick<File, "size" | "type" | "name">): string | null {
+export function imageFileError(file: Pick<File, "size" | "type">): string | null {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) return "Choose a JPEG, PNG or WebP image.";
   if (file.size < 1 || file.size > MAX_IMAGE_BYTES) return "Choose an image up to 5 MB.";
-  if (!file.name.trim() || file.name.length > 200 || /[\u0000-\u001f]/.test(file.name)) return "Give this image a shorter file name and try again.";
   return null;
+}
+export function safeImageFileName(type: string): string {
+  const extension = type === "image/jpeg" ? "jpg" : type === "image/png" ? "png" : type === "image/webp" ? "webp" : null;
+  if (!extension) throw new Error("Choose a JPEG, PNG or WebP image.");
+  return `image-${crypto.randomUUID()}.${extension}`;
+}
+export function imageLabel(name: string, index: number): string {
+  const safeName = name.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  const shortName = safeName.length > 36 ? `${safeName.slice(0, 32)}…` : safeName;
+  return `Image ${index + 1}${shortName ? ` (${shortName})` : ""}`;
+}
+export function selectImageFiles<T extends Pick<File, "name" | "size" | "type">>(files: T[], availableSlots: number) {
+  const accepted: T[] = [], errors: string[] = [];
+  for (const [index, file] of files.entries()) {
+    const error = imageFileError(file);
+    if (error) errors.push(`${imageLabel(file.name, index)}: ${error}`);
+    else if (accepted.length >= availableSlots) errors.push(`${imageLabel(file.name, index)}: This property can have at most 15 images. Remove an image to add another.`);
+    else accepted.push(file);
+  }
+  return { accepted, errors };
 }
 export async function imageContentType(file: Blob): Promise<string | null> {
   const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());

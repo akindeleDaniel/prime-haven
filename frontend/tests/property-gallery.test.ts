@@ -1,6 +1,37 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { imageContentType, imageUploadError } from "../src/lib/property-gallery";
+import { imageContentType, imageFileError, imageLabel, imageUploadError, safeImageFileName, selectImageFiles } from "../src/lib/property-gallery";
+
+test("long source names get distinct short upload names without changing format checks", () => {
+  const longName = `${"Fictional property description ".repeat(12)}.jpeg`;
+  assert.equal(selectImageFiles([{ name: longName, type: "image/jpeg", size: 100 }], 1).accepted.length, 1);
+  const first = safeImageFileName("image/jpeg"), second = safeImageFileName("image/jpeg");
+  assert.match(first, /^image-[0-9a-f-]{36}\.jpg$/);
+  assert.notEqual(first, second);
+  assert(first.length < 200);
+  assert.match(safeImageFileName("image/png"), /\.png$/);
+  assert.match(safeImageFileName("image/webp"), /\.webp$/);
+  assert.throws(() => safeImageFileName("image/gif"));
+  assert.equal(imageFileError({ type: "image/gif", size: 100 }), "Choose a JPEG, PNG or WebP image.");
+  assert.equal(imageFileError({ type: "image/jpeg", size: 5_000_001 }), "Choose an image up to 5 MB.");
+});
+
+test("mixed image selection retains valid files and reports short numbered errors", () => {
+  const files = [
+    { name: `${"Long description ".repeat(15)}.jpg`, type: "image/gif", size: 100 },
+    { name: "front.jpg", type: "image/jpeg", size: 100 },
+    { name: "large.png", type: "image/png", size: 5_000_001 },
+    { name: "garden.webp", type: "image/webp", size: 100 },
+  ];
+  const result = selectImageFiles(files, 1);
+  assert.deepEqual(result.accepted, [files[1]]);
+  assert.equal(result.errors.length, 3);
+  assert(result.errors[0]!.startsWith("Image 1 (Long description "));
+  assert(result.errors[0]!.length < 110);
+  assert.match(result.errors[1]!, /Image 3 .*up to 5 MB/);
+  assert.match(result.errors[2]!, /Image 4 .*at most 15 images/);
+  assert.equal(imageLabel("", 4), "Image 5");
+});
 
 test("image content detection checks bytes rather than the browser's file label", async () => {
   assert.equal(await imageContentType(new Blob([Uint8Array.from([0xff, 0xd8, 0xff, 0x00])], { type: "image/png" })), "image/jpeg");

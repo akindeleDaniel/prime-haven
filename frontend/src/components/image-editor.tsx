@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { imageContentType, imageFileError } from "@/lib/property-gallery";
+import { imageContentType, imageFileError, safeImageFileName } from "@/lib/property-gallery";
 import "./image-editor.css";
 
 type Mode = "profile" | "property";
-type Props = { file: File; mode: Mode; onSave: (file: File) => void; onCancel: () => void; position?: string };
+type Props = { file: File; mode: Mode; onSave: (file: File) => void; onCancel: () => void; onSkip?: () => void; position?: string };
 type Frame = { width: number; height: number; left: number; top: number };
 const PREVIEW_WIDTH = 600;
 const PREVIEW_HEIGHT = 450;
@@ -54,7 +54,7 @@ function paint(canvas: HTMLCanvasElement, image: ImageBitmap, frame: Frame, rota
   }
 }
 
-export function ImageEditor({ file, mode, onSave, onCancel, position }: Props) {
+export function ImageEditor({ file, mode, onSave, onCancel, onSkip, position }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const preview = useRef<HTMLCanvasElement>(null);
@@ -119,7 +119,7 @@ export function ImageEditor({ file, mode, onSave, onCancel, position }: Props) {
       paint(output, image.current, frame, rotation, zoom, x, y, true);
       const blob = await new Promise<Blob | null>(resolve => output.toBlob(resolve, "image/webp", .88));
       if (!blob || !["image/jpeg", "image/png", "image/webp"].includes(blob.type) || await imageContentType(blob) !== blob.type) throw new Error("Your browser could not export this image in a supported format.");
-      const edited = new File([blob], `${file.name.replace(/\.[^.]+$/, "").slice(0, 170)}-edited.${blob.type === "image/webp" ? "webp" : blob.type === "image/png" ? "png" : "jpg"}`, { type: blob.type });
+      const edited = new File([blob], safeImageFileName(blob.type), { type: blob.type });
       const validation = imageFileError(edited); if (validation) throw new Error(validation);
       onSave(edited);
     } catch (caught) { setError(caught instanceof Error ? caught.message : "The edited image could not be prepared. Try a smaller crop or keep the original."); setSaving(false); }
@@ -133,6 +133,6 @@ export function ImageEditor({ file, mode, onSave, onCancel, position }: Props) {
           {mode === "property" && <><label>Crop width <input type="range" min="40" max="100" step="1" value={widthPercent} onChange={event => setWidthPercent(Number(event.target.value))} /><span>{widthPercent}%</span></label><label>Crop height <input type="range" min="40" max="100" step="1" value={heightPercent} onChange={event => setHeightPercent(Number(event.target.value))} /><span>{heightPercent}%</span></label></>}
         </fieldset><button className="admin-button secondary" type="button" onClick={reset} disabled={!ready || saving}>Reset edits</button></div></div>
     {error && <p className="admin-alert error" role="alert">{error}</p>}
-    <div className="image-editor-actions"><button className="admin-button secondary" type="button" disabled={saving} onClick={onCancel}>Cancel</button><button className="admin-button" type="button" disabled={!ready || saving} onClick={() => void save()}>{saving ? "Preparing…" : mode === "profile" ? "Use this photo" : "Use this image"}</button></div>
+    <div className="image-editor-actions"><button className="admin-button secondary" type="button" disabled={saving} onClick={onCancel}>Cancel</button>{error && onSkip && <button className="admin-button secondary" type="button" disabled={saving} onClick={onSkip}>Skip this image</button>}<button className="admin-button" type="button" disabled={!ready || saving} onClick={() => void save()}>{saving ? "Preparing…" : mode === "profile" ? "Use this photo" : "Use this image"}</button></div>
   </dialog>;
 }
