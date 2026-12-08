@@ -37,8 +37,11 @@ function project(operation: Operation, input: unknown) {
   if (operation === "similar") return { data: array(data, 4, card) };
   if (operation === "views") return { data: fields(data, ["viewCount"]) };
   if (!object(data)) throw new Error("Invalid public data");
-  if (operation === "settings") return { data: { ...fields(data, ["contactEmail", "phone", "whatsappNumber", "address", "updatedAt"]),
-    socialLinks: array(data.socialLinks, 10, item => fields(item, ["label", "url"])) } };
+  if (operation === "settings") {
+    if (typeof data.featuredPropertyCount !== "number" || !Number.isInteger(data.featuredPropertyCount) || data.featuredPropertyCount < 0 || data.featuredPropertyCount > 6) throw new Error("Invalid featured property count");
+    return { data: { ...fields(data, ["contactEmail", "phone", "whatsappNumber", "address", "updatedAt"]),
+      featuredPropertyCount: data.featuredPropertyCount, socialLinks: array(data.socialLinks, 10, item => fields(item, ["label", "url"])) } };
+  }
   if (data.availability === "UNAVAILABLE") return { data: { availability: "UNAVAILABLE", noindex: true, message: "This property is unavailable." } };
   return { data: { ...card(data), ...fields(data, ["description", "viewCount", "conceptNotice"], ["exactAddress", "titleDocumentType"]),
     images: array(data.images, 15, image), amenities: array(data.amenities, 200, item => fields(item, ["id", "name"])),

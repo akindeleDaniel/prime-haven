@@ -5,7 +5,7 @@ import { adminRequest, AdminRequestError, requestMessage, type Pagination } from
 import { ToastNotice, useConfirmation } from "./portal-feedback";
 
 type SocialLink = { label: string; url: string };
-type Settings = { contactEmail: string; phone: string; whatsappNumber: string; address: string; socialLinks: SocialLink[]; updatedAt: string; etag: string };
+type Settings = { contactEmail: string; phone: string; whatsappNumber: string; address: string; socialLinks: SocialLink[]; featuredPropertyCount: number; updatedAt: string; etag: string };
 type Amenity = { id: string; name: string; isActive: boolean; updatedAt: string; etag: string };
 type AmenityPage = { data: Amenity[]; pagination: Pagination };
 const phone = /^\+[1-9]\d{7,14}$/;
@@ -15,7 +15,7 @@ const settingsMessage = (error: unknown) => error instanceof AdminRequestError &
 export function AdministrationSettings() {
   const confirmation = useConfirmation();
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [form, setForm] = useState({ contactEmail: "", phone: "", whatsappNumber: "", address: "", socialLinks: [] as SocialLink[] });
+  const [form, setForm] = useState({ contactEmail: "", phone: "", whatsappNumber: "", address: "", socialLinks: [] as SocialLink[], featuredPropertyCount: 6 });
   const [settingsError, setSettingsError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [amenityResult, setAmenityResult] = useState<AmenityPage | null>(null);
@@ -35,7 +35,7 @@ export function AdministrationSettings() {
     adminRequest<{ data: Settings }>("/api/v1/admin/settings", undefined, controller.signal).then(({ payload, etag }) => {
       if (controller.signal.aborted) return;
       const data = { ...payload.data, etag: etag ?? payload.data.etag };
-      setSettings(data); setForm({ contactEmail: data.contactEmail, phone: data.phone, whatsappNumber: data.whatsappNumber, address: data.address, socialLinks: data.socialLinks });
+      setSettings(data); setForm({ contactEmail: data.contactEmail, phone: data.phone, whatsappNumber: data.whatsappNumber, address: data.address, socialLinks: data.socialLinks, featuredPropertyCount: data.featuredPropertyCount });
       setSettingsError(""); setFieldErrors({});
     }).catch(caught => { if (!controller.signal.aborted) setSettingsError(settingsMessage(caught)); });
     return () => controller.abort();
@@ -58,6 +58,7 @@ export function AdministrationSettings() {
     if (!phone.test(form.phone)) errors.phone = "Use international format, for example +2348012345678.";
     if (!phone.test(form.whatsappNumber)) errors.whatsappNumber = "Use international format, for example +2348012345678.";
     if (!form.address.trim() || form.address.length > 300) errors.address = "Enter an address of 1–300 characters.";
+    if (!Number.isInteger(form.featuredPropertyCount) || form.featuredPropertyCount < 0 || form.featuredPropertyCount > 6) errors.featuredPropertyCount = "Choose a number from 0 to 6.";
     for (const [index, link] of form.socialLinks.entries()) {
       if (!link.label.trim() || link.label.length > 40) errors[`socialLinks.${index}.label`] = "Enter a label of 1–40 characters.";
       try { const url = new URL(link.url); if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) throw new Error(); }
@@ -69,8 +70,8 @@ export function AdministrationSettings() {
     try {
       const { payload, etag } = await adminRequest<{ data: Settings }>("/api/v1/admin/settings", { method: "PATCH", body: { ...form, socialLinks: form.socialLinks.map(item => ({ label: item.label.trim(), url: item.url.trim() })) }, etag: settings.etag });
       const data = { ...payload.data, etag: etag ?? payload.data.etag };
-      setSettings(data); setForm({ contactEmail: data.contactEmail, phone: data.phone, whatsappNumber: data.whatsappNumber, address: data.address, socialLinks: data.socialLinks });
-      setNotice("Agency contact settings saved. The public Contact page uses the updated values.");
+      setSettings(data); setForm({ contactEmail: data.contactEmail, phone: data.phone, whatsappNumber: data.whatsappNumber, address: data.address, socialLinks: data.socialLinks, featuredPropertyCount: data.featuredPropertyCount });
+      setNotice("Settings saved. The homepage and Contact page use the updated values.");
     } catch (caught) {
       setSettingsError(settingsMessage(caught));
       if (caught instanceof AdminRequestError) setFieldErrors(Object.fromEntries(caught.fields.map(item => [item.path, item.message])));
@@ -94,12 +95,13 @@ export function AdministrationSettings() {
     finally { busy.current = false; setPending(false); }
   }
   return <>{confirmation.element}<ToastNotice message={notice} onDismiss={() => setNotice("")} />
-    <div className="admin-page-heading"><div><p className="admin-eyebrow">PUBLIC INFORMATION</p><h1>Settings</h1><p>Manage agency contact details and the amenity catalogue.</p></div></div>
-    <div className="staff-settings-grid"><section className="admin-card"><h2>Agency contact</h2><p>These values appear on the public Contact page. Branding and the concept notice are fixed.</p>
+    <div className="admin-page-heading"><div><p className="admin-eyebrow">PUBLIC INFORMATION</p><h1>Settings</h1><p>Manage homepage featured properties, agency contact details and amenities.</p></div></div>
+    <div className="staff-settings-grid"><section className="admin-card"><h2>Website settings</h2><p>Contact details appear on the public Contact page. The featured count controls how many selected properties appear on the homepage. Branding and the concept notice are fixed.</p>
       {settingsError && <p className="admin-alert error" role="alert">{settingsError}</p>}
       {!settings ? <button className="admin-button secondary" type="button" onClick={() => setSettingsRevision(value => value + 1)}>Retry loading</button> : <form className="admin-form staff-form" onSubmit={event => void save(event)}>
         {([ ["contactEmail", "Contact email", "email"], ["phone", "Agency phone", "tel"], ["whatsappNumber", "WhatsApp number", "tel"] ] as const).map(([key, label, type]) => <div className="admin-field" key={key}><label htmlFor={`settings-${key}`}>{label}</label><input id={`settings-${key}`} type={type} required maxLength={key === "contactEmail" ? 254 : 16} value={form[key]} aria-invalid={!!fieldErrors[key]} onChange={event => updateForm(key, event.target.value)} />{fieldErrors[key] && <small className="admin-field-error">{fieldErrors[key]}</small>}</div>)}
         <div className="admin-field"><label htmlFor="settings-address">Agency address</label><textarea id="settings-address" required maxLength={300} value={form.address} aria-invalid={!!fieldErrors.address} onChange={event => updateForm("address", event.target.value)} />{fieldErrors.address && <small className="admin-field-error">{fieldErrors.address}</small>}</div>
+        <div className="admin-field"><label htmlFor="settings-featured-count">Featured properties on homepage</label><select id="settings-featured-count" value={form.featuredPropertyCount} aria-invalid={!!fieldErrors.featuredPropertyCount} onChange={event => updateForm("featuredPropertyCount", Number(event.target.value))}>{Array.from({ length: 7 }, (_, count) => <option key={count} value={count}>{count}</option>)}</select><small>Choose 0 to hide the featured collection. Up to six selected properties can appear.</small>{fieldErrors.featuredPropertyCount && <small className="admin-field-error">{fieldErrors.featuredPropertyCount}</small>}</div>
         <fieldset className="staff-social-links"><legend>Social links</legend>{fieldErrors.socialLinks && <p className="admin-field-error">{fieldErrors.socialLinks}</p>}{form.socialLinks.map((link, index) => <div className="staff-social-row" key={index}><div className="admin-field"><label htmlFor={`social-label-${index}`}>Label</label><input id={`social-label-${index}`} maxLength={40} value={link.label} onChange={event => social(index, "label", event.target.value)} />{fieldErrors[`socialLinks.${index}.label`] && <small className="admin-field-error">{fieldErrors[`socialLinks.${index}.label`]}</small>}</div><div className="admin-field"><label htmlFor={`social-url-${index}`}>URL</label><input id={`social-url-${index}`} type="url" maxLength={2048} value={link.url} onChange={event => social(index, "url", event.target.value)} />{fieldErrors[`socialLinks.${index}.url`] && <small className="admin-field-error">{fieldErrors[`socialLinks.${index}.url`]}</small>}</div><button className="admin-button secondary" type="button" disabled={pending} onClick={() => updateForm("socialLinks", form.socialLinks.filter((_, i) => i !== index))}>Remove</button></div>)}
           <button className="admin-button secondary" type="button" disabled={pending || form.socialLinks.length >= 10} onClick={() => updateForm("socialLinks", [...form.socialLinks, { label: "", url: "" }])}>Add social link</button></fieldset>
         <div className="admin-actions"><button className="admin-button" type="submit" disabled={pending}>{pending ? "Saving…" : "Save settings"}</button><button className="admin-button secondary" type="button" disabled={pending} onClick={() => setSettingsRevision(value => value + 1)}>Reload latest</button></div></form>}

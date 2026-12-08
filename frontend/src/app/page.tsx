@@ -18,6 +18,15 @@ type Discovery = { data: Card[]; pagination: { total: number } };
 type HomeProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 type Result = { data: Card[]; status: "ok" | "error" };
 
+async function featuredCount(): Promise<number> {
+  try {
+    const response = await fetchDiscovery("settings");
+    if (!response.ok) return 0;
+    const payload = await response.json() as { data: { featuredPropertyCount: number } };
+    return payload.data.featuredPropertyCount;
+  } catch { return 0; }
+}
+
 async function listings(params: URLSearchParams): Promise<Result> {
   try {
     const response = await fetchDiscovery("search", params);
@@ -40,11 +49,12 @@ async function HomeContent({ searchParams }: HomeProps) {
   }
   const hasSearch = scalarFilters.some(key => typeof search[key] === "string" && !!search[key]);
   const featuredParams = new URLSearchParams({ page: "1", pageSize: "12", featuredOnly: "true" });
-  const [recent, featured] = await Promise.all([listings(query), listings(featuredParams)]);
+  const [recent, featured, count] = await Promise.all([listings(query), listings(featuredParams), featuredCount()]);
   const recentHomes = recent.data.slice(0, 8);
+  const featuredHomes = featured.data.slice(0, count);
 
   return <>
-    <SiteHeader featured={featured.data.length > 0} />
+    <SiteHeader featured={featuredHomes.length > 0} />
     <main>
       <section className="hero" aria-labelledby="hero-title">
         <Image className="hero-photo" src="/images/hero-arches.webp" alt="Architectural inspiration for Ikoyi, Lagos: a modern stone residence framed by three nested arches." fill priority sizes="100vw" />
@@ -64,9 +74,9 @@ async function HomeContent({ searchParams }: HomeProps) {
         <PropertySearch initial={search} />
       </section>
 
-      {featured.data.length > 0 && <section className="section collection-section" id="featured" aria-labelledby="featured-title">
-        <div className="section-heading"><div><p className="eyebrow">Selected for you</p><h2 id="featured-title">The <em>featured</em> collection</h2></div><span className="section-count">0{featured.data.length} <i>/</i> 06</span></div>
-        <PropertyGrid properties={featured.data.slice(0, 6)} variant="featured" />
+      {featuredHomes.length > 0 && <section className="section collection-section" id="featured" aria-labelledby="featured-title">
+        <div className="section-heading"><div><p className="eyebrow">Selected for you</p><h2 id="featured-title">The <em>featured</em> collection</h2></div><span className="section-count">0{featuredHomes.length} <i>/</i> 0{count}</span></div>
+        <PropertyGrid properties={featuredHomes} variant="featured" />
       </section>}
 
       <section className="section recent-section" aria-labelledby="recent-title">

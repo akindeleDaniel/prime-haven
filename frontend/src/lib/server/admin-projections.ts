@@ -15,10 +15,11 @@ export function adminProjection(value: unknown, kind: "agents" | "settings" | "a
   if (keys.some(key => !["string", "boolean"].includes(typeof value[key]) && value[key] !== null)) return null;
   const result = pick(value, keys);
   if (kind === "settings") {
+    if (typeof value.featuredPropertyCount !== "number" || !Number.isInteger(value.featuredPropertyCount) || value.featuredPropertyCount < 0 || value.featuredPropertyCount > 6) return null;
     if (!Array.isArray(value.socialLinks) || value.socialLinks.length > 10) return null;
     const socialLinks = value.socialLinks.map(link => object(link) && typeof link.label === "string" && typeof link.url === "string" ? pick(link, ["label", "url"]) : null);
     if (socialLinks.includes(null)) return null;
-    return { ...result, socialLinks };
+    return { ...result, featuredPropertyCount: value.featuredPropertyCount, socialLinks };
   }
   return result;
 }

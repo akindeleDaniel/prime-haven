@@ -2,7 +2,7 @@ import "dotenv/config";
 import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { once } from "node:events";
 import { prisma, createDatabaseClient } from "../src/db/prisma.js";
@@ -43,7 +43,7 @@ before(async () => {
   assert.match(schema, /^discovery_test_[a-f0-9]{16}$/);
   await prisma.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`); created = true;
   url.searchParams.set("schema", schema); db = createDatabaseClient(url.toString());
-  for (const migration of ["20261127010000_auth_foundation", "20261127020000_agent_invitations", "20261128010000_password_recovery", "20261128020000_property_drafts", "20261128030000_property_images", "20261128040000_property_moderation", "20261128050000_public_discovery", "20261129010000_inquiries", "20261129020000_administration", "20261129030000_inquiry_privacy", "20261130010000_backend_stabilization"]) {
+  for (const migration of (await readdir("prisma/migrations")).filter(name => /^\d/.test(name)).sort()) {
     const sql = await readFile(`prisma/migrations/${migration}/migration.sql`, "utf8");
     for (const statement of sql.split(";").filter(value => value.trim())) await db.$executeRawUnsafe(statement);
   }
@@ -118,6 +118,7 @@ test("keyword and location searches treat wildcard and SQL-like text literally",
 });
 test("featured discovery returns zero to six eligible cards and never increases search page size", async () => {
   const featured = await service.search(query({ featuredOnly: "true" })); assert.equal(featured.data.length, 6); assert.equal(featured.pagination.total, 6);
+  assert.deepEqual(featured.data.map(row => row.id), ids.slice(0, 6).reverse());
   assert(featured.data.every(row => row.featured)); assert.equal((await service.search(query({ featuredOnly: "true", page: "2" }))).data.length, 0);
   // Defensive read cap also holds if out-of-band maintenance violates the future badge writer invariant.
   await db.property.update({ where: { id: ids[6] }, data: { featured: true, featuredAt: new Date() } });
@@ -125,6 +126,12 @@ test("featured discovery returns zero to six eligible cards and never increases 
   await db.property.updateMany({ where: { featured: true }, data: { featured: false, featuredAt: null } });
   assert.equal((await service.search(query({ featuredOnly: "true" }))).data.length, 0);
   await db.property.updateMany({ where: { id: { in: ids.slice(0, 6) } }, data: { featured: true, featuredAt: new Date() } });
+});
+test("unavailable selected properties disappear from public featured discovery", async () => {
+  const id = ids[0]!;
+  await db.property.update({ where: { id }, data: { status: "CLOSED", featured: false, featuredAt: null } });
+  assert(!(await service.search(query({ featuredOnly: "true" }))).data.some(row => row.id === id));
+  await db.property.update({ where: { id }, data: { status: "PUBLISHED", featured: true, featuredAt: new Date() } });
 });
 test("public projections omit hidden addresses, internal image IDs and agent security information", async () => {
   const row = await db.property.findUniqueOrThrow({ where: { id: ids[0] } });
@@ -172,7 +179,7 @@ test("supporting similar, amenity labels, sitemap and settings queries stay boun
   await assert.rejects(service.settings(), denied(503));
   await db.siteSettings.create({ data: { contactEmail: "fictional@example.test", phone: "+2348000000002", whatsappNumber: "+2348000000002", address: "Fictional agency address", updatedById: ownerId,
     socialLinks: [{ label: "Website", url: "https://example.test" }] } });
-  const settings = await service.settings(); assert(!("updatedById" in settings)); assert.equal(settings.socialLinks.length, 1);
+  const settings = await service.settings(); assert(!("updatedById" in settings)); assert.equal(settings.socialLinks.length, 1); assert.equal(settings.featuredPropertyCount, 6);
   await db.siteSettings.update({ where: { id: 1 }, data: { socialLinks: [{ label: "Unsafe", url: "javascript:alert(1)" }] } });
   await assert.rejects(service.settings(), denied(503));
   await db.siteSettings.delete({ where: { id: 1 } });

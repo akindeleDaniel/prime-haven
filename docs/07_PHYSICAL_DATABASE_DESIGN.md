@@ -16,7 +16,7 @@ Inspection found Prisma configuration/adapter, an empty domain schema and the em
 
 Use UUID IDs/FKs, timestamptz UTC instants, createdAt defaults and service/Prisma updatedAt; whole-naira BigInt, numeric(12,2) areas and safe string serialization at JSON boundaries. Text is validated/bounded and rendered as plain text. All 36 Nigerian states plus FCT remain supported. Identity/timestamp/lock metadata are implementation support, not product additions.
 
-Remove PropertyRevision and linked image/amenity/status/base snapshots/copy/retention/index machinery, unread state, strict visitor markers, stored imageCount and privileged counter functions, AccountSecurityGuard stored count, delivery-attempt history and elaborate workers. No mutable branding/notice/banner/Featured display-count setting. DOC-02 records superseded decisions; earlier proposals are not active approval.
+Remove PropertyRevision and linked image/amenity/status/base snapshots/copy/retention/index machinery, unread state, strict visitor markers, stored imageCount and privileged counter functions, AccountSecurityGuard stored count, delivery-attempt history and elaborate workers. No mutable branding/notice/banner setting. The owner subsequently authorized a bounded Featured homepage display count on 8 December 2026. DOC-02 records superseded decisions; earlier proposals are not active approval.
 
 ## 2. Proposed model catalogue
 
@@ -139,7 +139,7 @@ Event id identifies the event; subjectReference preserves historical entity iden
 
 ### 2.14 SiteSettings and PropertyViewAggregate
 
-SiteSettings: singleton integer PK id=1, contactEmail/phone/whatsappNumber/address text, nullable validated socialLinks JSON, updatedById nullable UUID User RESTRICT, updatedAt. Validate bounded shape/URLs, reject unknown fields/unsafe schemes. Seed approved sample contacts; null updater only bootstrap. Missing settings is configuration failure, not permission to invent contacts. Fixed branding/name/tagline/notice are application content, not mutable settings; no featured count/banner or amenity FK.
+SiteSettings: singleton integer PK id=1, contactEmail/phone/whatsappNumber/address text, nullable validated socialLinks JSON, featuredPropertyCount integer default 6 with CHECK 0–6, updatedById nullable UUID User RESTRICT, updatedAt. Validate bounded shape/URLs, reject unknown fields/unsafe schemes. Seed approved sample contacts; null updater only bootstrap. Missing settings is configuration failure, not permission to invent contacts. Fixed branding/name/tagline/notice are application content, not mutable settings; no banner or amenity FK.
 
 PropertyViewAggregate: propertyId UUID PK/FK CASCADE, viewCount non-negative BigInt, updatedAt. Zero/one row per property; atomic upsert handles first/increment races. Eligible public views only; browser session repeat prevention, no caller-supplied total. No visitor markers/fingerprints/tracking identity or exact dedup promise. Storage failures must not break the page; counts remain approximate.
 

@@ -4,6 +4,8 @@ Status: REV-001–REV-038 approved by the product owner; documentation synchroni
 
 The status and date above describe the original scope review. The owner added REV-039 on 3 December 2026 as a later, active revision.
 
+On 8 December 2026, the owner explicitly requested a configurable homepage Featured display count of 0–6. This supersedes only the no-display-count portion of REV-006 and REV-022. The global limit of six selected eligible properties, administrator-only selection, and automatic removal on ineligibility remain active. The historical REV entries below are retained as originally approved.
+
 ## Authority and context
 This consolidates the Stage 1 decision record and subsequent explicit approvals in the scope review. Where a REV decision conflicts with FRS v1.2 or older planning/design decisions, the latest approved REV decision supersedes the older requirement. Preserve all unchanged requirements. Maintain historical source material and record supersession; do not rewrite history or add new features. This is not a complete replacement FRS or an authorization to implement code.
 

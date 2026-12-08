@@ -4,9 +4,10 @@ import { resourceEtag } from "./common.js";
 export const fictionalSettings = {
   contactEmail: "hello@primehaven.example", phone: "+2340000000000", whatsappNumber: "+2340000000000",
   address: "12 Concept Avenue, Fictional District, Lagos. Concept project: listings are fictional", socialLinks: [],
+  featuredPropertyCount: 6,
 };
-export function settingsProjection(row: { contactEmail: string; phone: string; whatsappNumber: string; address: string; socialLinks: unknown; updatedAt: Date; updatedById: string | null; version: number }) {
-  const data = settingsSchema.parse({ contactEmail: row.contactEmail, phone: row.phone, whatsappNumber: row.whatsappNumber, address: row.address, socialLinks: row.socialLinks ?? [] });
+export function settingsProjection(row: { contactEmail: string; phone: string; whatsappNumber: string; address: string; socialLinks: unknown; featuredPropertyCount: number; updatedAt: Date; updatedById: string | null; version: number }) {
+  const data = settingsSchema.parse({ contactEmail: row.contactEmail, phone: row.phone, whatsappNumber: row.whatsappNumber, address: row.address, socialLinks: row.socialLinks ?? [], featuredPropertyCount: row.featuredPropertyCount });
   return { ...data, updatedAt: row.updatedAt, updatedById: row.updatedById, etag: resourceEtag("settings", row.version) };
 }
 // Controlled local initialization only; never replace existing owner configuration.

@@ -304,6 +304,6 @@ The owner-approved [consolidated record](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md
 | Retention text left message/notes/delivery unresolved | Identifying content included; REV-019 |
 | OPEN-007 outbox/worker choice | Simple persisted manual retry; REV-036 |
 | Strict visitor markers, image counters/privileged triggers, revision/attempt history | Remove/simplify using atomic counts and parent-locked validation; accepted technical corrections |
-| Featured display-count setting, unread, autosave, admin reset, CSV/banner | Fixed selection cap; manual Draft; self-service reset; deferred CSV/banner; REV-006, REV-010, REV-015, REV-020, REV-021, REV-022 |
+| Featured display-count setting, unread, autosave, admin reset, CSV/banner | Fixed selection cap; manual Draft; self-service reset; deferred CSV/banner; REV-006, REV-010, REV-015, REV-020, REV-021, REV-022. The owner subsequently authorized a 0–6 Featured homepage display count on 8 December 2026; the other deferrals remain. |
 
 DOC-03 maps every REV to active FRS and tasks. PH-DESIGN-001 covers both DOC-06 and DOC-07; PH-DESIGN-002 is API contracts, PH-DESIGN-003 workflows and PH-DESIGN-004 security. Do not reuse earlier conversation aliases for these tasks. No scope decision remains awaiting product approval; technical validation is not claimed complete.

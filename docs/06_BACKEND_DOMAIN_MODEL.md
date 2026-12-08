@@ -103,7 +103,7 @@ Keep event identity separate from subject identity: stable non-PII subject refer
 
 ### 2.10 SiteSettings and aggregate views
 
-One effective SiteSettings row stores mutable contact email, phone, WhatsApp, agency address and validated social links, with updater/time. Branding/name/tagline/concept notice are fixed application content; no featured display-count or banner field. Amenities have their own table.
+One effective SiteSettings row stores mutable contact email, phone, WhatsApp, agency address, validated social links and featured homepage display count (0–6, default 6), with updater/time. Branding/name/tagline/concept notice are fixed application content; no banner field. Amenities have their own table.
 
 PropertyViewAggregate is zero or one row per property with non-negative count/time. Browser session storage suppresses repeat increments, backend increments atomically for eligible public properties. Treat as approximate; storage loss/disabled JavaScript/storage and deliberate requests affect accuracy. No fingerprints, strict visitor guarantee or dedicated visitor markers.
 

@@ -70,7 +70,7 @@ All rows below are product-owner approvals from the consolidated record. Enginee
 | REV-003 | 4.5 | FR-LST-003, FR-PUB-003 | Visible captions |
 | REV-004 | 4.5, 10 | FR-LST-003, NFR-A11Y-001 | Meaningful alt/caption default |
 | REV-005 | 5.5, 6.4 | FR-LST-009 | Authorized private preview |
-| REV-006 | 4.10 | FR-LST-006 | Global 0-6 selection; no display setting |
+| REV-006 | 4.10 | FR-LST-006 | Global 0-6 selection; historical no-display-setting decision superseded by 8 December 2026 owner request for a 0-6 homepage display count |
 | REV-007 | 5.7-5.8 | FR-INQ-001, FR-INQ-004 | Required inquiry email |
 | REV-008 | 4.8, 7.2 | FR-LST-007 | One listing review workflow; administrator direct edit superseded by REV-039 |
 | REV-009 | 4.8, 4.10 | FR-LST-006, FR-LST-007 | Separate Verified/material-change reset |

@@ -86,12 +86,20 @@ test("administration requires a live Administrator; agent roster is bounded and 
 test("settings initialization is concurrent, idempotent, fictional and does not overwrite configuration", async () => {
   await assert.rejects(service.settings(...args(admin)), denied(503));
   const results = await Promise.all([initializeFictionalSettings(db), initializeFictionalSettings(db)]); assert.equal(results.filter(row => row.created).length, 1);
-  const initial = await service.settings(...args(admin)); assert.equal(initial.contactEmail, "hello@primehaven.example");
+  const initial = await service.settings(...args(admin)); assert.equal(initial.contactEmail, "hello@primehaven.example"); assert.equal(initial.featuredPropertyCount, 6);
   const updates = await Promise.allSettled([service.updateSettings(...args(admin), { contactEmail: "agency@example.test" }, initial.etag), service.updateSettings(...args(admin2), { phone: "+2348000000009" }, initial.etag)]);
   assert.equal(updates.filter(row => row.status === "fulfilled").length, 1); assert(updates.some(row => row.status === "rejected" && denied(412)(row.reason)));
   const current = await service.settings(...args(admin)); await initializeFictionalSettings(db); assert.deepEqual(await service.settings(...args(admin)), current);
-  await assert.rejects(service.updateSettings(...args(admin), { agencyName: "Unapproved" }, current.etag), denied(400));
-  for (const input of [{ socialLinks: [{ label: "Test", url: "javascript:alert(1)" }] }, {}]) await assert.rejects(service.updateSettings(...args(admin), input, current.etag), denied(422));
+  const configured = await service.updateSettings(...args(admin), { featuredPropertyCount: 3 }, current.etag);
+  assert.equal(configured.featuredPropertyCount, 3);
+  assert.equal((await new PublicDiscoveryService(db).settings()).featuredPropertyCount, 3);
+  await assert.rejects(service.updateSettings(...args(agent), { featuredPropertyCount: 0 }, configured.etag), denied(403));
+  for (const count of [-1, 7, 1.5, "3"]) await assert.rejects(service.updateSettings(...args(admin), { featuredPropertyCount: count }, configured.etag), denied(422));
+  const hidden = await service.updateSettings(...args(admin), { featuredPropertyCount: 0 }, configured.etag);
+  assert.equal((await new PublicDiscoveryService(db).settings()).featuredPropertyCount, 0);
+  const restored = await service.updateSettings(...args(admin), { featuredPropertyCount: 6 }, hidden.etag);
+  await assert.rejects(service.updateSettings(...args(admin), { agencyName: "Unapproved" }, restored.etag), denied(400));
+  for (const input of [{ socialLinks: [{ label: "Test", url: "javascript:alert(1)" }] }, {}]) await assert.rejects(service.updateSettings(...args(admin), input, restored.etag), denied(422));
   assert.equal((await request("/public/settings")).status, 200);
 });
 
@@ -142,6 +150,21 @@ test("Featured cap is globally serialized across administrators and Verified rem
   const verified = await properties.badges(...args(admin), draft.id, { verified: true }, draft.etag); assert(verified.verified); assert(!verified.featured);
   await assert.rejects(properties.badges(...args(agent), draft.id, { verified: true }, verified.etag), denied(403));
   await assert.rejects(properties.badges(...args(admin), draft.id, { verified: false }, draft.etag), denied(412));
+});
+test("featuring and unfeaturing change only placement metadata and record the actor", async () => {
+  const selected = await db.property.findFirstOrThrow({ where: { featured: true } });
+  const previous = await properties.adminRead(...args(admin), selected.id);
+  const removed = await properties.badges(...args(admin), selected.id, { featured: false }, previous.etag);
+  assert.equal(removed.status, previous.status); assert.equal(removed.verified, previous.verified); assert.equal(removed.content.title, previous.content.title);
+  assert.equal(removed.featured, false); assert.equal(removed.featuredAt, null);
+  const restored = await properties.badges(...args(admin), selected.id, { featured: true }, removed.etag);
+  assert.equal(restored.status, previous.status); assert.equal(restored.verified, previous.verified); assert.equal(restored.content.title, previous.content.title);
+  assert.equal(restored.featured, true);
+  const events = await db.auditLog.findMany({ where: { propertyId: selected.id, action: "PROPERTY_BADGES_CHANGED" }, orderBy: { createdAt: "desc" }, take: 2 });
+  assert.equal(events.length, 2); assert(events.every(event => event.actorId === admin.user.id));
+  assert(events.some(event => event.summary.includes("Featured true -> false")));
+  assert(events.some(event => event.summary.includes("Featured false -> true")));
+  await assert.rejects(properties.badges(...args(agent), selected.id, { featured: false }, restored.etag), denied(403));
 });
 
 test("administrator content edits have no route and cannot use agent or image writes", async () => {

@@ -326,6 +326,7 @@ model PropertyViewAggregate {
 model SiteSettings {
   version Int @default(1)
   id Int @id @default(1)
+  featuredPropertyCount Int @default(6)
   contactEmail String
   phone String
   whatsappNumber String

@@ -37,6 +37,7 @@ export function parseSlug(input: unknown) {
   return result.data;
 }
 export const settingsSchema = z.strictObject({
+  featuredPropertyCount: z.number().int().min(0).max(6),
   contactEmail: z.string().max(254).email(), phone: z.string().regex(/^\+[1-9]\d{7,14}$/),
   whatsappNumber: z.string().regex(/^\+[1-9]\d{7,14}$/), address: z.string().trim().min(1).max(300),
   socialLinks: z.array(z.strictObject({ label: z.string().trim().min(1).max(40), url: z.string().max(2048).url().refine(value => {

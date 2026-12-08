@@ -125,7 +125,7 @@ A listing can be submitted only when all required fields are valid, it has at le
 ### 4.10 Verified and Featured
 Only administrators set Verified or Featured. Verified represents simulated additional agency checks, separate from publication approval, and is not an independent valuation or title guarantee. Record verifier and time; clear all current verification metadata when removing the badge. Material price, purpose, property type or location changes require reverification, including edits submitted by agents.
 
-Select zero to six eligible public listings globally as Featured. Display all selected eligible listings; hide the section at zero. Unfeature a listing before selecting a seventh. There is no configurable display-count setting. Clear Featured when returning to review and whenever a listing becomes ineligible; enforce the cap under concurrent administration.
+Select zero to six eligible public listings globally as Featured. Administrators configure how many selected properties appear on the homepage, from zero to six; show the first eligible selections in stable publication-date and ID order, up to that count. Hide the section when the configured count is zero or no eligible selections remain. Unfeature a listing before selecting a seventh. Clear Featured when returning to review and whenever a listing becomes ineligible; enforce the cap under concurrent administration. Featuring and unfeaturing do not change verification, publication status or listing content.
 
 ### 4.11 Deletion and archiving
 Only a Draft that has never been published and has no dependent business records (including inquiries) qualifies for permanent deletion by its owner or an administrator. All others use archival. Images and audit records alone must not prevent eligible deletion: remove attachment metadata, schedule recoverable external cleanup and preserve relevant non-identifying audit references. Do not add lifetime inquiry tracking solely to decide deletion eligibility.
@@ -228,7 +228,7 @@ Pending Review listings appear oldest by latest submission time first. Administr
 View all inquiries, including general contact messages. Filter by agent, listing, status and date. CSV export is deferred.
 
 ### 7.4 Site settings
-Administrators configure contact email, phone, WhatsApp, address, social links and amenities. Agency name, tagline, branding and exact fictional notice are fixed content. No featured display-count setting; site-wide announcement banner is deferred.
+Administrators configure contact email, phone, WhatsApp, address, social links, featured homepage count (0–6) and amenities. Agency name, tagline, branding and exact fictional notice are fixed content. The site-wide announcement banner is deferred.
 
 ### 7.5 Audit log
 Record significant agent/account security, listing status/edit/moderation, verification/Featured, reassignment, inquiry status/deletion and settings events. Store actor where applicable, action, stable non-identifying affected-record reference, concise summary and time. Do not store full version history, inquiry text/contact data, private note bodies, hidden addresses, credentials or tokens. Retain at least 12 months; users cannot edit/delete entries. Administrators can browse/filter. Preserve historical audit subject references after eligible entity deletion.

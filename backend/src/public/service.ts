@@ -118,9 +118,9 @@ export class PublicDiscoveryService {
     }, snapshot);
   }
   async settings() {
-    const row = await this.db.siteSettings.findUnique({ where: { id: 1 }, select: { contactEmail: true, phone: true,
+    const row = await this.db.siteSettings.findUnique({ where: { id: 1 }, select: { contactEmail: true, phone: true, featuredPropertyCount: true,
       whatsappNumber: true, address: true, socialLinks: true, updatedAt: true } });
-    const parsed = settingsSchema.safeParse(row && { contactEmail: row.contactEmail, phone: row.phone, whatsappNumber: row.whatsappNumber,
+    const parsed = settingsSchema.safeParse(row && { contactEmail: row.contactEmail, phone: row.phone, whatsappNumber: row.whatsappNumber, featuredPropertyCount: row.featuredPropertyCount,
       address: row.address, socialLinks: row.socialLinks ?? [] });
     if (!row || !parsed.success) throw new ApiError(503, "SETTINGS_UNAVAILABLE", "Website settings are unavailable.");
     return { ...parsed.data, updatedAt: row.updatedAt };
