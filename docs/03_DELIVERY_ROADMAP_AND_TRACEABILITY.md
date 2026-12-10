@@ -8,6 +8,8 @@
 
 [DOC-05](05_MASTER_IMPLEMENTATION_ROADMAP.md) is the sole task/phase/status register. This file owns requirement IDs, REV coverage and planned verification. Preserve previous requirement IDs; update their meaning only for explicit approved supersession. Retired revision/unread/CSV/banner mechanisms have no active implementation tasks.
 
+The 10 December 2026 owner approval selects separate Vercel Hobby frontend/Express projects, Neon Free PostgreSQL, signed browser-to-Cloudinary image bytes under the unchanged 5,000,000-byte security contract, daily scheduled maintenance and zero hosting spend. Task 01 covers only the serverless entry and pooled-runtime/direct-migration foundation. Upload, shared abuse controls, email lifecycle and maintenance scheduling remain separate work; DOC-05 tracks their status.
+
 Canonical sequence: foundations -> domain/API/workflow/security design -> backend -> frontend -> integration -> quality -> release. API/workflow/security design can progress while deployment validation remains pending. Task-level dependencies in DOC-05 control execution; no automatic next task.
 
 PH-DESIGN-001 covers DOC-06/07. PH-DESIGN-002 means API contracts; PH-DESIGN-003 means workflows; PH-DESIGN-004 means security. Future Prisma implementation is PH-DATA-001. Prior conflicting labels and original phase numbering remain only in history.
@@ -25,7 +27,7 @@ FR-PUB/AGT/ADM/LST/INQ/AUTH/DATA identify functional requirements. NFR-SEC/PERF/
 | FR-PUB-005 | Approximate session views without visitor-marker persistence; 5.4 | PH-PUBLIC-001, PH-PUBLIC-002 | Browser repeat prevention and concurrent atomic increments |
 | FR-LST-001 | Fields/address privacy/type-specific completeness; 4.1-4.3 | PH-LIST-001 | Partial Draft versus submission, conditional/type-change tests |
 | FR-LST-002 | Unique reference/first-publication slug/date stability; 4.4, 4.8 | PH-LIST-001 | Concurrent creation and publication/edit/republication checks |
-| FR-LST-003 | Image content/type/5,000,000 bytes/count/cover/caption/alt/signing/ownership/cleanup; 4.5, 9.4 | PH-LIST-001 | Boundary/corrupt/spoofed upload, cross-owner, orphan and concurrent gallery/cleanup tests |
+| FR-LST-003 | Image content/type/5,000,000 bytes/count/cover/caption/alt/signing/ownership/cleanup; 4.5, 9.4 | PH-LIST-001; approved direct Cloudinary transfer remains a later migration task | Boundary/corrupt/spoofed upload, signed capability, cross-owner, orphan and concurrent gallery/cleanup tests |
 | FR-LST-004 | Allowed transitions and stale-write protection; 4.6-4.8 | PH-LIST-001, PH-ADMIN-001 | Transition matrix and competing edit/approve/reassign tests |
 | FR-LST-005 | Submit complete content + 3-15 verified images/cover; 4.9 | PH-LIST-001, PH-AGENT-002 | Missing-requirements response and atomic submission tests |
 | FR-LST-006 | Admin-only Verified and global 0-6 Featured; 4.10 | PH-ADMIN-001, PH-ADMIN-002 | Role, cross-field metadata, seventh-selection race, zero/eligibility tests |
@@ -52,7 +54,7 @@ FR-PUB/AGT/ADM/LST/INQ/AUTH/DATA identify functional requirements. NFR-SEC/PERF/
 | NFR-SEC-005 | 24-month contact/text/note/delivery anonymisation, verified deletion; 9.6 | PH-INQ-001 | Cleanup/send/reassignment/restore races and non-identifying audit |
 | NFR-OPS-001 | Independent backups and tested restoration; 10 | PH-SETUP-003, PH-TEST-002 | Dated restore drill, access restrictions, privacy/notification reconciliation |
 | NFR-OPS-002 | Errors/logs without PII/secrets; 10 | PH-BE-001, PH-SEC-001 | Sanitized logs/provider errors; recovery visibility |
-| NFR-OPS-003 | Low-cost hosting, verified limitations/no purchase; 10 | PH-SETUP-001, PH-SETUP-002, PH-SETUP-003, PH-RELEASE-001 | Dated provider evidence and explicit purchase approval if needed |
+| NFR-OPS-003 | Zero hosting spend on approved Vercel Hobby/Neon Free; verified limitations; 10 | Task 01 foundation, PH-SETUP-001, PH-SETUP-002, PH-SETUP-003, PH-RELEASE-001 | Dated eligibility/usage evidence for both Vercel projects and Neon; no paid fallback |
 | NFR-PERF-001 | LCP <=2.5s, Lighthouse mobile >=90, initial ~1MB; 10 | PH-TEST-002 | Reproducible mobile/4G method, device, data and cold/warm results |
 | NFR-PERF-002 | 12-result response <=500ms p95; 10 | PH-PUBLIC-001, PH-TEST-002 | Documented dataset/load and end-to-end boundary |
 | NFR-A11Y-001 | WCAG 2.1 AA target, Lighthouse accessibility >=95, mobile/browser support; 10 | PH-FE-001, PH-TEST-002 | 360px, keyboard/screen reader, browser and automated checks |

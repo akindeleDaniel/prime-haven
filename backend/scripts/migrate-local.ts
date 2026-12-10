@@ -18,7 +18,9 @@ try {
     { env: { ...process.env, PGPASSWORD: decodeURIComponent(url.password), PGCONNECT_TIMEOUT: "5" } });
   console.log(`Confirmed local development PostgreSQL; pre-migration backup: ${backup}`);
   await prisma.$disconnect();
-  const result = await execute(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"], { env: process.env });
+  // Never let a deployment migration URL redirect this guarded local command.
+  const result = await execute(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"],
+    { env: { ...process.env, DIRECT_DATABASE_URL: url.toString() } });
   process.stdout.write(result.stdout);
   console.log("Local migration completed without reset.");
 } catch {

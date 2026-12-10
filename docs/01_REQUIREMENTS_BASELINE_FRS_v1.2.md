@@ -12,7 +12,7 @@
 
 This FRS v1.4 retains unchanged v1.2 requirements and applies all REV-001 through REV-039 in [the approved scope record](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md). That record is the explicit approval evidence for these changes. The original source PDF remains unchanged. Git preserves previous tracked versions; the version and changelog in this existing file identify the current baseline. The filename is retained for stable references. Historical statements are not active requirements or proof of earlier approval.
 
-**Interpretation rule:** v1.3 is the active consolidated FRS. The approved scope record supersedes older conflicting requirements; do not infer new approvals from technical proposals. Preserve unchanged requirements. Architecture and ordinary implementation choices belong in DOC-02 and the detailed designs. This documentation update does not authorize implementation.
+**Interpretation rule:** v1.4 is the active consolidated FRS. The approved scope record supersedes older conflicting requirements; do not infer new approvals from technical proposals. Preserve unchanged requirements. Architecture and ordinary implementation choices belong in DOC-02 and the detailed designs. The 10 December 2026 hosting/upload/maintenance decisions are recorded in DOC-02 and the approved scope record; Task 01 authorizes only serverless foundation and database configuration.
 
 ---
 
@@ -274,7 +274,7 @@ Collect minimum necessary data with consent checkbox and privacy policy. Inquiri
 
 The design takes the Nigeria Data Protection Act 2023 into account but, as a concept project, makes no claim of legal compliance. Dependencies are version-pinned and checked for known vulnerabilities.
 
-Approved request path remains DEC-027: browser -> same-origin Next.js BFF -> server-only HTTPS Express -> PostgreSQL. Express authorizes every operation. Detailed cookie forwarding, CSRF and deployed-origin validation remain implementation gates.
+Approved application API request path remains DEC-027: browser -> same-origin Next.js BFF -> server-only HTTPS Express -> PostgreSQL. The owner-approved signed browser-to-Cloudinary image-byte transfer is a narrow exception; Express still authorizes, verifies and finalizes assets. Detailed cookie forwarding, CSRF and deployed-origin validation remain implementation gates.
 
 ## 10. Non-functional requirements
 
@@ -284,7 +284,7 @@ Approved request path remains DEC-027: browser -> same-origin Next.js BFF -> ser
 - **Browser support:** latest two versions of Chrome, Edge, Firefox and Safari; iOS 16+.
 - **Reliability:** custom error pages; inquiry storage must not depend on email delivery.
 - **Backups:** documented backup and restoration strategy; independent database exports outside primary database provider; documented frequency and retention; restore test before production acceptance. Demo proposal: weekly independent export and export before major migrations. Production should use stronger automated daily backups and suitable point-in-time recovery where available.
-- **Hosting cost:** prioritize free/low-cost approved providers; check actual current limitations before deployment; no purchases without owner approval.
+- **Hosting cost:** Vercel Hobby for separate frontend/backend projects and Neon Free for PostgreSQL, within a strictly zero hosting budget; check eligibility and limits before deployment. No purchase is authorized.
 - **Observability:** log server errors without personal data.
 - **Testing:** unit tests for validation schemas and search query builder; API tests proving visitors cannot see non-public listings and agents cannot access other agents' listings; end-to-end tests for search-to-inquiry and agent-create/submit/admin-approve/public-visibility.
 - **Seed data:** approximately 24 fictional listings across at least four cities and every property type, three agents, one administrator and approximately 30 sample inquiries.
@@ -350,3 +350,5 @@ These are planned acceptance checks, not verification evidence.
 | v1.2 | Previous consolidated baseline: retains the approved requirements clarifications recorded in v1.1 and records the approved hosting change: Vercel replaces Cloudflare Workers as the Next.js frontend host; vinext is removed from the deployment direction. Backend, database, ORM, image, email and session decisions remain unchanged. The original v1.0 PDF remains unmodified. |
 | v1.3 | 26 November 2026: applies owner-approved REV-001 through REV-038 and confirmed upload allowlist. Simplifies editing/drafts, accounts, notifications, settings, views and audit; resolves reassignment/emergency deactivation, privacy, deletion, field/image rules and scope exclusions. Retains unchanged requirements and approved stack/BFF; see the consolidated scope record and DOC-03 coverage matrix. |
 | v1.4 | 3 December 2026: applies REV-039, removing administrator direct property content, image and amenity editing at every stage; retains moderation, publication, badges, reassignment and audit controls. |
+
+**10 December 2026 architecture addendum to v1.4:** Separate Vercel Hobby frontend/Express projects and Neon Free supersede Render hosting; signed browser-to-Cloudinary image transfer preserves the 5,000,000-byte and verification requirements; maintenance is scheduled daily; hosting spend is strictly zero. No other functional requirement is changed.

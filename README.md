@@ -2,6 +2,14 @@
 
 Fictional Nigerian property portfolio project. Concept project: listings are fictional.
 
+## Task 01 serverless foundation (awaiting owner review)
+
+The approved deployment uses two Vercel Hobby projects from this repository (`frontend` and `backend` project roots) and Neon Free PostgreSQL. The backend project uses [backend/index.ts](backend/index.ts) as its Express Function entry and [backend/vercel.json](backend/vercel.json) for generated Prisma code inclusion; local `npm run dev` and `npm start` still use `src/server.ts`. Do not deploy or run migrations as part of Task 01.
+
+For a future authorized deployment, set backend `DATABASE_URL` to Neon's pooled PostgreSQL URL and `DIRECT_DATABASE_URL` to its direct URL; Prisma CLI commands select the direct URL. Local PostgreSQL may leave `DIRECT_DATABASE_URL` empty and use its existing `DATABASE_URL`. Keep the URLs and all secrets out of Git. Set frontend `API_BASE_URL` to the backend HTTPS origin and set both apps' `APP_ORIGIN` to the exact frontend HTTPS origin. Match server-only `BFF_SHARED_SECRET` in both projects. Set `AUTH_ALLOW_LOCAL_HTTP=false` in deployed environments. Backend-only email/OTP and Cloudinary settings remain as in the examples; production provider configuration is a later release gate. Native `sharp` tracing, Prisma generation, Function routing and aggregate Neon pool behavior require a deployment/build check in release readiness.
+
+Current image-byte routes still pass through the BFF and cannot handle the full approved 5,000,000-byte limit on Vercel. The owner approved direct signed browser-to-Cloudinary transfer, but its implementation is a separate task. Likewise, current process-local rate limiting, post-response email work and the local retention interval are not serverless-ready; daily scheduled maintenance endpoints are a separate task. Hosting spend is strictly zero.
+
 ## Local authentication slice
 
 Implemented: User/Session models, first-admin initialization, bcrypt hashing, sign-in/out, current user,
@@ -136,7 +144,7 @@ Featured selection is serialized globally at six properties. Permanent deletion 
 
 ### Inquiry privacy and retention
 
-Express runs a bounded retention pass after startup and every 15 minutes while the process is alive (100 inquiries per transaction loop batch, at most ten batches per pass). It uses UTC calendar months, including leap-day clamping. At 24 months, contact/message/preference/title/slug text and note bodies are cleared, unsent notifications are cancelled, claims/errors are removed and safe status/date/property-reference/staff history is retained. Reads and sends enforce the deadline even if the process was asleep; physical cleanup resumes at startup. No paid scheduler or provider operations are required.
+The current local Express listener runs a bounded retention pass after startup and every 15 minutes while the process is alive (100 inquiries per transaction loop batch, at most ten batches per pass). It uses UTC calendar months, including leap-day clamping. At 24 months, contact/message/preference/title/slug text and note bodies are cleared, unsent notifications are cancelled, claims/errors are removed and safe status/date/property-reference/staff history is retained. Reads and sends enforce the deadline even if the process was asleep. Vercel Functions do not run this local interval; the approved daily scheduled invocation remains a separate task.
 
 From `backend`:
 
@@ -163,4 +171,4 @@ The additive backend-stabilization migration is verified in fresh databases. It 
 
 The Prisma 7.10.1 / pg 8.x relation-query overlap warning is traced to the upstream transaction interpreter ([Prisma issue 30925](https://github.com/prisma/orm/issues/30925)); it is not suppressed or patched in node_modules. Keep pg below 9 and verify an upstream fix before upgrading. Existing dependencies are retained because they support runtime, adapter or build/test tooling.
 
-Deployment remains separate: verify HTTPS/origins/cookies, shared abuse limits, runtime versus migration privileges, provider configuration, independent privacy-ledger exports, cleanup execution and recovery. In particular, Vercel's default 4.5 MB request limit cannot carry every approved 5,000,000-byte image. Its [20 MiB body beta](https://vercel.com/changelog/vercel-functions-now-support-request-bodies-up-to-20mib) requires 4 GB performance memory and deployment eligibility/cost review. No plan/provider/architecture change is selected or provisioned here.
+Deployment remains separate: verify HTTPS/origins/cookies, shared abuse limits, runtime versus migration privileges, provider configuration, independent privacy-ledger exports, cleanup execution and recovery. Vercel's default 4.5 MB request limit cannot carry every approved 5,000,000-byte image through the current BFF byte route. The owner-approved direct signed Cloudinary path must be implemented and verified in its own task before deployed image acceptance. No external resource is provisioned here.

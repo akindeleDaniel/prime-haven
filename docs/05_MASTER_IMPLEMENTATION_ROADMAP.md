@@ -2,11 +2,13 @@
 
 **Baseline:** [FRS v1.4](01_REQUIREMENTS_BASELINE_FRS_v1.2.md) and [39 approved REV decisions](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md)
 
-**Updated:** 6 December 2026
+**Updated:** 10 December 2026
 
 **Authority:** Canonical task IDs, dependencies and status. DOC-03 maps requirements to these tasks; it does not maintain another competing phase sequence.
 
 ## 1. Current execution status and evidence
+
+**10 December 2026 — Task 01 serverless foundation, awaiting owner review:** The owner approved separate Vercel Hobby frontend/Express projects, Neon Free PostgreSQL, signed browser-to-Cloudinary image-byte transfer under the existing 5,000,000-byte rules, daily scheduled maintenance and zero hosting spend. Task 01 adds a serverless Express entry and separates pooled runtime from direct Prisma migration connections while retaining local development and schema history. Prisma validation with dummy local/Neon URLs, backend source and focused entry/tool type checks, frontend lint, entry import, pooled-schema guard and direct-migration URL rejection passed. The broad tools/test type check still reports 325 existing auth/admin test/script typing errors, with none in Task 01 files; full regression/build and deployed behavior remain unverified. Direct uploads, persistent rate limiting, email lifecycle and scheduled maintenance invocation are later tasks; current process-local behavior must not be treated as deployment ready.
 
 **6 December 2026 — transactional email provider replacement, awaiting review:** The owner directed a single-provider switch to Resend. The server-only SDK now handles invitations, resets and inquiry notifications through shared branded HTML/plain-text templates; disabled delivery remains the default. Existing persisted inquiry states, guarded retry, token hashing and session revocation remain in force. Password recovery request and completion screens now use existing BFF routes. Development-sender testing and any live delivery remain unapproved and unperformed. Earlier provider notes below describe historical implementation, not current configuration.
 
@@ -16,7 +18,7 @@ The scope audit and earlier implementation slices below are historical evidence.
 |---|---|---|
 | Repository | Git history and working tree inspected | Established; existing untracked documents preserved |
 | PH-SETUP-001 frontend | frontend/src/app, package/config files; initialization commit 250e826 | Scaffold present; local check/acceptance and Vercel deployment evidence not established by this update |
-| PH-SETUP-002 backend | Express app/server/config/health route; commit 2607774 | Foundation present; health is process liveness, not database readiness; Render deployment unverified |
+| PH-SETUP-002 backend | Express app/server/config/health route; commit 2607774; Task 01 Vercel entry/config awaiting review | Foundation present; health is process liveness, not database readiness; Vercel deployment unverified |
 | PH-SETUP-003 database tooling | Existing Prisma adapter and preserved empty initial migration; User/Session slice added 27 November | Local connectivity/additive migration verified for the slice below; independent restore/provider limits remain unverified |
 | PH-SETUP-004 transport | DEC-027; commit a453c8f documents approval | BFF topology approved; implementation and deployed cookie/CSRF evidence pending |
 | PH-DESIGN-001 | DOC-06 and DOC-07 synchronized to scope | Documentation prepared for review; no domain schema/migration implemented |
@@ -148,8 +150,8 @@ Approved REV-001 through REV-038, FRS v1.3 and retained stack/BFF. Audit complet
 | Task | Dependencies | Bounded deliverables and acceptance evidence |
 |---|---|---|
 | PH-SETUP-001 | Existing frontend/repository inspection | Verify local App Router/layouts/dynamic property smoke route, SSR/metadata, build/env handling; when authorized deploy Vercel natively, record URL/date/provider limits and secret-output review. Do not claim complete from scaffold. |
-| PH-SETUP-002 | Existing backend inspection | Verify Express build/start/health/errors/env/logging; when authorized deploy Render and record plan/region/cold starts/HTTPS. Distinguish liveness from readiness. |
-| PH-SETUP-003 | Existing Prisma/migration inspection | Verify connectivity, migration history, connection/pooling limits and safe repeatable commands; independent backup/restore procedure. Preserve applied empty migration. No domain model implementation here. |
+| PH-SETUP-002 | Existing backend inspection | Task 01: Vercel Express entry and separate backend project foundation, retaining local listener. When authorized deploy Vercel Hobby and record plan/region/cold starts/HTTPS/function tracing. Distinguish liveness from readiness. |
+| PH-SETUP-003 | Existing Prisma/migration inspection | Task 01: pooled Neon runtime and direct explicit migration URL, preserving local PostgreSQL/schema history. Later verify Neon connectivity/locks, migration history, connection limits and safe repeatable commands; independent backup/restore procedure. Preserve applied empty migration. |
 | PH-SETUP-004 | DEC-027, PH-DESIGN-002, PH-DESIGN-004 | Implement bounded Next.js BFF routes/server-only transport and error propagation; verify credential/cookie handling, origins, hostile requests and direct Express authorization. No generic proxy. |
 
 Local design can continue while deployment gates remain pending. Do not require paid/custom-domain deployment to finish domain planning; verify actual provider feasibility before release. No purchases without approval.
@@ -213,7 +215,7 @@ Tasks depend on the relevant implementation, but focused verification belongs wi
 
 | Task | Scope / exit evidence |
 |---|---|
-| PH-RELEASE-001 | Authorized Vercel/Render configuration/deployment, verified low-cost limits, HTTPS/origins/env, provider credentials, reviewed forward migrations and fictional seed data. No purchase without approval. |
+| PH-RELEASE-001 | Authorized separate Vercel Hobby projects/Neon Free configuration and deployment, verified zero-budget limits/eligibility, HTTPS/origins/env, provider credentials, reviewed forward migrations and fictional seed data. No purchase is authorized. |
 | PH-RELEASE-002 | Deployed smoke/security/SEO/inquiry/email/recovery verification across all interfaces, concept notices, limitations and owner acceptance. |
 | PH-RELEASE-003 | README, architecture/database diagrams, API reference, screenshots, links/demo guide, known limitations and future ideas clearly outside V1. |
 

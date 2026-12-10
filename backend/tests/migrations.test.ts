@@ -24,7 +24,7 @@ test("Prisma deploy is reproducible and a real PostgreSQL backup restores into a
       await prisma.$executeRawUnsafe(`CREATE DATABASE "${name}"`); created.push(name);
     }
     const target = new URL(source); target.pathname = `/${names[0]}`; target.searchParams.set("schema", "public");
-    const env = { ...credentials, DATABASE_URL: target.toString(), NODE_ENV: "test" };
+    const env = { ...credentials, DATABASE_URL: target.toString(), DIRECT_DATABASE_URL: target.toString(), NODE_ENV: "test" };
     const deployed = await execute(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"], { env, timeout: 60000 });
     assert.match(deployed.stdout, /successfully applied/);
     const repeated = await execute(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"], { env, timeout: 30000 });

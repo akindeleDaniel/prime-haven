@@ -24,13 +24,14 @@ The original FRS v1.0 PDF is historical and unchanged. The architecture below re
 flowchart TD
     U[Visitor / Agent / Administrator] --> B[Browser]
     B --> VX[Vercel / Next.js + TypeScript]
-    VX -->|same-origin route handlers / server-only HTTPS transport| API[Express + TypeScript on Render]
-    API --> DB[(Render PostgreSQL)]
+    VX -->|same-origin route handlers / server-only HTTPS transport| API[Express + TypeScript on Vercel Hobby]
+    API --> DB[(Neon Free PostgreSQL)]
+    B -->|signed image bytes only| IMG
     API --> IMG[Cloudinary]
     API --> MAIL[Resend]
 ```
 
-The browser loads Next.js and sends application requests through same-origin Next.js route handlers. Next.js communicates with Express through a server-only transport over HTTPS. Express remains authoritative for authentication, authorization, ownership checks and business logic. PostgreSQL is accessed only through the backend; the browser must never connect directly to PostgreSQL or receive database credentials. BFF routing and CORS are not security boundaries: Express must independently authenticate and authorize protected requests, and may remain directly reachable unless separately restricted through infrastructure or network controls.
+The browser loads Next.js and sends application requests through same-origin Next.js route handlers. Next.js communicates with Express through a server-only transport over HTTPS. The owner-approved exception sends signed image bytes directly from the browser to Cloudinary; Express still authorizes the upload and verifies actual content, provider metadata and current ownership before use. Express remains authoritative for authentication, authorization, ownership checks and business logic. PostgreSQL is accessed only through the backend; the browser must never connect directly to PostgreSQL or receive database credentials. BFF routing and CORS are not security boundaries: Express must independently authenticate and authorize protected requests, and may remain directly reachable unless separately restricted through infrastructure or network controls.
 
 ## 2. Responsibilities
 
@@ -51,7 +52,7 @@ The browser loads Next.js and sends application requests through same-origin Nex
 - Audit logging and administrative operations.
 - PostgreSQL access.
 
-### PostgreSQL on Render
+### PostgreSQL on Neon Free
 - Users, properties, image/upload metadata, inquiries, notes, simple notification status, sessions, audit log, settings and aggregate views. No separate listing revisions, unread state or server visitor markers.
 - Relational constraints, transactions, indexes and migrations.
 - No property image binaries; images live in Cloudinary.
@@ -70,20 +71,20 @@ The browser loads Next.js and sends application requests through same-origin Nex
 | Component | Direction | Status |
 |---|---|---|
 | Next.js | Next.js + TypeScript | Approved |
-| Frontend hosting/runtime | Vercel | Approved; use native Next.js deployment integration |
+| Frontend hosting/runtime | Vercel Hobby | Approved; separate project, native Next.js deployment integration |
 | Next deployment adapter | None separately selected | vinext is not part of the approved architecture |
 | API | Express + TypeScript | Selected direction |
-| API hosting | Render | Approved |
-| Database | PostgreSQL on Render | Approved |
+| API hosting | Vercel Hobby, separate project from Next.js | Approved 10 December 2026; Render superseded |
+| Database | Neon Free PostgreSQL | Approved 10 December 2026; Render PostgreSQL superseded |
 | ORM / migrations | Prisma ORM + Prisma Migrate | Approved |
-| Images | Cloudinary | FRS requirement |
+| Images | Cloudinary | FRS requirement; owner-approved direct signed browser byte transfer, Express verification retained |
 | Email | Resend | Owner-directed provider replacement |
 
-The Render-hosted Express API will connect to the Render-hosted PostgreSQL database. Prefer the provider’s private/internal connection path when the services are in a compatible region. Confirm the database plan, region, connection limits, backup/restore capabilities and connection details before integration; do not assume a particular plan feature is available.
+Render API and PostgreSQL were the prior approved direction and remain in Git history. The Express Vercel Function connects to Neon using a pooled runtime URL; explicit Prisma migration commands use a separate direct URL. Keep both Vercel projects and Neon within their free allowances; verify region, latency, connection and recovery limits before release. No migration runs at Function startup.
 
 ## 4. Vercel deployment approach
 
-Vercel is the approved frontend host. Use the platform's native Next.js integration and standard Git-based deployment workflow; do not introduce vinext or a separate deployment adapter.
+Vercel Hobby is the approved host for separate frontend and Express projects from the same repository. Use the native Next.js and Express integrations with `frontend` and `backend` project roots; do not introduce vinext or a separate adapter. The backend exports `createApp()` through a serverless entry while `server.ts` remains the local listener. Function startup performs no maintenance; the approved daily schedule is a later implementation task.
 
 A bounded initial deployment validation is still required as PH-SETUP-001 — Next.js Setup and Vercel Deployment. It is a setup/deployment smoke test, not a framework compatibility investigation or full product implementation. Verify:
 1. A minimal Next.js + TypeScript application installs and runs locally.
@@ -98,7 +99,7 @@ A bounded initial deployment validation is still required as PH-SETUP-001 — Ne
 
 This validation does not prove the full authentication or frontend/API integration design. Validate the approved BFF API communication and separately review cookie and CSRF design before implementing production authentication. Browser CORS is relevant only if a separate direct browser/API consumer is approved.
 
-Vercel plan eligibility, usage limits and current terms must be checked against the intended portfolio/demo use at deployment time. Do not assume a free plan is suitable for commercial use.
+Vercel Hobby eligibility, usage limits and current terms must be checked against the intended fictional portfolio/demo use at deployment time. The hosting budget is strictly zero; do not assume a paid feature or commercial eligibility.
 
 ## 5. Domain and browser/API communication
 
@@ -106,7 +107,7 @@ Preferred domain arrangement, subject to domain availability and provider config
 - `www.<project-domain>` — Next.js frontend
 - `api.<project-domain>` — Express API
 
-The exact custom domain and final deployed origins remain undecided. Browser requests to application functionality go to same-origin Next.js route handlers; Next.js calls Express over HTTPS using server-only transport. Do not implement an unrestricted generic proxy that forwards arbitrary browser requests to Express.
+The exact custom domain and final deployed origins remain undecided. Browser requests to application APIs go to same-origin Next.js route handlers; Next.js calls Express over HTTPS using server-only transport. The signed image-byte transfer goes directly to Cloudinary under a narrowly scoped capability. Do not implement an unrestricted generic proxy that forwards arbitrary browser requests to Express.
 
 The normal same-origin BFF path does not require browser CORS to Express. CORS is not an authorization or network security boundary and does not protect Express from direct callers. Unless separately restricted through infrastructure or network controls, the Express service may still be directly reachable and must independently authenticate and authorize protected requests. If direct browser access is separately introduced or required, its CORS policy must use an explicit allowlist and never wildcard origins with credentials.
 
@@ -132,8 +133,9 @@ JWT is not required for this architecture. The benefit of server-managed session
 ## 7. Database access, migrations and connections
 
 - Keep database connection strings in backend environment variables.
-- Use the appropriate Render database connection URL for the deployment environment; prefer private/internal connectivity between services where supported.
-- Configure Prisma Client connection behaviour for the selected Render PostgreSQL plan and connection limits; verify whether pooling is needed and supported for the chosen setup.
+- Use Neon's pooled URL for runtime Prisma and a separate direct URL for explicit Prisma Migrate commands. Local PostgreSQL may use one URL for both.
+- Bound the per-instance `pg` connection pool and connection/idle timeouts; verify aggregate connections under Vercel scaling and Neon Free limits.
+- Transaction-scoped `pg_advisory_xact_lock` and interactive transactions stay within one database transaction. Do not use session locks or session state through Neon's transaction pooler; named local test schemas retain direct connections.
 - Avoid creating a new database connection for every request.
 - Define migration ownership and a repeatable migration command.
 - Review every generated migration before applying it.
@@ -151,12 +153,12 @@ Search requirements include filters, all-selected-amenity matching, keyword sear
 
 Performance must be measured end-to-end:
 - Vercel → Express latency.
-- Express → Render PostgreSQL latency, including connection establishment and any provider-specific availability behaviour.
+- Express → Neon PostgreSQL latency, including pooled connection establishment and scale-to-zero wake-up.
 - API response time.
 - SSR render and page delivery.
 - Image delivery from Cloudinary.
 
-Measure frontend-to-API latency from the deployed Vercel application. Account for Render service availability/cold starts, PostgreSQL and external-service latency. Check Vercel plan eligibility and usage limits against the intended workload.
+Measure frontend-to-API latency from the deployed Vercel application. Account for Vercel Function cold starts, Neon wake-up, PostgreSQL and external-service latency. Check both Vercel projects and Neon Free usage against the intended workload.
 
 ## 9. Inquiry and email reliability
 
@@ -169,7 +171,7 @@ Do not let an email provider outage roll back a successfully persisted inquiry.
 Demo baseline:
 - Independent weekly database export while actively developing.
 - Export before major migrations or destructive maintenance.
-- Store independent backups outside the Render database service and restrict access.
+- Store independent backups outside the Neon database service and restrict access.
 - Never commit backups or credentials to source control.
 - Document restore steps and test restoration before deployment acceptance.
 
@@ -179,7 +181,7 @@ Production recommendation:
 - Documented RPO/RTO.
 - Regular restore drills.
 
-The exact Render PostgreSQL plan features, limits, backup options and restore procedures must be rechecked at implementation/deployment time.
+The Neon Free plan limits, backup options and restore procedures must be rechecked at deployment time; independent exports remain required.
 
 ## 11. Observability and security
 
@@ -228,11 +230,11 @@ Engineers choose routine safe details within approved architecture and report th
 | DEC-003 | Structured input keys | Reject keys beginning `$` or containing `.` in structured request objects; do not reject ordinary text values for these characters | Approved | Additional defensive validation, not SQL injection protection. |
 | DEC-004 | SQL injection protection | Parameterized queries and safe ORM/database access | Approved principle | Required independently of DEC-003. |
 | DEC-005 | Frontend | Next.js + TypeScript | Approved | SSR, routing and SEO requirements; developer wants to learn Next.js. |
-| DEC-006 | Frontend host | Vercel | Approved | User approved Vercel as the Next.js frontend host; use native Next.js deployment integration. |
+| DEC-006 | Frontend host | Vercel Hobby, separate project | Approved | Use native Next.js deployment integration within zero hosting budget. |
 | DEC-007 | Next.js adapter | No separate adapter; native Vercel integration | Not applicable | vinext/Cloudflare deployment path was abandoned before implementation; no vinext spike will be run. |
 | DEC-008 | Backend | Express + TypeScript | Approved | Retains FRS backend requirement and separates business logic. |
-| DEC-009 | API host | Render | Approved | Conventional Node.js hosting for Express; plan and region must be confirmed before deployment. |
-| DEC-010 | Database provider | Render PostgreSQL | Approved | PostgreSQL database will be hosted on Render alongside the Express API where practical. Confirm plan, region, connection limits and backup capabilities. |
+| DEC-009 | API host | Vercel Hobby, separate Express project | Updated 10 December 2026 | Supersedes Render; retain local `server.ts`, export the Express app for Functions. No startup listener/maintenance. |
+| DEC-010 | Database provider | Neon Free PostgreSQL | Updated 10 December 2026 | Supersedes Render PostgreSQL; pooled runtime connection, direct migration connection and zero hosting spend. |
 | DEC-012 | Images | Cloudinary | Retained from FRS | Signed uploads and image delivery. |
 | DEC-013 | Email | Resend | Owner-directed replacement | Transactional email through the server-only Node SDK; delivery remains disabled pending controlled testing approval. |
 | DEC-011 | ORM and migrations | Prisma ORM + Prisma Migrate | Approved | Prisma Client for application database access; Prisma Migrate for schema migrations. Review generated migrations before applying. |
@@ -249,13 +251,13 @@ Engineers choose routine safe details within approved architecture and report th
 | DEC-024 | Forms/drafts | Manual incomplete new Drafts; complete submission with type-specific validation and required exact address; no autosave | Updated by REV-002, REV-010, REV-011, REV-028, REV-038 | Land title-document type is validated text; public-edit content cannot be saved as incomplete replacement. |
 | DEC-025 | Backup policy | Independent weekly exports for demo and before major migrations; production should have stronger automated backup/PITR | Approved direction | Provider restore window alone is insufficient. |
 | DEC-026 | Baseline/history | Current FRS v1.4 inside the existing FRS file; preserve original PDF and Git history | Updated by REV-001 through REV-039 | Record supersession and version changes in existing documents; use Git for prior tracked versions. Prior text is not new approval evidence. |
-| DEC-027 | Frontend/backend communication | Next.js server-mediated communication (BFF) | Approved | Browser requests use same-origin Next.js route handlers; Next.js uses a server-only HTTPS transport to Express. See conditions below; this does not approve detailed cookie, CSRF, domain or network settings. |
+| DEC-027 | Frontend/backend communication | Next.js server-mediated application APIs (BFF) | Approved; narrow upload exception 10 December 2026 | Browser application API requests use same-origin Next.js route handlers and server-only HTTPS Express. Signed image bytes transfer directly to Cloudinary; Express authorizes and verifies assets. |
 
 ### DEC-027 — Approved conditions and implications
 
 Approved by the project owner on 2026-11-21 to resolve OPEN-009.
 
-- Browser requests to application functionality go through same-origin Next.js route handlers. Next.js communicates with Express through a server-only transport over HTTPS.
+- Browser requests to application APIs go through same-origin Next.js route handlers. Next.js communicates with Express through a server-only transport over HTTPS. The 10 December 2026 owner approval adds only direct signed image-byte transfer to Cloudinary; Express retains authorization, 5,000,000-byte/content/metadata/ownership checks and finalization.
 - Express remains authoritative for authentication, authorization, ownership checks and business logic. PostgreSQL is accessed only through the backend; database credentials must never reach the browser.
 - The session token is opaque. The browser stores it in a cookie marked HttpOnly, which browser JavaScript must never be able to read or access. The Next.js server handles forwarding the credential to Express according to the future documented cookie/session contract. Cookie creation, forwarding, refresh, rotation and revocation must follow one documented contract; do not blindly forward Express `Set-Cookie` headers across origins.
 - State-changing requests require CSRF protection; same-origin BFF routing does not eliminate CSRF risk.
@@ -266,11 +268,13 @@ Approved by the project owner on 2026-11-21 to resolve OPEN-009.
 
 **Rationale:** A same-origin browser-facing route boundary avoids requiring browser CORS for the normal application request path and centralizes frontend-to-API transport. It supports the Next.js public site and future Agent and Administration portals while preserving the approved separation of concerns: Express remains the authority for protected operations. The BFF adds a trusted server intermediary and cookie-forwarding responsibilities, so it must not become an authorization shortcut or unrestricted proxy. Direct reachability of Express remains a separate infrastructure question.
 
-**Still undecided:** custom domain and final deployed origins; cookie Domain, Path, Secure and SameSite attributes; cookie ownership and forwarding behaviour between Next.js and Express; session refresh/rotation behaviour across the BFF; CSRF mechanism, token strategy and origin validation; preview deployment and environment policy; and infrastructure/network restrictions on direct Express access. These require later design and explicit review.
+**Deployment gates:** custom domain and final deployed origins; deployed cookie and CSRF behavior; preview deployment/environment policy; infrastructure/network restrictions on direct Express access. Existing local cookie/CSRF contracts are documented in DOC-08, but production validation remains pending.
 
 ## Hosting decision change history
 
 **DEC-006 update (2026-11-19):** Cloudflare Workers was replaced by Vercel at the user's direction. The vinext proposal and its compatibility spike were cancelled before implementation. The original proposal is retained here only as decision history; it is not an active requirement or task. At the time of that hosting change, the consolidated baseline was FRS v1.2, based on the original v1.0 source plus the approved v1.1 planning clarifications and v1.2 hosting change recorded in `01_REQUIREMENTS_BASELINE_FRS_v1.2.md`.
+
+**DEC-009/010 and DEC-027 update (2026-12-10):** The owner replaced Render API/PostgreSQL hosting with separate Vercel Hobby Express/Next.js projects and Neon Free. The owner also approved direct signed browser-to-Cloudinary image bytes under the existing asset security rules, daily scheduled maintenance in place of process intervals, and strictly zero hosting spend. The original Render decisions and earlier BFF-only upload description are historical. Task 01 implements only the Express/Prisma foundation; upload, rate-limit, email lifecycle and scheduled maintenance changes remain separate tasks. [Vercel Express](https://vercel.com/docs/frameworks/backend/express), [Neon pooling](https://neon.com/docs/connect/connection-pooling), [Neon Prisma](https://neon.com/docs/guides/prisma).
 
 ## Open decisions / validation gates
 
@@ -278,9 +282,9 @@ Approved by the project owner on 2026-11-21 to resolve OPEN-009.
 |---|---|---|---|
 | OPEN-001 | Vercel deployment validation | Deploy a minimal Next.js application through Vercel's native Git integration and verify core routes/SSR/metadata | Before frontend foundation is accepted |
 | OPEN-002 | Domain/cookies | Decide custom domain and exact cookie/CORS/CSRF settings | Architecture/deployment design |
-| OPEN-003 | Render API | Confirm service plan, region and cold-start tolerance | Before deployment |
-| OPEN-004 | Render PostgreSQL | Confirm database plan, region, connection URL/limits, backup capabilities and restore process | Before database integration |
-| OPEN-005 | Prisma connectivity | Confirm Prisma Client connection/pooling configuration for the selected Render PostgreSQL deployment | Database integration |
+| OPEN-003 | Vercel Hobby Express | Confirm separate-project routing, Function tracing, region, cold-start tolerance and usage | Before deployment; Render gate superseded |
+| OPEN-004 | Neon Free PostgreSQL | Confirm region, pooled/direct URLs, limits, backup capabilities and restore process | Before deployment; Render gate superseded |
+| OPEN-005 | Prisma connectivity | Verify bounded runtime pool, direct migration connection, transaction/advisory-lock behavior and local named-schema tests on Neon/production build | Database integration; Render gate superseded |
 | OPEN-006 | Backups | Select independent storage destination and implement restore drill | Before production acceptance |
 | OPEN-007 | Email retries | Scope resolved by REV-016, REV-036: simple persisted notification status/manual admin retry. Safe sending/recovery details remain engineering work. | PH-DESIGN-003 / PH-INQ-001 |
 | OPEN-008 | Session lifecycle | Document BFF cookie lifecycle; revoke after password reset/change and deactivation; validate current role/status; choose safe rotation details without extending absolute expiry | PH-DESIGN-004 before authentication |

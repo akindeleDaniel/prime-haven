@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "express",
+  "buildCommand": "npm run db:generate && npm run build",
+  "functions": {
+    "index.ts": {
+      "includeFiles": "{src/generated/prisma/**,node_modules/@img/**}"
+    }
+  }
+}

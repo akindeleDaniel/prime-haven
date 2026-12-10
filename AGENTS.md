@@ -41,15 +41,15 @@ Explain unfamiliar concepts, important changes and trade-offs in plain English w
 
 ## 4. Architecture, frontend, backend and security
 
-- Approved stack: Next.js App Router/TypeScript/Tailwind on Vercel; Express/TypeScript on Render; Render PostgreSQL; Prisma/Migrate; Cloudinary; Resend; PostgreSQL opaque sessions. Cloudflare/vinext are cancelled.
-- DEC-027: browser -> same-origin Next.js route handlers -> server-only HTTPS Express. No unrestricted generic proxy. Express independently owns authentication, role/current ownership and business rules, including direct API calls. BFF/CORS are not authorization boundaries.
+- Approved stack: Next.js App Router/TypeScript/Tailwind and Express/TypeScript in separate Vercel Hobby projects; Neon Free PostgreSQL; Prisma/Migrate; Cloudinary; Resend; PostgreSQL opaque sessions. Render and Cloudflare/vinext are superseded/cancelled history. Hosting budget is strictly zero.
+- DEC-027: browser -> same-origin Next.js route handlers -> server-only HTTPS Express for application APIs. The owner-approved direct signed browser-to-Cloudinary image upload is a narrow exception; Express retains upload authorization, actual-content/metadata/ownership verification and finalization. No unrestricted generic proxy. Express independently owns authentication, role/current ownership and business rules, including direct API calls. BFF/CORS are not authorization boundaries.
 - Never expose database access, credentials or private keys to frontend code. Validate untrusted input and reject unexpected fields server-side. Use parameterized queries/safe ORM; distrust browser role, ownership and asset claims.
 - Follow reviewed cookie/forwarding/CSRF design before authentication. Retain secure password hashing, expiry/revocation, rate limits and content/metadata/ownership checks for uploads. Never weaken protections for convenience or log credentials/tokens/unnecessary PII.
 - Keep routes/controllers/services/validation/persistence responsibilities clear, business rules out of route definitions, errors consistent and untrusted content plain text. Recheck current ownership on sensitive operations and reassignment races.
 - Frontend: accessible semantic HTML, responsive layouts, reusable components where useful, appropriate server/client separation, loading/empty/error/unavailable states, image optimization and public metadata/SEO. Use reviewed API contracts rather than assumed response shapes.
 - Database: preserve integrity, appropriate constraints/indexes, transactions and applied migration history. Review migration effects and back up before risk; no destructive operations without approval, no casual production edits or committed credentials. Use least-privileged application access.
 - Fictional/licensed content only. Exact notice "Concept project: listings are fictional" appears in footer and every listing page.
-- Prefer free/low-cost hosting, verify provider limits before deployment and never purchase without approval.
+- Use only the approved zero-budget Vercel Hobby and Neon Free hosting; verify provider limits before deployment and never purchase without approval. Daily maintenance replaces continuously running maintenance intervals; implement its scheduled invocation only in its assigned task.
 
 ## Frontend design and implementation
 
