@@ -1,6 +1,7 @@
 import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { boundedBody, configuration, failure, NO_STORE } from "./auth";
+import { addTrustedRateLimitClientIp } from "./rate-limit-identity";
 
 type Operation = "search" | "detail" | "similar" | "views" | "settings" | "amenities" | "sitemap";
 const searchKeys = ["page", "pageSize", "purpose", "state", "location", "propertyType", "minPriceNaira", "maxPriceNaira", "minBedrooms", "minBathrooms", "amenityId", "q", "verifiedOnly", "featuredOnly", "id", "sort"];
@@ -58,6 +59,7 @@ export async function fetchDiscovery(operation: Operation, query = new URLSearch
   const path = operation === "search" ? "/properties" : ["settings", "amenities", "sitemap"].includes(operation) ? `/${operation}`
     : `/properties/${encodeURIComponent(slug!)}${operation === "detail" ? "" : `/${operation}`}`;
   const headers = new Headers({ "X-BFF-Key": config.key });
+  if (operation === "views") addTrustedRateLimitClientIp(request, headers);
   if (operation === "views") { headers.set("Origin", config.origin); headers.set("X-Prime-Haven-CSRF", "1"); headers.set("Content-Type", "application/json"); }
   const upstream = await fetch(`${config.api}/api/v1/public${path}${query.size ? `?${query.toString()}` : ""}`, {
     method: operation === "views" ? "POST" : "GET", headers, ...(operation === "views" ? { body: "{}" } : {}),

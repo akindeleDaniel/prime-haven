@@ -11,6 +11,7 @@ import { PublicDiscoveryService } from "../src/public/service.js";
 import { parseSearch } from "../src/public/validation.js";
 import { ApiError } from "../src/http/errors.js";
 import { createApp } from "../src/app.js";
+import { createRateLimiter } from "../src/auth/middleware.js";
 import type { Prisma } from "../src/generated/prisma/client.js";
 
 const schema = `discovery_test_${randomBytes(8).toString("hex")}`;
@@ -61,7 +62,8 @@ before(async () => {
     if (i === 0) await db.propertyAmenity.createMany({ data: [amenities[1], amenities[2]].map(amenityId => ({ propertyId: row.id, amenityId })) });
   }
   service = new PublicDiscoveryService(db);
-  server = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, undefined, undefined, undefined, service));
+  server = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, undefined, undefined, undefined, service,
+    undefined, undefined, undefined, createRateLimiter(db, key)));
   server.listen(0, "127.0.0.1"); await once(server, "listening"); const address = server.address(); assert(address && typeof address !== "string");
   api = `http://127.0.0.1:${address.port}/api/v1/public`;
 }, { timeout: 60000 });

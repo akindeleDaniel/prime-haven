@@ -2,6 +2,7 @@ import { agentProjection } from "./admin-projections";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { addTrustedRateLimitClientIp } from "./rate-limit-identity";
 
 type Operation = "profile" | "photo-authorize" | "photo-verify" | "sign-in" | "sign-out" | "me" | "create-agent" | "resend-invitation" | "accept-invitation" | "password-reset-requests" | "password-resets" | "change-password" | "otp-verify" | "otp-resend" | "security" | "otp-setting-request";
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -87,6 +88,7 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
   catch (error) { return error instanceof RangeError ? failure(413, "PAYLOAD_TOO_LARGE", "Request body is too large.") : failure(400, "INVALID_REQUEST", "Invalid request body."); }
 
   const headers = new Headers({ "X-BFF-Key": config.key });
+  addTrustedRateLimitClientIp(request, headers);
   if (otpToken && ["otp-verify", "otp-resend"].includes(operation)) headers.set("X-OTP-Challenge", otpToken);
   if (["resend-invitation", "profile", "photo-authorize", "photo-verify"].includes(operation) && request.headers.get("if-match")) headers.set("If-Match", request.headers.get("if-match")!);
   // No inbound Authorization, Cookie, forwarding headers or caller-selected URL is relayed.

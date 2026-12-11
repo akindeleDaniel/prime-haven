@@ -19,6 +19,7 @@ import { inquiryEtag } from "../src/inquiries/persistence.js";
 import { privacyDue } from "../src/inquiries/validation.js";
 import { retentionTask, startInquiryRetention } from "../src/inquiries/retention.js";
 import { createApp } from "../src/app.js";
+import { createRateLimiter } from "../src/auth/middleware.js";
 import { ApiError } from "../src/http/errors.js";
 
 const schema = `restore_privacy_test_${randomBytes(8).toString("hex")}`, key = randomBytes(32).toString("hex"), origin = "https://prime-haven.test";
@@ -59,7 +60,8 @@ before(async () => {
   privacy = new InquiryPrivacyService(db, () => now);
   inquiries = new InquiryService(db, key, { sendInquiry: async () => { sends++; await sendBehavior(); } }, () => now);
   const auth = new AuthService(db, () => now);
-  server = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, auth, undefined, undefined, undefined, inquiries));
+  server = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, auth, undefined, undefined, undefined, inquiries,
+    undefined, undefined, createRateLimiter(db, key)));
   server.listen(0, "127.0.0.1"); await once(server, "listening"); const address = server.address(); assert(address && typeof address !== "string"); api = `http://127.0.0.1:${address.port}/api/v1`;
 }, { timeout: 60000 });
 after(async () => {

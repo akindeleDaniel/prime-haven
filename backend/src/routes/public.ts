@@ -1,10 +1,10 @@
 import { Router } from "express";
-import { loginRateLimit } from "../auth/middleware.js";
+import { loginRateLimit, type RateLimitFactory } from "../auth/middleware.js";
 import { emptySchema, parseInput } from "../auth/validation.js";
 import { ApiError } from "../http/errors.js";
 import type { PublicDiscoveryService } from "../public/service.js";
 
-export function publicRouter(service: PublicDiscoveryService): Router {
+export function publicRouter(service: PublicDiscoveryService, rateLimiter: RateLimitFactory = loginRateLimit): Router {
   const router = Router();
   router.get("/public/properties", async (request, response) => {
     response.json(await service.search(new URL(request.originalUrl, "http://localhost").searchParams));
@@ -28,7 +28,7 @@ export function publicRouter(service: PublicDiscoveryService): Router {
   router.get("/public/properties/:slug/similar", async (request, response) => {
     noQuery(request.originalUrl); response.json({ data: await service.similar(request.params.slug) });
   });
-  router.post("/public/properties/:slug/views", loginRateLimit(120), async (request, response) => {
+  router.post("/public/properties/:slug/views", rateLimiter(120), async (request, response) => {
     noQuery(request.originalUrl); parseInput(emptySchema, request.body ?? {});
     response.json({ data: await service.incrementViews(request.params.slug) });
   });

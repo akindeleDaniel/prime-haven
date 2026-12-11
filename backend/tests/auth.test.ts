@@ -20,7 +20,7 @@ import { hashPassword, verifyPassword } from "../src/auth/password.js";
 import { parseInput, newPassword } from "../src/auth/validation.js";
 import { ApiError, requestContext, errorHandler } from "../src/http/errors.js";
 import { createApp } from "../src/app.js";
-import { loginRateLimit, requireAuthentication, requireRoles } from "../src/auth/middleware.js";
+import { createRateLimiter, loginRateLimit, requireAuthentication, requireRoles, trustedTransport } from "../src/auth/middleware.js";
 import { getEnvironment } from "../src/config/environment.js";
 import { EmailDeliveryError, type InvitationEmail, ResendInvitationMailer } from "../src/auth/email.js";
 import { InquiryService } from "../src/inquiries/service.js";
@@ -90,7 +90,7 @@ before(async () => {
   namespaceCreated = true;
   url.searchParams.set("schema", schema);
   db = createDatabaseClient(url.toString());
-  for (const migration of ["20261127010000_auth_foundation", "20261127020000_agent_invitations", "20261128010000_password_recovery", "20261128020000_property_drafts", "20261128030000_property_images", "20261128040000_property_moderation", "20261128050000_public_discovery", "20261129010000_inquiries", "20261129020000_administration", "20261129030000_inquiry_privacy", "20261130010000_backend_stabilization", "20261207010000_email_otp"]) {
+  for (const migration of ["20261127010000_auth_foundation", "20261127020000_agent_invitations", "20261128010000_password_recovery", "20261128020000_property_drafts", "20261128030000_property_images", "20261128040000_property_moderation", "20261128050000_public_discovery", "20261129010000_inquiries", "20261129020000_administration", "20261129030000_inquiry_privacy", "20261130010000_backend_stabilization", "20261207010000_email_otp", "20261208010000_featured_property_count", "20261211010000_persistent_rate_limits"]) {
     const sql = await readFile(`prisma/migrations/${migration}/migration.sql`, "utf8");
     for (const statement of sql.split(";").filter(part => part.trim())) await db.$executeRawUnsafe(statement);
   }
@@ -109,7 +109,7 @@ before(async () => {
   adminId = created[0].value;
   images = new ImageService(db, cloudinary, key, () => new Date(imageTime));
   inquiries = new InquiryService(db, key, { sendInquiry: async () => {} }, () => new Date(time));
-  backend = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, service, new PropertyService(db), images, new PublicDiscoveryService(db), inquiries, new AdministrationService(db, () => new Date(time)), new ProfileService(db, cloudinary)));
+  backend = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, service, new PropertyService(db), images, new PublicDiscoveryService(db), inquiries, new AdministrationService(db, () => new Date(time)), new ProfileService(db, cloudinary), createRateLimiter(db, key)));
   api = await listen(backend);
 }, { timeout: 30_000 });
 
@@ -641,7 +641,7 @@ test("password change requires a live session and current password; success revo
 });
 
 test("recovery endpoints rate limit independently of account existence or spoofed forwarding headers", async () => {
-  const server = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, service));
+  const server = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, service, undefined, undefined, undefined, undefined, undefined, undefined, createRateLimiter(db, key)));
   const base = await listen(server);
   try {
     for (let index = 0; index < 31; index++) {
@@ -651,6 +651,57 @@ test("recovery endpoints rate limit independently of account existence or spoofe
       assert.equal(response.status, index < 30 ? 202 : 429);
       if (index === 30) assert(response.headers.get("Retry-After"));
     }
+  } finally { await close(server); }
+});
+
+test("persistent rate limits enforce policy and reset after expiry", async () => {
+  await db.rateLimitCounter.deleteMany();
+  const app = express();
+  app.use(requestContext);
+  app.get("/limited", loginRateLimit(1, 60, db, key), (_request, response) => response.status(204).end());
+  app.use(errorHandler);
+  const server = createServer(app), base = await listen(server);
+  try {
+    assert.equal((await fetch(base + "/limited")).status, 204);
+    const limited = await fetch(base + "/limited");
+    assert.equal(limited.status, 429);
+    assert.equal(limited.headers.get("Retry-After"), "1");
+    await db.$executeRaw`UPDATE "RateLimitCounter" SET "expiresAt" = clock_timestamp() - INTERVAL '1 second'`;
+    assert.equal((await fetch(base + "/limited")).status, 204);
+  } finally { await close(server); }
+});
+
+test("persistent rate-limit increments remain atomic across concurrent requests", async () => {
+  await db.rateLimitCounter.deleteMany();
+  const app = express();
+  app.use(requestContext);
+  app.get("/limited", loginRateLimit(5, 60_000, db, key), (_request, response) => response.status(204).end());
+  app.use(errorHandler);
+  const server = createServer(app), base = await listen(server);
+  try {
+    const responses = await Promise.all(Array.from({ length: 20 }, () => fetch(base + "/limited")));
+    assert.equal(responses.filter(response => response.status === 204).length, 5);
+    const limited = responses.filter(response => response.status === 429);
+    assert.equal(limited.length, 15);
+    assert(limited.every(response => response.headers.get("Retry-After")));
+  } finally { await close(server); }
+});
+
+test("trusted rate-limit identity ignores spoofed forwarded headers and varies by authenticated BFF IP", async () => {
+  await db.rateLimitCounter.deleteMany();
+  const app = express();
+  app.use(requestContext);
+  app.use("/api/v1", trustedTransport({ appOrigin: origin, bffSharedSecret: key }));
+  app.get("/api/v1/limited", loginRateLimit(1, 60_000, db, key), (_request, response) => response.status(204).end());
+  app.use(errorHandler);
+  const server = createServer(app), base = await listen(server), endpoint = base + "/api/v1/limited";
+  const bffHeaders = { "X-BFF-Key": key };
+  try {
+    assert.equal((await fetch(endpoint, { headers: { ...bffHeaders, "X-Forwarded-For": "192.0.2.1" } })).status, 204);
+    assert.equal((await fetch(endpoint, { headers: { ...bffHeaders, "X-Forwarded-For": "192.0.2.2" } })).status, 429);
+    assert.equal((await fetch(endpoint, { headers: { ...bffHeaders, "X-Rate-Limit-Client-IP": "192.0.2.3" } })).status, 204);
+    assert.equal((await fetch(endpoint, { headers: { ...bffHeaders, "X-Rate-Limit-Client-IP": "192.0.2.4" } })).status, 204);
+    assert.equal((await fetch(endpoint, { headers: { "X-Rate-Limit-Client-IP": "192.0.2.5" } })).status, 403);
   } finally { await close(server); }
 });
 
@@ -691,7 +742,7 @@ test("role middleware rejects Agent for Administrator operation and limiter igno
   app.use(requestContext);
   const agent = await service.login("agent@example.test", password);
   app.get("/admin", requireAuthentication(service), requireRoles("ADMINISTRATOR"), (_req, res) => res.json({ ok:true }));
-  app.get("/limited", loginRateLimit(1), (_req, res) => res.end());
+  app.get("/limited", loginRateLimit(1, 60_000, db, key), (_req, res) => res.end());
   app.use(errorHandler);
   const server = createServer(app);
   const base = await listen(server);

@@ -1,6 +1,7 @@
 import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { boundedBody, configuration, failure, NO_STORE } from "./auth";
+import { addTrustedRateLimitClientIp } from "./rate-limit-identity";
 type Operation = "submit" | "agentList" | "adminList" | "read" | "status" | "notes" | "addNote" | "notifications" | "retry" | "delete";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
@@ -42,6 +43,7 @@ export async function handleInquiries(request: NextRequest, operation: Operation
   if (query.toString().length > 8192) return failure(400, "INVALID_REQUEST", "Query is too large.");
   for (const key of query.keys()) if (!allowed.includes(key) || query.getAll(key).length !== 1) return failure(400, "INVALID_REQUEST", "Invalid query parameters.");
   const headers = new Headers({ "X-BFF-Key": config.key });
+  addTrustedRateLimitClientIp(request, headers);
   if (!publicRequest) {
     const occurrences = (request.headers.get("cookie") ?? "").split(";").filter(part => part.trim().split("=", 1)[0] === config.cookie).length;
     if (occurrences > 1) return failure(400, "INVALID_REQUEST", "Ambiguous session cookie.");

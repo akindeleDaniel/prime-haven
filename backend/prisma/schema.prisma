@@ -413,6 +413,13 @@ model PropertyAmenity {
   @@index([amenityId, propertyId])
 }
 
+model RateLimitCounter {
+  bucketKey String   @id @db.VarChar(64)
+  count     BigInt   @default(1) @db.BigInt
+  expiresAt DateTime @db.Timestamptz(3)
+
+  @@index([expiresAt])
+}
 
 enum InquiryType {
   GENERAL

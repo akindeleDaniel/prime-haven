@@ -1,13 +1,13 @@
 import { Router } from "express";
-import { bearer, currentUser, loginRateLimit, requireAuthentication, requireRoles } from "../auth/middleware.js";
+import { bearer, currentUser, loginRateLimit, requireAuthentication, requireRoles, type RateLimitFactory } from "../auth/middleware.js";
 import type { AuthService } from "../auth/service.js";
 import type { InquiryService } from "../inquiries/service.js";
 import { ApiError } from "../http/errors.js";
-export function inquiryRouter(auth: AuthService, service: InquiryService) {
+export function inquiryRouter(auth: AuthService, service: InquiryService, rateLimiter: RateLimitFactory = loginRateLimit) {
   const router = Router();
   const noQuery = (url: string) => { if (url.includes("?")) throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported."); };
   const params = (url: string) => new URL(url, "http://localhost").searchParams;
-  router.post("/public/inquiries", loginRateLimit(30), async (request, response) => {
+  router.post("/public/inquiries", rateLimiter(30), async (request, response) => {
     noQuery(request.originalUrl); response.status(201).json({ data: await service.submit(request.body) });
   });
   router.use("/agent/inquiries", requireAuthentication(auth), requireRoles("AGENT"));

@@ -1,9 +1,14 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
 import type { RequestHandler, Request } from "express";
+import type { PrismaClient } from "../generated/prisma/client.js";
 import type { UserRole } from "../generated/prisma/client.js";
 import type { Environment } from "../config/environment.js";
+import { prisma } from "../db/prisma.js";
 import { ApiError } from "../http/errors.js";
 import { type AuthService, type CurrentUser } from "./service.js";
+
+export type RateLimitFactory = (limit?: number, windowMs?: number) => RequestHandler;
 
 export function bearer(request: Request): string | undefined {
   const value = request.get("Authorization");
@@ -54,26 +59,84 @@ export function requireRoles(...roles: UserRole[]): RequestHandler {
   };
 }
 
-// Coarse per-process protection uses actual socket address, not caller X-Forwarded-For.
-// BFF callers share a bucket. PostgreSQL account lockout is persistent/cross-instance.
-export function loginRateLimit(limit = 30, windowMs = 60_000): RequestHandler {
-  const buckets = new Map<string, { count: number; until: number }>();
-  return (request, response, next) => {
-    const now = Date.now();
-    for (const [key, value] of buckets) if (value.until <= now) buckets.delete(key);
-    const key = request.socket.remoteAddress ?? "unknown";
-    let bucket = buckets.get(key);
-    if (!bucket) {
-      if (buckets.size >= 1000) {
-        response.setHeader("Retry-After", String(Math.ceil(windowMs / 1000)));
-        throw new ApiError(429, "RATE_LIMITED", "Too many requests.");
-      }
-      bucket = { count: 0, until: now + windowMs }; buckets.set(key, bucket);
+function clientAddress(request: Request): string {
+  const forwarded = request.get("X-Rate-Limit-Client-IP");
+  if (forwarded !== undefined) {
+    const address = forwarded.trim();
+    if (isIP(address)) return address.toLowerCase();
+    throw new ApiError(503, "RATE_LIMIT_UNAVAILABLE", "This service is temporarily unavailable.");
+  }
+  if (process.env.VERCEL === "1" || process.env.NODE_ENV === "production")
+    throw new ApiError(503, "RATE_LIMIT_UNAVAILABLE", "This service is temporarily unavailable.");
+  const address = request.socket.remoteAddress;
+  if (address && isIP(address)) return address.toLowerCase();
+  throw new ApiError(503, "RATE_LIMIT_UNAVAILABLE", "This service is temporarily unavailable.");
+}
+
+export function loginRateLimit(limit = 30, windowMs = 60_000, db: PrismaClient = prisma,
+  identitySecret = process.env.BFF_SHARED_SECRET): RequestHandler {
+  if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(windowMs) || windowMs < 1 || windowMs > 2_147_483_647)
+    throw new Error("Invalid rate limit policy.");
+  if (!identitySecret) throw new Error("BFF_SHARED_SECRET is required for rate-limit identities.");
+
+  return async (request, response, next) => {
+    const route = request.route?.path;
+    if (typeof route !== "string" || !route || route.length > 200)
+      throw new ApiError(503, "RATE_LIMIT_UNAVAILABLE", "This service is temporarily unavailable.");
+    const scope = `${request.method}:${request.baseUrl}${route}`;
+    const bucketKey = createHmac("sha256", identitySecret).update(`rate-limit:v1:${scope}:${clientAddress(request)}`).digest("hex");
+    let rows: { count: bigint; retryAfter: number }[];
+    try {
+      rows = await db.$queryRaw<{ count: bigint; retryAfter: number }[]>`
+        WITH "clock" AS MATERIALIZED (
+          SELECT clock_timestamp() AS "now"
+        ),
+        "counter" AS (
+          INSERT INTO "RateLimitCounter" ("bucketKey", "count", "expiresAt")
+          SELECT ${bucketKey}, 1, "clock"."now" + (${windowMs} * INTERVAL '1 millisecond')
+          FROM "clock"
+          ON CONFLICT ("bucketKey") DO UPDATE SET
+            "count" = CASE
+              WHEN "RateLimitCounter"."expiresAt" <= (SELECT "now" FROM "clock") THEN 1
+              ELSE "RateLimitCounter"."count" + 1
+            END,
+            "expiresAt" = CASE
+              WHEN "RateLimitCounter"."expiresAt" <= (SELECT "now" FROM "clock") THEN EXCLUDED."expiresAt"
+              ELSE "RateLimitCounter"."expiresAt"
+            END
+          RETURNING "count", "expiresAt"
+        ),
+        "expired_cleanup" AS (
+          DELETE FROM "RateLimitCounter"
+          WHERE "bucketKey" IN (
+            SELECT "bucketKey"
+            FROM "RateLimitCounter"
+            WHERE "expiresAt" <= (SELECT "now" FROM "clock")
+              AND "bucketKey" <> ${bucketKey}
+            ORDER BY "expiresAt"
+            LIMIT 100
+            FOR UPDATE SKIP LOCKED
+          )
+          RETURNING "bucketKey"
+        )
+        SELECT "counter"."count",
+          GREATEST(1, CEIL(EXTRACT(EPOCH FROM ("counter"."expiresAt" - clock_timestamp()))))::integer AS "retryAfter"
+        FROM "counter"
+      `;
+    } catch {
+      throw new ApiError(503, "RATE_LIMIT_UNAVAILABLE", "This service is temporarily unavailable.");
     }
-    if (++bucket.count > limit) {
-      response.setHeader("Retry-After", String(Math.max(1, Math.ceil((bucket.until - now) / 1000))));
+    const counter = rows[0];
+    if (!counter || typeof counter.count !== "bigint" || !Number.isInteger(counter.retryAfter))
+      throw new ApiError(503, "RATE_LIMIT_UNAVAILABLE", "This service is temporarily unavailable.");
+    if (counter.count > BigInt(limit)) {
+      response.setHeader("Retry-After", String(counter.retryAfter));
       throw new ApiError(429, "RATE_LIMITED", "Too many requests.");
     }
     next();
   };
+}
+
+export function createRateLimiter(db: PrismaClient, identitySecret: string): RateLimitFactory {
+  return (limit = 30, windowMs = 60_000) => loginRateLimit(limit, windowMs, db, identitySecret);
 }

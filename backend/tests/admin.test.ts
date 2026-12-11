@@ -20,6 +20,7 @@ import { PublicDiscoveryService } from "../src/public/service.js";
 import { InquiryService } from "../src/inquiries/service.js";
 import type { InquiryEmail } from "../src/inquiries/email.js";
 import { createApp } from "../src/app.js";
+import { createRateLimiter } from "../src/auth/middleware.js";
 import { ApiError } from "../src/http/errors.js";
 import { ImageService } from "../src/images/service.js";
 
@@ -60,7 +61,7 @@ before(async () => {
   auth = new AuthService(db, () => new Date(), { sendInvitation: async () => {}, sendPasswordReset: async () => {} });
   inquiries = new InquiryService(db, key, { sendInquiry: async value => { if (failMail) throw new Error("Mock failure"); mail.push(value); } });
   profiles = new ProfileService(db, cloudinary);
-  server = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, auth, properties, undefined, new PublicDiscoveryService(db), inquiries, service, profiles));
+  server = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, auth, properties, undefined, new PublicDiscoveryService(db), inquiries, service, profiles, createRateLimiter(db, key)));
   server.listen(0, "127.0.0.1"); await once(server, "listening"); const address = server.address(); assert(address && typeof address !== "string"); api = `http://127.0.0.1:${address.port}/api/v1`;
 }, { timeout: 60000 });
 after(async () => {

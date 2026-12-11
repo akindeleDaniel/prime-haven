@@ -10,6 +10,7 @@ import { confirmLocalDevelopmentDatabase } from "../src/db/local.js";
 import { AuthService, hashToken, publicUser } from "../src/auth/service.js";
 import { EmailDeliveryError } from "../src/auth/email.js";
 import { createApp } from "../src/app.js";
+import { createRateLimiter } from "../src/auth/middleware.js";
 import { InquiryService } from "../src/inquiries/service.js";
 import { parseSubmission, phone, privacyDue } from "../src/inquiries/validation.js";
 import { lockInquiry } from "../src/inquiries/persistence.js";
@@ -51,7 +52,8 @@ before(async () => {
     assert(row.notifications.length >= 2); assert(row.notifications.some(slot => slot.recipientKind === mail.recipientKind && slot.status === "SENDING"));
     persistenceChecks++; delivered.push(mail); await sendBehavior(mail);
   } }, () => new Date(now));
-  server = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, new AuthService(db, () => new Date(now)), undefined, undefined, undefined, service));
+  server = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, new AuthService(db, () => new Date(now)), undefined, undefined, undefined, service,
+    undefined, undefined, createRateLimiter(db, key)));
   server.listen(0, "127.0.0.1"); await once(server, "listening"); const address = server.address(); assert(address && typeof address !== "string");
   api = `http://127.0.0.1:${address.port}/api/v1`;
 }, { timeout: 60000 });

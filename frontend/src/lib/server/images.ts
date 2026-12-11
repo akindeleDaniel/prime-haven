@@ -2,6 +2,7 @@ import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { boundedBody, configuration, failure, NO_STORE } from "./auth";
 import { project } from "./properties";
+import { addTrustedRateLimitClientIp } from "./rate-limit-identity";
 type Operation = "authorize" | "verify" | "gallery";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object"; }
@@ -28,6 +29,7 @@ export async function handleImages(request: NextRequest, operation: Operation, i
     if (count > 1)
         return failure(400, "INVALID_REQUEST", "Ambiguous session cookie.");
     const headers = new Headers({ "X-BFF-Key": config.key, Origin: config.origin, "X-Prime-Haven-CSRF": "1", "Content-Type": mime });
+    addTrustedRateLimitClientIp(request, headers);
     const token = request.cookies.get(config.cookie)?.value;
     if (token && /^[A-Za-z0-9_-]{43}$/.test(token))
         headers.set("Authorization", `Bearer ${token}`);
