@@ -8,6 +8,7 @@ import { parseId } from "../properties/validation.js";
 import { type InquiryMailer, type InquiryEmail } from "./email.js";
 import { audit, ensurePrivateWritable, lockInquiry, notificationProjection, staff, transactionOptions } from "./persistence.js";
 import { privacyDue, retrySchema } from "./validation.js";
+import { registerAfterResponse } from "../serverless/after-response.js";
 
 const RECOVERY_MS = 120000;
 type Claim = { id: string; sendToken: string; inquiryId: string; message: InquiryEmail };
@@ -16,13 +17,18 @@ export class InquiryNotifications {
   constructor(private db: PrismaClient, private mailer: InquiryMailer, private clock = () => new Date()) {}
   async waitForDeliveries() { await Promise.all(this.pending); }
   private queue(work: () => Promise<void>) {
-    const task = new Promise<void>(resolve => setImmediate(resolve)).then(work).catch(() => {
+    const task = Promise.resolve().then(work).catch(() => {
       console.warn(JSON.stringify({ event: "INQUIRY_DELIVERY_DEFERRED" }));
     });
-    this.pending.add(task); void task.finally(() => this.pending.delete(task));
+    const tracked = task.finally(() => this.pending.delete(tracked));
+    this.pending.add(tracked);
+    return registerAfterResponse(tracked);
   }
-  enqueueInitial(inquiryId: string, notificationIds: string[]) {
-    for (const id of notificationIds) this.queue(async () => { const prepared = await this.prepare(inquiryId, id); if (prepared.claim) await this.deliver(prepared.claim); });
+  async enqueueInitial(inquiryId: string, notificationIds: string[]) {
+    await Promise.all(notificationIds.map(id => this.queue(async () => {
+      const prepared = await this.prepare(inquiryId, id);
+      if (prepared.claim) await this.deliver(prepared.claim);
+    })));
   }
   private async prepare(inquiryId: string, id: string, retry?: { actor: CurrentUser; token: string; acknowledge: boolean }) {
     return this.db.$transaction(async tx => {
@@ -113,7 +119,7 @@ export class InquiryNotifications {
     const id = parseId(inputId), notificationId = parseId(inputNotificationId), data = parseInput(retrySchema, input);
     await this.list(actor, token, id); // Persist bounded interrupted-send recovery before the acknowledgement check.
     const prepared = await this.prepare(id, notificationId, { actor, token, acknowledge: data.acknowledgePossibleDuplicate === true });
-    if (prepared.claim) { const claim = prepared.claim; this.queue(() => this.deliver(claim)); }
+    if (prepared.claim) { const claim = prepared.claim; await this.queue(() => this.deliver(claim)); }
     return notificationProjection(prepared.notification);
   }
 }

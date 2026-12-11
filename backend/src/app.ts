@@ -19,11 +19,13 @@ import { publicRouter } from "./routes/public.js";
 import { PublicDiscoveryService } from "./public/service.js";
 import { InquiryService } from "./inquiries/service.js";
 import { inquiryRouter } from "./routes/inquiries.js";
+import { MaintenanceService } from "./maintenance/service.js";
+import { maintenanceRouter } from "./routes/maintenance.js";
 
 export function createApp(config: Pick<Environment, "appOrigin" | "bffSharedSecret"> = getEnvironment(), service = new AuthService(prisma), properties = new PropertyService(prisma),
   images = new ImageService(prisma, new CloudinaryHttpProvider(), config.bffSharedSecret), discovery = new PublicDiscoveryService(prisma),
   inquiries = new InquiryService(prisma, config.bffSharedSecret), administration = new AdministrationService(prisma), profiles = new ProfileService(prisma, new CloudinaryHttpProvider()),
-  rateLimiter = createRateLimiter(prisma, config.bffSharedSecret)): Express {
+  rateLimiter = createRateLimiter(prisma, config.bffSharedSecret), maintenance = new MaintenanceService(prisma, images, inquiries.privacy)): Express {
   const app = express();
 
   app.disable("x-powered-by");
@@ -31,6 +33,7 @@ export function createApp(config: Pick<Environment, "appOrigin" | "bffSharedSecr
   app.set("trust proxy", false);
   app.use(requestContext);
   app.use("/health", healthRouter);
+  app.use("/maintenance", maintenanceRouter(maintenance, config.bffSharedSecret));
   const authJson = express.json({ limit: "8kb", strict: true });
   const propertyJson = express.json({ limit: "32kb", strict: true });
   app.use("/api/v1", trustedTransport(config), (request, response, next) => {

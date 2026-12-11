@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { before, after, test, mock } from "node:test";
+import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile, readdir, mkdtemp, unlink, rmdir, writeFile } from "node:fs/promises";
@@ -17,18 +17,22 @@ import { InquiryPrivacyService, privacyRecordSchema } from "../src/inquiries/pri
 import { InquiryService } from "../src/inquiries/service.js";
 import { inquiryEtag } from "../src/inquiries/persistence.js";
 import { privacyDue } from "../src/inquiries/validation.js";
-import { retentionTask, startInquiryRetention } from "../src/inquiries/retention.js";
+import { runRetentionBatches } from "../src/inquiries/retention.js";
+import { MaintenanceService } from "../src/maintenance/service.js";
 import { createApp } from "../src/app.js";
 import { createRateLimiter } from "../src/auth/middleware.js";
 import { ApiError } from "../src/http/errors.js";
 
 const schema = `restore_privacy_test_${randomBytes(8).toString("hex")}`, key = randomBytes(32).toString("hex"), origin = "https://prime-haven.test";
-let db: ReturnType<typeof createDatabaseClient>, privacy: InquiryPrivacyService, inquiries: InquiryService, server: Server, api: string, databaseUrl: string, created = false;
+let db: ReturnType<typeof createDatabaseClient>, privacy: InquiryPrivacyService, inquiries: InquiryService, maintenance: MaintenanceService, server: Server, api: string, databaseUrl: string, created = false;
 let now = new Date("2026-11-29T12:00:00.000Z"), admin: Awaited<ReturnType<typeof account>>, admin2: typeof admin, agent: typeof admin, propertyId: string;
 const denied = (status: number) => (error: unknown) => error instanceof ApiError && error.status === status;
 const execute = promisify(execFile);
 const args = (value: typeof admin) => [value.user, value.token] as const;
 let sends = 0, sendBehavior: () => Promise<void> = async () => {};
+let cleanupBehavior: (limit: number) => Promise<{ examined: number; deleted: number; failed: number }> = async () => ({ examined: 0, deleted: 0, failed: 0 });
+let retentionBatchResult = { examined: 0, anonymized: 0, missing: 0 }, retentionBatchCalls = 0;
+let retentionFailure = false;
 async function account(role: "AGENT" | "ADMINISTRATOR") {
   const user = await db.user.create({ data: { role, name: "Fictional staff", email: `${randomUUID()}@example.test`, phone: "+2348000000001", passwordHash: "$2b$12$" + "a".repeat(53), passwordActivatedAt: now } });
   const token = randomBytes(32).toString("base64url");
@@ -59,9 +63,18 @@ before(async () => {
   propertyId = (await db.property.create({ data: { ownerId: agent.user.id, reference: "PH-000001" } })).id;
   privacy = new InquiryPrivacyService(db, () => now);
   inquiries = new InquiryService(db, key, { sendInquiry: async () => { sends++; await sendBehavior(); } }, () => now);
+  maintenance = new MaintenanceService(db, { cleanup: async limit => cleanupBehavior(limit) }, {
+    runBatch: async (limit, beforeCandidate) => {
+      assert.equal(limit, 100);
+      retentionBatchCalls++;
+      await beforeCandidate?.();
+      if (retentionFailure) throw new Error("Sensitive database failure details");
+      return retentionBatchResult;
+    },
+  });
   const auth = new AuthService(db, () => now);
   server = createServer(createApp({ appOrigin: origin, bffSharedSecret: key }, auth, undefined, undefined, undefined, inquiries,
-    undefined, undefined, createRateLimiter(db, key)));
+    undefined, undefined, createRateLimiter(db, key), maintenance));
   server.listen(0, "127.0.0.1"); await once(server, "listening"); const address = server.address(); assert(address && typeof address !== "string"); api = `http://127.0.0.1:${address.port}/api/v1`;
 }, { timeout: 60000 });
 after(async () => {
@@ -154,9 +167,10 @@ test("cleanup racing an in-flight notification fences completion and deleted inq
   const began = new Promise<void>(resolve => { started = resolve; }), release = new Promise<void>(resolve => { finish = resolve; });
   sendBehavior = async () => { started(); await release; };
   const slot = await db.inquiryNotification.findUniqueOrThrow({ where: { inquiryId_recipientKind: { inquiryId: row.id, recipientKind: "VISITOR" } } });
-  await inquiries.notifications.retry(...args(admin), row.id, slot.id, {}); await began;
+  const retry = inquiries.notifications.retry(...args(admin), row.id, slot.id, {});
+  await began;
   const proof = await privacy.authorizeDeletion(admin.user.id, row.id, inquiryEtag(row)); await privacy.deleteVerified(...args(admin), row.id, JSON.parse(body(proof.reference)), inquiryEtag(row));
-  finish(); await inquiries.notifications.waitForDeliveries(); sendBehavior = async () => {};
+  finish(); await retry; await inquiries.notifications.waitForDeliveries(); sendBehavior = async () => {};
   assert.equal(await db.inquiryNotification.count({ where: { inquiryId: row.id } }), 0); await assert.rejects(inquiries.notifications.retry(...args(admin), row.id, slot.id, {}), denied(404));
 });
 
@@ -164,7 +178,7 @@ test("queued initial notifications on due inquiries are never sent, including be
   const row = await fixture(), before = sends;
   const slots = await db.inquiryNotification.findMany({ where: { inquiryId: row.id } });
   await db.inquiryNotification.updateMany({ where: { inquiryId: row.id }, data: { status: "PENDING", sentAt: null, sendToken: null } });
-  inquiries.notifications.enqueueInitial(row.id, slots.map(slot => slot.id)); await inquiries.notifications.waitForDeliveries(); assert.equal(sends, before);
+  await inquiries.notifications.enqueueInitial(row.id, slots.map(slot => slot.id)); await inquiries.notifications.waitForDeliveries(); assert.equal(sends, before);
   await privacy.runBatch(); assert.equal(await db.inquiryNotification.count({ where: { inquiryId: row.id, status: { not: "CANCELLED" } } }), 0);
 });
 
@@ -175,26 +189,104 @@ test("anonymisation at the boundary cancels an active send and stale completion 
   const began = new Promise<void>(resolve => { started = resolve; }), release = new Promise<void>(resolve => { finish = resolve; });
   const service = new InquiryService(db, key, { sendInquiry: async () => { started(); await release; } }, () => deliveryNow);
   const slot = await db.inquiryNotification.findUniqueOrThrow({ where: { inquiryId_recipientKind: { inquiryId: row.id, recipientKind: "VISITOR" } } });
-  await service.notifications.retry(...args(admin), row.id, slot.id, {}); await began;
+  const retry = service.notifications.retry(...args(admin), row.id, slot.id, {});
+  await began;
   deliveryNow = new Date(now.getTime() + 2); await new InquiryPrivacyService(db, () => deliveryNow).runBatch();
-  finish(); await service.notifications.waitForDeliveries();
+  finish(); await retry; await service.notifications.waitForDeliveries();
   const notification = await db.inquiryNotification.findUniqueOrThrow({ where: { id: slot.id } }); assert.equal(notification.status, "CANCELLED"); assert.equal(notification.sendToken, null); assert.equal(notification.sentAt, null); assert.equal(notification.startedAt, null);
   await assert.rejects(service.notifications.retry(...args(admin), row.id, slot.id, {}), denied(409));
 });
 
-test("retention task prevents local overlap, bounds passes and recovers at the next execution", async () => {
-  let finish!: (value: { examined: number; anonymized: number; missing: number }) => void, calls = 0;
-  const pending = new Promise<{ examined: number; anonymized: number; missing: number }>(resolve => { finish = resolve; });
-  const task = retentionTask({ runBatch: async () => { calls++; if (calls === 1) return pending; if (calls === 2) throw new Error("Sensitive failure details"); return { examined: 0, anonymized: 0, missing: 0 }; } });
-  const first = task.run(); await task.run(); assert.equal(calls, 1); finish({ examined: 0, anonymized: 0, missing: 0 }); await first;
-  const errors: string[] = [], logger = mock.method(console, "error", (message: string) => { errors.push(message); });
-  try { await task.run(); await task.run(); } finally { logger.mock.restore(); }
-  assert.equal(calls, 3); assert.deepEqual(errors, ['{"event":"INQUIRY_RETENTION_FAILED"}']); task.stop(); await task.run(); assert.equal(calls, 3);
-  let batches = 0; await retentionTask({ runBatch: async () => { batches++; return { examined: 100, anonymized: 0, missing: 0 }; } }).run(); assert.equal(batches, 10);
-  let started!: () => void;
-  const startup = new Promise<void>(resolve => { started = resolve; });
-  const stop = startInquiryRetention({ runBatch: async () => { started(); return { examined: 0, anonymized: 0, missing: 0 }; } });
-  await startup; stop();
+test("daily retention work is capped at ten 100-record batches", async () => {
+  let batches = 0, renewals = 0;
+  const result = await runRetentionBatches({ runBatch: async (limit, beforeCandidate) => {
+    assert.equal(limit, 100); await beforeCandidate?.(); batches++;
+    return { examined: 100, anonymized: 4, missing: 0 };
+  } }, async () => { renewals++; });
+  assert.equal(batches, 10); assert.equal(renewals, 10); assert.deepEqual(result, { examined: 1000, anonymized: 40, missing: 0 });
+});
+
+test("daily maintenance authenticates, bounds work, prevents overlap and recovers expired leases", async () => {
+  const previous = process.env.CRON_SECRET, secret = randomBytes(32).toString("base64url");
+  const endpoint = api.replace(/\/api\/v1$/, "") + "/maintenance/daily";
+  let release!: () => void, started!: () => void, cleanupCalls = 0;
+  const waiting = new Promise<void>(resolve => { release = resolve; }), starting = new Promise<void>(resolve => { started = resolve; });
+  process.env.CRON_SECRET = secret;
+  retentionBatchResult = { examined: 100, anonymized: 2, missing: 0 }; retentionBatchCalls = 0;
+  cleanupBehavior = async limit => {
+    assert.equal(limit, 10); cleanupCalls++;
+    if (cleanupCalls === 1) { started(); await waiting; }
+    return { examined: 10, deleted: 10, failed: 0 };
+  };
+  try {
+    const expiredBucket = `test-${randomUUID()}`, activeBucket = `test-${randomUUID()}`;
+    await db.$executeRaw`INSERT INTO "RateLimitCounter" ("bucketKey", "count", "expiresAt") VALUES
+      (${expiredBucket}, 1, clock_timestamp() - INTERVAL '1 second'),
+      (${activeBucket}, 1, clock_timestamp() + INTERVAL '1 hour')`;
+    assert.equal((await fetch(endpoint)).status, 401);
+    process.env.CRON_SECRET = key;
+    assert.equal((await fetch(endpoint, { headers: { Authorization: `Bearer ${key}` } })).status, 503);
+    process.env.CRON_SECRET = secret;
+    const first = fetch(endpoint, { headers: { Authorization: `Bearer ${secret}` } });
+    await starting;
+    const overlapping = await fetch(endpoint, { headers: { Authorization: `Bearer ${secret}` } });
+    assert.equal(overlapping.status, 202); assert.equal((await overlapping.json()).data.state, "already_running");
+    release();
+    const completed = await first;
+    assert.equal(completed.status, 200); assert.equal(completed.headers.get("cache-control"), "no-store");
+    const completion = await completed.json();
+    assert.equal(completion.data.state, "completed"); assert.equal(completion.data.imageCleanup.examined, 10);
+    assert.equal(completion.data.inquiryRetention.examined, 1000); assert.equal(retentionBatchCalls, 10); assert.equal(cleanupCalls, 1);
+    assert.equal(completion.data.rateLimitCountersDeleted, 1);
+    assert.equal(await db.rateLimitCounter.count({ where: { bucketKey: expiredBucket } }), 0);
+    assert.equal(await db.rateLimitCounter.count({ where: { bucketKey: activeBucket } }), 1);
+
+    await db.$executeRaw`INSERT INTO "MaintenanceLease" ("name", "ownerToken", "expiresAt")
+      VALUES ('daily', ${randomUUID()}::uuid, clock_timestamp() - INTERVAL '1 second')
+      ON CONFLICT ("name") DO UPDATE SET "ownerToken" = EXCLUDED."ownerToken", "expiresAt" = EXCLUDED."expiresAt"`;
+    cleanupBehavior = async () => ({ examined: 0, deleted: 0, failed: 0 });
+    retentionBatchResult = { examined: 0, anonymized: 0, missing: 0 };
+    const recovered = await fetch(endpoint, { headers: { Authorization: `Bearer ${secret}` } });
+    assert.equal(recovered.status, 200);
+    assert.equal((await db.$queryRaw<{ count: bigint }[]>`SELECT count(*)::bigint AS count FROM "MaintenanceLease"`)[0]!.count, 0n);
+
+    cleanupBehavior = async () => ({ examined: 1, deleted: 0, failed: 1 });
+    const partial = await fetch(endpoint, { headers: { Authorization: `Bearer ${secret}` } });
+    assert.equal(partial.status, 503); assert.equal((await partial.json()).data.state, "partial");
+  } finally {
+    release();
+    cleanupBehavior = async () => ({ examined: 0, deleted: 0, failed: 0 });
+    retentionBatchResult = { examined: 0, anonymized: 0, missing: 0 };
+    if (previous === undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET = previous;
+  }
+});
+
+test("privacy retention failure is isolated from image and rate-counter maintenance", async () => {
+  const previous = process.env.CRON_SECRET, secret = randomBytes(32).toString("base64url");
+  const endpoint = api.replace(/\/api\/v1$/, "") + "/maintenance/daily";
+  const expiredBucket = `isolation-${randomUUID()}`;
+  process.env.CRON_SECRET = secret;
+  retentionFailure = true;
+  retentionBatchResult = { examined: 0, anonymized: 0, missing: 0 };
+  retentionBatchCalls = 0;
+  cleanupBehavior = async () => ({ examined: 3, deleted: 3, failed: 0 });
+  try {
+    await db.$executeRaw`INSERT INTO "RateLimitCounter" ("bucketKey", "count", "expiresAt")
+      VALUES (${expiredBucket}, 1, clock_timestamp() - INTERVAL '1 second')`;
+    const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${secret}` } });
+    assert.equal(response.status, 503);
+    const result = await response.json();
+    assert.equal(result.data.state, "partial");
+    assert.deepEqual(result.data.failures, ["INQUIRY_RETENTION"]);
+    assert.equal(result.data.imageCleanup.deleted, 3);
+    assert.equal(result.data.rateLimitCountersDeleted, 1);
+    assert.equal(await db.rateLimitCounter.count({ where: { bucketKey: expiredBucket } }), 0);
+  } finally {
+    retentionFailure = false;
+    retentionBatchCalls = 0;
+    cleanupBehavior = async () => ({ examined: 0, deleted: 0, failed: 0 });
+    if (previous === undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET = previous;
+  }
 });
 
 test("notification preflight compares normalized trusted recipients without leaking stale claims", async () => {

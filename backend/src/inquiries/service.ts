@@ -53,7 +53,7 @@ export class InquiryService {
       await audit(tx, row, null, "INQUIRY_CREATED");
       return { id: row.id, notificationIds: row.notifications.map(item => item.id) };
     }, transactionOptions);
-    this.notifications.enqueueInitial(result.id, result.notificationIds);
+    await this.notifications.enqueueInitial(result.id, result.notificationIds);
     return { id: result.id, status: "NEW" as const, message: "Your inquiry has been received." };
   }
   private async authorized(tx: Prisma.TransactionClient, actor: CurrentUser, token: string, id: string, admin = false) {

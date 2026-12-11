@@ -126,6 +126,11 @@ test("property eligibility, honeypot, authentication and abuse controls are enfo
 });
 test("current owners alone inspect inquiries and notes; filters follow reassignment without leaking delivery data", async () => {
   const inquiry = await service.submit({ ...input(), propertyId }); await service.notifications.waitForDeliveries();
+  const session = await db.session.findUnique({ where: { tokenHash: hashToken(agent.token) } });
+  assert(session); assert.equal(session.userId, agent.user.id); assert.equal(session.revokedAt, null);
+  assert(session.idleExpiresAt > new Date(now)); assert(session.absoluteExpiresAt > new Date(now));
+  const currentUser = await db.user.findUniqueOrThrow({ where: { id: agent.user.id } });
+  assert.equal(currentUser.accountStatus, "ACTIVE"); assert(currentUser.passwordHash); assert(currentUser.passwordActivatedAt);
   const row = await service.read(...actor(agent), inquiry.id); assert.equal(row.propertySnapshot?.reference?.startsWith("PH-"), true);
   await assert.rejects(service.read(...actor(other), inquiry.id), denied(404));
   await service.addNote(...actor(agent), inquiry.id, { body: "Private fictional follow-up note" });
@@ -165,12 +170,14 @@ test("administrator retries use the current recipient and simultaneous requests 
   let release!: () => void, started!: () => void;
   const waiting = new Promise<void>(resolve => { release = resolve; }), sending = new Promise<void>(resolve => { started = resolve; });
   sendBehavior = async () => { started(); await waiting; };
+  const requests = Promise.allSettled([1, 2].map(() => service.notifications.retry(...actor(admin), inquiry.id, slot.id, {})));
   try {
-    const requests = await Promise.allSettled([1, 2].map(() => service.notifications.retry(...actor(admin), inquiry.id, slot.id, {})));
-    assert.equal(requests.filter(result => result.status === "fulfilled").length, 1); assert(requests.some(result => result.status === "rejected" && denied(409)(result.reason)));
     await sending; assert.equal(delivered.at(-1)!.recipientEmail, other.user.email);
     assert(!JSON.stringify(await service.notifications.list(...actor(admin), inquiry.id)).includes("sendToken"));
-  } finally { release(); await service.notifications.waitForDeliveries(); sendBehavior = async () => {}; }
+    release();
+    const results = await requests;
+    assert.equal(results.filter(result => result.status === "fulfilled").length, 1); assert(results.some(result => result.status === "rejected" && denied(409)(result.reason)));
+  } finally { release(); await Promise.all([requests, service.notifications.waitForDeliveries()]); sendBehavior = async () => {}; }
   assert.equal((await db.inquiryNotification.findUniqueOrThrow({ where: { id: slot.id } })).status, "SENT");
   await assert.rejects(service.notifications.retry(...actor(admin), inquiry.id, slot.id, {}), denied(409));
   await db.property.update({ where: { id: propertyId }, data: { ownerId: agent.user.id } });
@@ -183,11 +190,12 @@ test("uncertain and interrupted sends require acknowledgement and fence stale co
   let release!: () => void, started!: () => void;
   const waiting = new Promise<void>(resolve => { release = resolve; }), sending = new Promise<void>(resolve => { started = resolve; });
   sendBehavior = async () => { started(); await waiting; };
+  const retry = service.notifications.retry(...actor(admin), inquiry.id, slot.id, { acknowledgePossibleDuplicate: true });
   try {
-    await service.notifications.retry(...actor(admin), inquiry.id, slot.id, { acknowledgePossibleDuplicate: true }); await sending;
+    await sending;
     now += 120001;
     const recovered = await service.notifications.list(...actor(admin), inquiry.id); assert.equal(recovered.find(item => item.id === slot.id)!.status, "UNKNOWN");
-  } finally { release(); await service.notifications.waitForDeliveries(); sendBehavior = async () => {}; }
+  } finally { release(); await Promise.all([retry, service.notifications.waitForDeliveries()]); sendBehavior = async () => {}; }
   assert.equal((await db.inquiryNotification.findUniqueOrThrow({ where: { id: slot.id } })).status, "UNKNOWN");
   await service.notifications.retry(...actor(admin), inquiry.id, slot.id, { acknowledgePossibleDuplicate: true }); await service.notifications.waitForDeliveries();
   assert.equal((await db.inquiryNotification.findUniqueOrThrow({ where: { id: slot.id } })).status, "SENT");
@@ -257,7 +265,8 @@ test("stranded Pending records are recoverable and cancellation fences an in-fli
   const waiting = new Promise<void>(resolve => { release = resolve; }), sending = new Promise<void>(resolve => { started = resolve; });
   sendBehavior = async () => { started(); await waiting; };
   try {
-    const claimed = await service.notifications.retry(...actor(admin), inquiry.id, slot.id, {}); assert.equal(claimed.status, "SENDING"); await sending;
+    const retry = service.notifications.retry(...actor(admin), inquiry.id, slot.id, {});
+    await sending; assert.equal((await db.inquiryNotification.findUniqueOrThrow({ where: { id: slot.id } })).status, "SENDING");
     // Simulate the approved future cleanup protocol using the same parent lock and token fencing.
     await db.$transaction(async tx => {
       await lockInquiry(tx, inquiry.id);
@@ -265,6 +274,7 @@ test("stranded Pending records are recoverable and cancellation fences an in-fli
         propertyTitleSnapshot: null, propertySlugSnapshot: null, propertyReferenceSnapshot: null } });
       await tx.inquiryNotification.update({ where: { id: slot.id }, data: { status: "CANCELLED", sendToken: null, sentAt: null, lastErrorCode: null } });
     });
+    release(); await retry;
   } finally { release(); await service.notifications.waitForDeliveries(); sendBehavior = async () => {}; }
   assert.equal((await db.inquiryNotification.findUniqueOrThrow({ where: { id: slot.id } })).status, "CANCELLED");
   await assert.rejects(service.notifications.retry(...actor(admin), inquiry.id, slot.id, {}), denied(409));

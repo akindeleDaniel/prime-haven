@@ -421,6 +421,12 @@ model RateLimitCounter {
   @@index([expiresAt])
 }
 
+model MaintenanceLease {
+  name      String   @id @db.VarChar(32)
+  ownerToken String  @db.Uuid
+  expiresAt DateTime @db.Timestamptz(3)
+}
+
 enum InquiryType {
   GENERAL
   VIEWING_REQUEST

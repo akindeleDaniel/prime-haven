@@ -7,6 +7,7 @@ import { hashPassword, verifyPassword } from "./password.js";
 import { agentCreateSchema, agentIdSchema, bootstrapSchema, invitationAcceptanceSchema, parseInput, passwordChangeSchema, passwordResetRequestSchema, passwordResetSchema } from "./validation.js";
 import { type InvitationMailer, ResendInvitationMailer } from "./email.js";
 import { emailDeliveryEnabled, otpAdminEnforced, otpSecret } from "../config/environment.js";
+import { registerAfterResponse } from "../serverless/after-response.js";
 
 export const IDLE_MS = 12 * 60 * 60 * 1000;
 export const ABSOLUTE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -64,14 +65,12 @@ export class AuthService {
   constructor(private db: PrismaClient, private clock: () => Date = () => new Date(), private invitationMailer: InvitationMailer = new ResendInvitationMailer()) {}
   private resetDeliveries = new Set<Promise<void>>();
 
-  // Bounded in-process delivery; a restart can lose pending mail, so users may request again.
-  // Provider latency/errors never change the public recovery response.
-  private queueResetEmail(message: Parameters<InvitationMailer["sendPasswordReset"]>[0]): void {
-    const delivery = new Promise<void>(resolve => setImmediate(resolve))
-      .then(() => this.invitationMailer.sendPasswordReset(message))
+  private deliverResetEmail(message: Parameters<InvitationMailer["sendPasswordReset"]>[0]): Promise<void> {
+    const delivery = Promise.resolve().then(() => this.invitationMailer.sendPasswordReset(message))
       .catch(() => { console.warn(JSON.stringify({ event: "PASSWORD_RESET_EMAIL_FAILED" })); });
-    this.resetDeliveries.add(delivery);
-    void delivery.finally(() => this.resetDeliveries.delete(delivery));
+    const tracked = delivery.finally(() => this.resetDeliveries.delete(tracked));
+    this.resetDeliveries.add(tracked);
+    return registerAfterResponse(tracked);
   }
 
   async waitForResetDeliveries(): Promise<void> {
@@ -97,7 +96,7 @@ export class AuthService {
         await tx.auditLog.create({ data: { affectedUserId: user.id, action: "PASSWORD_RESET_REQUESTED", subjectType: "USER", subjectReference: user.id, summary: "Self-service password reset requested." } });
         return { recipientName: user.name, recipientEmail: user.email, token, expiresAt };
       }, options);
-      if (issue) this.queueResetEmail(issue);
+      if (issue) await this.deliverResetEmail(issue);
     } finally {
       // Equal minimum response time for known, unknown, inactive and throttled accounts.
       await new Promise<void>(resolve => setTimeout(resolve, Math.max(0, 250 - (performance.now() - started))));

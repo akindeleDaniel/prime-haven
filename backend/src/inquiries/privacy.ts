@@ -87,10 +87,11 @@ export class InquiryPrivacyService {
         OR EXISTS (SELECT 1 FROM "InquiryNotification" n WHERE n."inquiryId"=i.id AND (n.status NOT IN ('SENT','CANCELLED') OR n."sendToken" IS NOT NULL OR n."startedAt" IS NOT NULL OR n."lastErrorCode" IS NOT NULL))))
       ORDER BY i."createdAt", i.id LIMIT ${limit}`;
   }
-  async runBatch(limit = 100) {
+  async runBatch(limit = 100, beforeCandidate: () => Promise<void> = async () => {}) {
     const candidates = await this.candidates(limit);
     let anonymized = 0, missingRows = 0;
     for (const candidate of candidates) {
+      await beforeCandidate();
       try {
         const changed = await this.db.$transaction(async tx => {
           const { row } = await lockInquiry(tx, candidate.id);
