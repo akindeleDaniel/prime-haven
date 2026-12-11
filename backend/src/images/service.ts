@@ -7,7 +7,7 @@ import { ApiError } from "../http/errors.js";
 import { parseId } from "../properties/validation.js";
 import { propertyEtag } from "../properties/identity.js";
 import { PropertyService, propertyInclude, propertyProjection } from "../properties/service.js";
-import { type CloudinaryProvider, metadataSchema } from "./cloudinary.js";
+import { type CloudinaryProvider, metadataSchema, signedBrowserUpload } from "./cloudinary.js";
 import { replaceGallery } from "./gallery.js";
 import { decodeImage, gallerySchema, uploadSchema } from "./validation.js";
 
@@ -56,8 +56,7 @@ export class ImageService {
       const id = randomUUID(), expiresAt = new Date(now.getTime() + 10 * 60_000);
       await tx.cloudinaryAsset.create({ data: { id, propertyId, uploadedById: actor.id, cloudinaryPublicId: `properties/${propertyId}/${id}`,
         declaredByteSize: data.byteSize, declaredMimeType: data.mimeType, authorizedUntil: expiresAt, createdAt: now, deleteAfter: new Date(now.getTime() + DAY) } });
-      return { assetId: id, uploadUrl: `/api/v1/properties/${propertyId}/uploads/${id}/content`, expiresAt,
-        parameters: { uploadAuthorization: this.signature(id, propertyId, actor.id, expiresAt) } };
+      return { assetId: id, expiresAt, ...signedBrowserUpload(`properties/${propertyId}/${id}`, now) };
     }, options);
   }
   async upload(actor: CurrentUser, token: string, propertyInput: unknown, assetInput: unknown, authorization: string, bytes: Buffer, mimeType: string) {
@@ -86,17 +85,21 @@ export class ImageService {
     const initial = await this.db.$transaction(async tx => {
       await this.access(tx, actor, token, propertyId);
       const asset = await this.asset(tx, id, propertyId);
-      if (!["UPLOADING", "READY"].includes(asset.lifecycle) || !asset.uploadStartedAt || !asset.contentHash) throw unavailable();
+      if (!["UPLOADING", "READY"].includes(asset.lifecycle)) throw unavailable();
       return asset;
     }, options);
     if (initial.lifecycle === "READY") return { assetId: id, state: "READY", url: initial.deliveryUrl,
       width: initial.width, height: initial.height, mimeType: initial.mimeType, byteSize: initial.byteSize };
-    let verified: Awaited<ReturnType<typeof decodeImage>>, url: string;
+    let verified: Awaited<ReturnType<typeof decodeImage>>, url: string, contentHash: string, uploadedAt: Date;
     try {
       const received = await this.provider.inspect(initial.cloudinaryPublicId);
       const metadata = metadataSchema.parse(received.metadata);
       verified = await decodeImage(received.bytes); url = metadata.secure_url;
-      if (metadata.public_id !== initial.cloudinaryPublicId || hash(received.bytes) !== initial.contentHash ||
+      contentHash = hash(received.bytes); uploadedAt = new Date(metadata.created_at);
+      const providerCreated = new Date(metadata.created_at).getTime();
+      if (metadata.public_id !== initial.cloudinaryPublicId ||
+        providerCreated < initial.createdAt.getTime() - 1000 || providerCreated > initial.authorizedUntil.getTime() ||
+        (initial.contentHash !== null && contentHash !== initial.contentHash) ||
         verified.byteSize !== metadata.bytes || verified.width !== metadata.width || verified.height !== metadata.height ||
         verified.format !== metadata.format || verified.mimeType !== initial.declaredMimeType || metadata.bytes !== initial.declaredByteSize) {
         throw new ApiError(422, "INVALID_IMAGE", "Uploaded asset metadata or content is invalid.");
@@ -126,7 +129,8 @@ export class ImageService {
     return this.db.$transaction(async tx => {
       await this.access(tx, actor, token, propertyId); const asset = await this.asset(tx, id, propertyId);
       if (!["UPLOADING", "READY"].includes(asset.lifecycle)) throw unavailable();
-      await tx.cloudinaryAsset.update({ where: { id }, data: { lifecycle: "READY", deliveryUrl: url, ...verified, verifiedAt: this.clock(),
+      await tx.cloudinaryAsset.update({ where: { id }, data: { lifecycle: "READY", deliveryUrl: url, ...verified, contentHash, uploadedAt,
+        uploadStartedAt: asset.uploadStartedAt ?? uploadedAt, verifiedAt: this.clock(),
         deleteAfter: new Date(this.clock().getTime() + DAY), lastErrorCode: null } });
       return { assetId: id, state: "READY", url, ...verified };
     }, options);

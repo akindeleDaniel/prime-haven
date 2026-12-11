@@ -4,7 +4,8 @@ import Image from "next/image";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ToastNotice, useConfirmation } from "./portal-feedback";
 import { ImageEditor } from "./image-editor";
-import { imageFileError, safeImageFileName } from "@/lib/property-gallery";
+import { imageFileError, safeImageFileName, sendImageBytes, type SignedUpload } from "@/lib/property-gallery";
+import { cloudinaryDelivery } from "@/lib/cloudinary-delivery";
 
 type Profile = { id: string; name: string; email: string; phone: string; photoUrl: string | null; biography: string | null; role: "AGENT" };
 type Field = "name" | "phone" | "biography" | "currentPassword" | "newPassword";
@@ -46,6 +47,8 @@ export function AgentProfile() {
   const [newPassword, setNewPassword] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
   const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null);
+  const [pendingPhoto, setPendingPhoto] = useState<{ file: File; assetId?: string } | null>(null);
+  const [photoProgress, setPhotoProgress] = useState(0);
   const actionBusy = useRef(false);
 
   function accept(data: Profile, tag: string | null) {
@@ -97,13 +100,28 @@ export function AgentProfile() {
       setError("Choose a JPEG, PNG or WebP image up to 5 MB."); return;
     }
     actionBusy.current = true; setBusy(true); setError("");
+    let assetId = pendingPhoto?.file === file ? pendingPhoto.assetId : undefined;
     try {
-      const form = new FormData(); form.append("file", file, safeImageFileName(file.type));
-      const response = await fetch("/api/v1/me/photo", { method: "PUT", credentials: "same-origin",
-        headers: { "X-Prime-Haven-CSRF": "1", "If-Match": etag }, body: form });
-      if (!response.ok) throw new Error((await responseError(response)).message);
-      accept((await response.json() as { data: Profile }).data, response.headers.get("ETag")); setNotice("Profile photo updated.");
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "Upload failed."); }
+      const verify = async (id: string) => fetch(`/api/v1/me/photo/uploads/${id}/verification`, { method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1", "If-Match": etag }, body: "{}" });
+      if (assetId) {
+        const previous = await verify(assetId);
+        if (previous.ok) { accept((await previous.json() as { data: Profile }).data, previous.headers.get("ETag")); setPendingPhoto(null); setNotice("Profile photo updated."); return; }
+        if (![404, 409, 422].includes(previous.status)) throw new Error((await responseError(previous)).message);
+      }
+      const authorized = await fetch("/api/v1/me/photo/uploads", { method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1", "If-Match": etag },
+        body: JSON.stringify({ fileName: safeImageFileName(file.type), byteSize: file.size, mimeType: file.type }) });
+      if (!authorized.ok) throw new Error((await responseError(authorized)).message);
+      const intent = (await authorized.json() as { data: SignedUpload }).data;
+      assetId = intent.assetId; setPendingPhoto({ file, assetId }); setPhotoProgress(0);
+      let uploadError: Error | null = null;
+      try { await sendImageBytes(intent, file, setPhotoProgress, new AbortController().signal); }
+      catch (caught) { uploadError = caught instanceof Error ? caught : new Error("Upload interrupted."); }
+      const response = await verify(assetId);
+      if (!response.ok) throw new Error(uploadError?.message ?? (await responseError(response)).message);
+      accept((await response.json() as { data: Profile }).data, response.headers.get("ETag")); setPendingPhoto(null); setNotice("Profile photo updated.");
+    } catch (caught) { setPendingPhoto({ file, assetId }); setError(caught instanceof Error ? caught.message : "Upload failed. Your current photo is unchanged."); }
     finally { actionBusy.current = false; setBusy(false); if (fileInput.current) fileInput.current.value = ""; }
   }
   async function removePhoto() {
@@ -128,7 +146,7 @@ export function AgentProfile() {
     {error && <p className="admin-alert error" role="alert">{error}</p>}
     {!profile ? <button className="admin-button secondary" type="button" onClick={() => void load().catch(caught => setError(String(caught)))}>Reload profile</button> : <div className="staff-settings-grid">
       <section className="admin-card"><h2>Public agent profile</h2><p>These details appear on your published property contact cards. Your email remains private.</p>
-        <div className="staff-profile-photo">{profile.photoUrl ? <Image src={profile.photoUrl} alt="Current profile" width={96} height={96} unoptimized /> : <span className="staff-profile-avatar" aria-label="No profile photo">{profile.name.slice(0, 1)}</span>}
+        <div className="staff-profile-photo">{profile.photoUrl ? <Image src={cloudinaryDelivery(profile.photoUrl, 192)} alt="Current profile" width={96} height={96} unoptimized /> : <span className="staff-profile-avatar" aria-label="No profile photo">{profile.name.slice(0, 1)}</span>}
           <div><label className="admin-button secondary staff-file-button">Choose photo<input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => { const file = event.target.files?.[0]; const validation = file && imageFileError(file); if (validation) setError(validation); else setSelectedPhoto(file ?? null); event.target.value = ""; }} /></label>{profile.photoUrl && <button className="admin-button secondary" type="button" disabled={busy} onClick={() => void removePhoto()}>Remove photo</button>}<small>JPEG, PNG or WebP, up to 5 MB. Review the crop before uploading.</small></div></div>
         <form className="admin-form staff-form" onSubmit={save}><div className="admin-field"><label htmlFor="profile-name">Name</label><input id="profile-name" value={name} maxLength={120} required aria-invalid={!!fields.name} onChange={event => setName(event.target.value)} />{fields.name && <small className="admin-field-error">{fields.name}</small>}</div>
           <div className="admin-field"><label htmlFor="profile-phone">WhatsApp-capable phone</label><input id="profile-phone" type="tel" value={phone} maxLength={16} required aria-invalid={!!fields.phone} onChange={event => setPhone(event.target.value)} />{fields.phone && <small className="admin-field-error">{fields.phone}</small>}</div>
@@ -139,6 +157,8 @@ export function AgentProfile() {
         <div className="admin-field"><label htmlFor="new-password">New password</label><input id="new-password" type="password" autoComplete="new-password" required minLength={10} value={newPassword} onChange={event => setNewPassword(event.target.value)} /><small>Use at least 10 characters. Long passwords with emoji or accented letters may need shortening.</small></div>
         {passwordError && <p className="admin-alert error" role="alert">{passwordError}</p>}<button className="admin-button" disabled={passwordBusy} type="submit">{passwordBusy ? "Changing…" : "Change password"}</button></form></section>
     </div>}
-    {selectedPhoto && <ImageEditor file={selectedPhoto} mode="profile" onCancel={() => setSelectedPhoto(null)} onSave={file => { setSelectedPhoto(null); void upload(file); }} />}
+    {busy && pendingPhoto && <p role="status">Uploading photo: {photoProgress}%</p>}
+    {!busy && pendingPhoto && error && <button className="admin-button secondary" type="button" onClick={() => void upload(pendingPhoto.file)}>Retry photo upload</button>}
+    {selectedPhoto && <ImageEditor file={selectedPhoto} mode="profile" onCancel={() => setSelectedPhoto(null)} onSave={file => { setSelectedPhoto(null); setPendingPhoto(null); void upload(file); }} />}
   </>;
 }

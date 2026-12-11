@@ -27,6 +27,15 @@ function signed(parameters: Record<string, string>, secret: string) {
   const value = Object.keys(parameters).sort().map(key => `${key}=${parameters[key]}`).join("&");
   return createHash("sha256").update(value + secret).digest("hex");
 }
+// Only server-chosen parameters are signed. Cloudinary's one-hour signature
+// validity is separate from the application's ten-minute finalization window.
+export function signedBrowserUpload(publicId: string, now = new Date()) {
+  const settings = config();
+  if (!/^(properties|profiles)\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/.test(publicId)) throw new Error("Invalid upload identity.");
+  const parameters = { public_id: publicId, asset_folder: publicId.startsWith("profiles/") ? "prime-haven/profiles" : "prime-haven/properties",
+    overwrite: "false", allowed_formats: "jpg,png,webp", timestamp: String(Math.floor(now.getTime() / 1000)) };
+  return { uploadUrl: `${settings.base}/image/upload`, parameters: { ...parameters, api_key: settings.key, signature: signed(parameters, settings.secret) } };
+}
 export class CloudinaryHttpProvider implements CloudinaryProvider {
   async upload(publicId: string, bytes: Buffer): Promise<void> {
     let settings: ReturnType<typeof config>, form: FormData;

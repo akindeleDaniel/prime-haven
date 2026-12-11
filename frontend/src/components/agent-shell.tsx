@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { cloudinaryDelivery } from "@/lib/cloudinary-delivery";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -25,7 +26,7 @@ function AgentNavigation({ pathname, close }: { pathname: string; close?: () => 
 }
 function Account({ name, photoUrl, drawer = false }: { name: string; photoUrl: string | null; drawer?: boolean }) {
   return <div className={`admin-user ${drawer ? "admin-drawer-user" : "admin-header-user"}`}>{photoUrl
-    ? <Image className="agent-account-photo" src={photoUrl} alt="" width={40} height={40} unoptimized referrerPolicy="no-referrer" />
+    ? <Image className="agent-account-photo" src={cloudinaryDelivery(photoUrl, 80)} alt="" width={40} height={40} unoptimized referrerPolicy="no-referrer" />
     : <span className="admin-avatar" aria-hidden="true">{name.slice(0, 1)}</span>}
     <span className="admin-user-name" title={name}>{name}<small>Agent</small></span></div>;
 }

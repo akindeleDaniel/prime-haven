@@ -7,7 +7,7 @@ import { parseInput } from "./validation.js";
 import { precondition } from "../admin/common.js";
 import { ApiError } from "../http/errors.js";
 import { decodeImage } from "../images/validation.js";
-import { CloudinaryUploadError, metadataSchema, type CloudinaryProvider } from "../images/cloudinary.js";
+import { CloudinaryUploadError, metadataSchema, signedBrowserUpload, type CloudinaryProvider } from "../images/cloudinary.js";
 
 export const meEtag = (user: CurrentUser) => `"${createHash("sha256").update(JSON.stringify(user)).digest("hex")}"`;
 const text = z.string().trim().refine(value => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value));
@@ -36,6 +36,69 @@ export class ProfileService {
       precondition(meEtag(publicUser(user)), ifMatch);
       if (data.photoUrl === null) await this.detach(tx, user.id);
       const updated = await tx.user.update({ where: { id: user.id }, data: { ...data, version: { increment: 1 } } });
+      await this.audit(tx, user.id);
+      return publicUser(updated);
+    }, options);
+  }
+  async authorizePhoto(actor: CurrentUser, token: string, input: unknown, ifMatch?: string) {
+    const data = parseInput(z.strictObject({ fileName: z.string().min(1).max(200), byteSize: z.number().int().positive().max(5_000_000),
+      mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]) }), input);
+    return this.db.$transaction(async tx => {
+      const user = await staff(tx, actor, token, () => new Date());
+      precondition(meEtag(publicUser(user)), ifMatch);
+      const now = new Date();
+      await tx.cloudinaryAsset.updateMany({ where: { uploadedById: user.id, propertyId: null, lifecycle: "UPLOADING", authorizedUntil: { lte: now } },
+        data: { lifecycle: "DELETE_PENDING", lastErrorCode: "UPLOAD_EXPIRED" } });
+      const outstanding = await tx.cloudinaryAsset.count({ where: { uploadedById: user.id, propertyId: null, lifecycle: "UPLOADING" } });
+      if (outstanding >= 3) throw new ApiError(409, "UPLOAD_LIMIT", "Finish or clean up pending profile uploads.");
+      const id = randomUUID(), publicId = `profiles/${user.id}/${id}`, expiresAt = new Date(now.getTime() + 600_000);
+      await tx.cloudinaryAsset.create({ data: { id, uploadedById: user.id, cloudinaryPublicId: publicId,
+        declaredMimeType: data.mimeType, declaredByteSize: data.byteSize, createdAt: now, authorizedUntil: expiresAt,
+        deleteAfter: new Date(now.getTime() + 86_400_000) } });
+      return { assetId: id, expiresAt, ...signedBrowserUpload(publicId, now) };
+    }, options);
+  }
+  async finalizePhoto(actor: CurrentUser, token: string, assetId: string, ifMatch?: string) {
+    const initial = await this.db.$transaction(async tx => {
+      const user = await staff(tx, actor, token, () => new Date());
+      precondition(meEtag(publicUser(user)), ifMatch);
+      await tx.$queryRaw`SELECT id FROM "CloudinaryAsset" WHERE id = ${assetId}::uuid FOR UPDATE`;
+      const asset = await tx.cloudinaryAsset.findUnique({ where: { id: assetId } });
+      if (!asset || asset.uploadedById !== user.id || asset.propertyId !== null || asset.lifecycle !== "UPLOADING")
+        throw new ApiError(404, "NOT_FOUND", "Profile upload not found.");
+      return asset;
+    }, options);
+    let received: Awaited<ReturnType<CloudinaryProvider["inspect"]>>;
+    try { received = await this.provider.inspect(initial.cloudinaryPublicId); }
+    catch (error) {
+      if (error instanceof ApiError && error.code === "UPLOAD_NOT_READY") throw error;
+      throw new ApiError(503, "PROVIDER_UNAVAILABLE", "The photo could not be checked. Your current photo is unchanged; retry verification.");
+    }
+    let verified: Awaited<ReturnType<typeof decodeImage>>, metadata: ReturnType<typeof metadataSchema.parse>;
+    try {
+      metadata = metadataSchema.parse(received.metadata);
+      verified = await decodeImage(received.bytes);
+      const created = new Date(metadata.created_at).getTime();
+      if (metadata.public_id !== initial.cloudinaryPublicId || metadata.bytes !== initial.declaredByteSize ||
+        metadata.bytes !== verified.byteSize || verified.mimeType !== initial.declaredMimeType ||
+        metadata.format !== verified.format || metadata.width !== verified.width || metadata.height !== verified.height ||
+        created < initial.createdAt.getTime() - 1000 || created > initial.authorizedUntil.getTime()) throw new Error("Invalid provider asset.");
+    } catch {
+      await this.db.cloudinaryAsset.updateMany({ where: { id: assetId, lifecycle: "UPLOADING" }, data: {
+        lifecycle: "DELETE_PENDING", deleteAfter: new Date(), lastErrorCode: "INVALID_IMAGE" } });
+      throw new ApiError(422, "INVALID_IMAGE", "This photo failed verification. Your current photo is unchanged.");
+    }
+    return this.db.$transaction(async tx => {
+      const user = await staff(tx, actor, token, () => new Date());
+      precondition(meEtag(publicUser(user)), ifMatch);
+      await tx.$queryRaw`SELECT id FROM "CloudinaryAsset" WHERE id = ${assetId}::uuid FOR UPDATE`;
+      const asset = await tx.cloudinaryAsset.findUnique({ where: { id: assetId } });
+      if (!asset || asset.uploadedById !== user.id || asset.propertyId !== null || asset.lifecycle !== "UPLOADING") throw new ApiError(409, "ASSET_UNAVAILABLE", "Profile upload is no longer available.");
+      await this.detach(tx, user.id);
+      await tx.cloudinaryAsset.update({ where: { id: assetId }, data: { ...verified, contentHash: digest(received.bytes),
+        profileForId: user.id, lifecycle: "READY", deliveryUrl: metadata.secure_url, uploadedAt: new Date(metadata.created_at),
+        verifiedAt: new Date(), deleteAfter: null } });
+      const updated = await tx.user.update({ where: { id: user.id }, data: { photoUrl: metadata.secure_url, version: { increment: 1 } } });
       await this.audit(tx, user.id);
       return publicUser(updated);
     }, options);

@@ -1,5 +1,6 @@
 ﻿import Image from "next/image";
 import Link from "next/link";
+import { cloudinaryDelivery, cloudinarySrcSet } from "@/lib/cloudinary-delivery";
 import { FavouriteButton } from "./favourite-button";
 import { AutoFilterForm } from "./auto-filter-form";
 
@@ -58,7 +59,7 @@ function PropertyCard({ property, index }: { property: Property; index: number }
   return <article className={`property-card${index % 3 === 1 ? " card-offset" : ""}`}>
     <div className="card-image-wrap">
       <Link className="card-image-link" href={`/properties/${property.slug}`} aria-label={`View ${property.title}`}>
-      <Image className="card-image" src={property.coverImage.url} alt={property.coverImage.altText} width={property.coverImage.width} height={property.coverImage.height} unoptimized sizes="(max-width: 640px) 100vw, (max-width: 1000px) 50vw, 33vw" />
+      <picture><source srcSet={cloudinarySrcSet(property.coverImage.url, [480, 960, 1440])} sizes="(max-width: 640px) 100vw, (max-width: 1000px) 50vw, 33vw" /><Image className="card-image" src={cloudinaryDelivery(property.coverImage.url, 960)} alt={property.coverImage.altText} width={property.coverImage.width} height={property.coverImage.height} unoptimized /></picture>
       <span className="card-kind">{property.purpose === "FOR_RENT" ? "For rent" : "For sale"}</span>
       </Link>
       <FavouriteButton id={property.id} title={property.title} />

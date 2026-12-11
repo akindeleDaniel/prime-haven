@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { cloudinaryDelivery, cloudinarySrcSet } from "@/lib/cloudinary-delivery";
 import { useEffect, useRef, useState } from "react";
 import { FavouriteButton } from "./favourite-button";
 import type { PublicImage } from "@/lib/public-detail";
@@ -35,12 +36,12 @@ export function PublicGallery({ images, title }: { images: PublicImage[]; title:
         if (distance && Math.abs(distance) > 45) { swiped.current = true; setSelected(index => (index + (distance < 0 ? 1 : ordered.length - 1)) % ordered.length); }
         touchStart.current = null;
       }}>
-      <Image src={current.url} alt={current.altText || current.caption || title} width={current.width} height={current.height} unoptimized priority sizes="(max-width: 900px) 100vw, 70vw" />
+      <picture><source srcSet={cloudinarySrcSet(current.url, [480, 960, 1440, 2400])} sizes="(max-width: 900px) 100vw, 70vw" /><Image src={cloudinaryDelivery(current.url, 1440)} alt={current.altText || current.caption || title} width={current.width} height={current.height} unoptimized priority /></picture>
       <span>View gallery <span aria-hidden="true">↗</span></span>
     </button>
     <div className="detail-gallery-strip" aria-label="Choose an image">{ordered.map((image, index) =>
       <button key={image.id} type="button" aria-label={`Show image ${index + 1}: ${image.caption || title}`} aria-pressed={selected === index} onClick={() => setSelected(index)}>
-        <Image src={image.url} alt="" width={160} height={105} unoptimized sizes="110px" />
+        <Image src={cloudinaryDelivery(image.url, 320)} alt="" width={160} height={105} unoptimized sizes="110px" />
       </button>)}</div>
     <p className="detail-image-caption">{selected + 1} / {ordered.length}{current.caption && ` · ${current.caption}`}</p>
     <dialog ref={dialog} className="detail-lightbox" aria-label={`${title} image gallery`} onCancel={event => { event.preventDefault(); setOpen(false); }} onClick={event => { if (event.target === event.currentTarget) setOpen(false); }}>
@@ -52,7 +53,7 @@ export function PublicGallery({ images, title }: { images: PublicImage[]; title:
       }}>
         <button className="detail-lightbox-close" type="button" autoFocus onClick={() => setOpen(false)} aria-label="Close gallery">×</button>
         <button className="detail-lightbox-nav" type="button" onClick={() => setSelected(index => (index - 1 + ordered.length) % ordered.length)} aria-label="Previous image">‹</button>
-        <figure><Image src={current.url} alt={current.altText || current.caption || title} width={current.width} height={current.height} unoptimized sizes="100vw" /><figcaption>{selected + 1} of {ordered.length}{current.caption && ` · ${current.caption}`}</figcaption></figure>
+        <figure><picture><source srcSet={cloudinarySrcSet(current.url, [480, 960, 1440, 2400])} sizes="100vw" /><Image src={cloudinaryDelivery(current.url, 1440)} alt={current.altText || current.caption || title} width={current.width} height={current.height} unoptimized /></picture><figcaption>{selected + 1} of {ordered.length}{current.caption && ` · ${current.caption}`}</figcaption></figure>
         <button className="detail-lightbox-nav" type="button" onClick={() => setSelected(index => (index + 1) % ordered.length)} aria-label="Next image">›</button>
       </div>
     </dialog>

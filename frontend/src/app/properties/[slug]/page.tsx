@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
+import { cloudinaryDelivery } from "@/lib/cloudinary-delivery";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
@@ -112,7 +113,7 @@ export default async function PropertyDetailPage({ params }: Props) {
       <section><p className="eyebrow">A closer look</p><h2>About this property</h2><p className="detail-description">{property.description}</p></section>
       <section><p className="eyebrow">What comes with it</p><h2>Amenities</h2>{property.amenities.length ? <ul className="detail-amenities">{property.amenities.map(amenity => <li key={amenity.id}>{amenity.name}</li>)}</ul> : <p>No amenities listed.</p>}</section>
       <section><p className="eyebrow">The neighbourhood</p><h2>Location</h2><p>{location}</p>{property.exactAddress && <p className="detail-address">{property.exactAddress}</p>}</section>
-    </div><aside className="detail-aside"><div className="detail-agent-card"><p className="eyebrow">Your local contact</p><div className="detail-agent-identity">{property.agent.photoUrl ? <Image src={property.agent.photoUrl} alt={property.agent.name} width={72} height={72} unoptimized /> : <span className="detail-agent-avatar" aria-hidden="true">{property.agent.name.slice(0, 1)}</span>}<div><h2>{property.agent.name}</h2><span>Prime Haven agent</span></div></div>
+    </div><aside className="detail-aside"><div className="detail-agent-card"><p className="eyebrow">Your local contact</p><div className="detail-agent-identity">{property.agent.photoUrl ? <Image src={cloudinaryDelivery(property.agent.photoUrl, 144)} alt={property.agent.name} width={72} height={72} unoptimized /> : <span className="detail-agent-avatar" aria-hidden="true">{property.agent.name.slice(0, 1)}</span>}<div><h2>{property.agent.name}</h2><span>Prime Haven agent</span></div></div>
       {property.agent.biography && <p>{property.agent.biography}</p>}
       <PropertyInquiryDialog propertyId={property.id} title={property.title} />
       {whatsapp && <a className="detail-whatsapp" href={whatsapp} target="_blank" rel="noopener noreferrer">WhatsApp instead ↗</a>}

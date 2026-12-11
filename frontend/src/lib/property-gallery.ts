@@ -9,6 +9,7 @@ export type GalleryItem = {
   state: "queued" | "uploading" | "verifying" | "ready" | "failed"; progress: number; error?: string; file?: File;
 };
 export type VerifiedImage = { assetId: string; state: "READY"; url: string; width: number; height: number; mimeType: string; byteSize: number };
+export type SignedUpload = { assetId: string; uploadUrl: string; expiresAt: string; parameters: Record<"public_id" | "asset_folder" | "overwrite" | "allowed_formats" | "timestamp" | "api_key" | "signature", string> };
 export function fromGallery(images: PrivateImage[]): GalleryItem[] {
   return images.map(image => ({ key: image.assetId, assetId: image.assetId, url: image.url, caption: image.caption, altText: image.altText, isCover: image.isCover, state: "ready", progress: 100 }));
 }
@@ -115,15 +116,18 @@ export function imageUploadError(status: number, responseText: string): AgentReq
   return new AgentRequestError(message, status, [], code, requestId);
 }
 
-// XHR reports browser-to-BFF byte progress. Backend upload and verification remain separate stages.
-export function sendImageBytes(propertyId: string, assetId: string, authorization: string, file: File, onProgress: (progress: number) => void, signal: AbortSignal): Promise<void> {
+// Cloudinary receives bytes directly. Its response is never evidence for attachment.
+export function sendImageBytes(authorization: SignedUpload, file: File, onProgress: (progress: number) => void, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
+    if (imageFileError(file) || Date.now() >= Date.parse(authorization.expiresAt)) {
+      reject(new AgentRequestError("This upload authorization expired or the image exceeds 5 MB. Retry to request a new one.")); return;
+    }
     const xhr = new XMLHttpRequest();
-    xhr.open("PUT", `/api/v1/properties/${propertyId}/uploads/${assetId}/content`);
+    xhr.open("POST", authorization.uploadUrl);
     xhr.timeout = 60000;
-    xhr.setRequestHeader("Content-Type", file.type);
-    xhr.setRequestHeader("X-Prime-Haven-CSRF", "1");
-    xhr.setRequestHeader("X-Upload-Authorization", authorization);
+    const form = new FormData();
+    for (const [key, value] of Object.entries(authorization.parameters)) form.set(key, value);
+    form.set("file", file, safeImageFileName(file.type));
     xhr.upload.onprogress = event => { if (event.lengthComputable) onProgress(Math.round(event.loaded / event.total * 100)); };
     const abort = () => xhr.abort();
     signal.addEventListener("abort", abort, { once: true });
@@ -131,12 +135,13 @@ export function sendImageBytes(propertyId: string, assetId: string, authorizatio
     xhr.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
     xhr.onerror = xhr.ontimeout = () => reject(new AgentRequestError("The upload connection was interrupted. Your draft is preserved. Retry to check whether the image arrived."));
     xhr.onload = () => {
-      if (xhr.status === 204) { resolve(); return; }
-      if (xhr.status === 401) window.location.replace("/staff/sign-in?reason=session");
-      reject(imageUploadError(xhr.status, xhr.responseText));
+      if (xhr.status >= 200 && xhr.status < 300) { resolve(); return; }
+      reject(new AgentRequestError(xhr.status === 401 ? "Cloudinary rejected the upload signature. Retry to request a new upload." :
+        xhr.status === 400 || xhr.status === 413 ? "Cloudinary rejected this image. Use a valid JPEG, PNG or WebP under 5 MB, then retry." :
+          "Cloudinary could not accept this image. Retry; verification will check whether it arrived.", xhr.status));
     };
     if (signal.aborted) { reject(new DOMException("Upload cancelled", "AbortError")); return; }
-    xhr.send(file);
+    xhr.send(form);
   });
 }
 export async function verifyImage(propertyId: string, assetId: string, signal: AbortSignal) {

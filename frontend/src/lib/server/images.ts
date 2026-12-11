@@ -2,7 +2,7 @@ import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { boundedBody, configuration, failure, NO_STORE } from "./auth";
 import { project } from "./properties";
-type Operation = "authorize" | "upload" | "verify" | "gallery";
+type Operation = "authorize" | "verify" | "gallery";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object"; }
 export async function handleImages(request: NextRequest, operation: Operation, id: string, assetId?: string) {
@@ -20,7 +20,7 @@ export async function handleImages(request: NextRequest, operation: Operation, i
         site && !["same-origin", "none"].includes(site))
         return failure(403, "CSRF_REJECTED", "Request origin could not be verified.");
     const mime = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
-    if (operation === "upload" ? !["image/jpeg", "image/png", "image/webp"].includes(mime) : mime !== "application/json")
+    if (mime !== "application/json")
         return failure(415, "UNSUPPORTED_MEDIA_TYPE", "Unsupported request type.");
     if (request.headers.get("content-encoding") && request.headers.get("content-encoding") !== "identity")
         return failure(415, "UNSUPPORTED_MEDIA_TYPE", "Compressed requests are not supported.");
@@ -33,47 +33,23 @@ export async function handleImages(request: NextRequest, operation: Operation, i
         headers.set("Authorization", `Bearer ${token}`);
     if (operation === "gallery" && request.headers.get("if-match"))
         headers.set("If-Match", request.headers.get("if-match")!);
-    if (operation === "upload")
-        headers.set("X-Upload-Authorization", request.headers.get("x-upload-authorization") ?? "");
-    let body: string | ArrayBuffer;
+    let body: string;
     try {
-        if (operation !== "upload")
-            body = await boundedBody(request, 32768);
-        else {
-            const chunks: Uint8Array[] = [];
-            let size = 0;
-            const reader = request.body?.getReader();
-            if (!reader)
-                return failure(400, "INVALID_REQUEST", "Image bytes are required.");
-            while (true) {
-                const part = await reader.read();
-                if (part.done)
-                    break;
-                size += part.value.length;
-                if (size > 5000000) {
-                    await reader.cancel();
-                    return failure(413, "PAYLOAD_TOO_LARGE", "Image exceeds 5 MB");
-                }
-                chunks.push(part.value);
-            }
-            body = new Uint8Array(Buffer.concat(chunks)).buffer;
-        }
+        body = await boundedBody(request, 32768);
     }
     catch (error) {
         return failure(error instanceof RangeError ? 413 : 400, "INVALID_REQUEST", "Invalid request body.");
     }
     const base = `/api/v1/properties/${id}`;
-    const path = operation === "gallery" ? base + "/images" : base + "/uploads" + (assetId ? `/${assetId}/${operation === "upload" ? "content" : "verification"}` : "");
+    const path = operation === "gallery" ? base + "/images" : base + "/uploads" + (assetId ? `/${assetId}/verification` : "");
     let upstream: Response;
     try {
-        upstream = await fetch(config.api + path, { method: ["upload", "gallery"].includes(operation) ? "PUT" : "POST", headers, body,
+        upstream = await fetch(config.api + path, { method: operation === "gallery" ? "PUT" : "POST", headers, body,
             cache: "no-store", redirect: "error", signal: AbortSignal.timeout(30000) });
     }
     catch {
         return failure(502, "UPSTREAM_ERROR", "Image service is unavailable.");
     }
-    if (upstream.status === 204 && operation === "upload")
-        return new NextResponse(null, { status: 204, headers: NO_STORE });
     const json: unknown = await upstream.json().catch(() => null);
     if (!object(json))
         return failure(502, "UPSTREAM_ERROR", "Invalid image response.");
@@ -99,9 +75,15 @@ export async function handleImages(request: NextRequest, operation: Operation, i
     }
     else if (operation === "authorize") {
         if (!object(data) || typeof data.assetId !== "string" || !uuid.test(data.assetId) || typeof data.expiresAt !== "string" ||
-            !object(data.parameters) || typeof data.parameters.uploadAuthorization !== "string" || !/^[a-f0-9]{64}$/.test(data.parameters.uploadAuthorization))
+            typeof data.uploadUrl !== "string" || !/^https:\/\/api\.cloudinary\.com\/v1_1\/[a-z0-9_-]+\/image\/upload$/i.test(data.uploadUrl) ||
+            !object(data.parameters) || data.parameters.public_id !== `properties/${id}/${data.assetId}` ||
+            data.parameters.asset_folder !== "prime-haven/properties" || data.parameters.overwrite !== "false" ||
+            data.parameters.allowed_formats !== "jpg,png,webp" || typeof data.parameters.timestamp !== "string" || !/^\d{10,11}$/.test(data.parameters.timestamp) ||
+            typeof data.parameters.api_key !== "string" || !/^\d+$/.test(data.parameters.api_key) ||
+            typeof data.parameters.signature !== "string" || !/^[a-f0-9]{64}$/.test(data.parameters.signature))
             return failure(502, "UPSTREAM_ERROR", "Invalid upload authorization.");
-        safe = { assetId: data.assetId, uploadUrl: `${base}/uploads/${data.assetId}/content`, expiresAt: data.expiresAt, parameters: { uploadAuthorization: data.parameters.uploadAuthorization } };
+        safe = { assetId: data.assetId, uploadUrl: data.uploadUrl, expiresAt: data.expiresAt,
+            parameters: Object.fromEntries(["public_id", "asset_folder", "overwrite", "allowed_formats", "timestamp", "api_key", "signature"].map(key => [key, (data.parameters as Record<string, unknown>)[key]])) };
     }
     else {
         if (!object(data) || data.state !== "READY" || typeof data.assetId !== "string" || typeof data.url !== "string" ||

@@ -6,11 +6,12 @@ import { issueLocalAgentInvitation, localActivationOrigin } from "../scripts/lib
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, createHash } from "node:crypto";
-import { readFile, access } from "node:fs/promises";
+import { readFile, access, cp, mkdtemp, symlink, unlink, rm } from "node:fs/promises";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { createServer, type Server } from "node:http";
-import { resolve } from "node:path";
+import { resolve, join } from "node:path";
+import { tmpdir } from "node:os";
 import express from "express";
 import { prisma, createDatabaseClient } from "../src/db/prisma.js";
 import { confirmLocalDevelopmentDatabase } from "../src/db/local.js";
@@ -44,6 +45,8 @@ let images: ImageService;
 let inquiries: InquiryService;
 let imageTime = Date.now();
 const cloudinary = new MockCloudinary();
+const originalCloudinaryEnvironment = { CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME,
+  CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET };
 let backend: Server;
 let next: ChildProcess | undefined;
 let api: string;
@@ -77,6 +80,9 @@ function apiFetch(path: string, options: RequestInit = {}) {
 }
 
 before(async () => {
+  process.env.CLOUDINARY_CLOUD_NAME = "mock-cloud";
+  process.env.CLOUDINARY_API_KEY = "123456789";
+  process.env.CLOUDINARY_API_SECRET = "mock-only-signing-secret";
   const url = await confirmLocalDevelopmentDatabase(prisma, process.env.DATABASE_URL!);
   assert.match(schema, /^auth_test_[0-9a-f]{16}$/);
   // Create only a fresh random namespace; never reset/truncate public or pre-existing records.
@@ -115,6 +121,9 @@ after(async () => {
   if (db) await db.$disconnect();
   if (namespaceCreated && /^auth_test_[0-9a-f]{16}$/.test(schema)) await prisma.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);
   await prisma.$disconnect();
+  for (const [name, value] of Object.entries(originalCloudinaryEnvironment)) {
+    if (value === undefined) delete process.env[name]; else process.env[name] = value;
+  }
 });
 
 test("bootstrap is one-time and cannot replace any existing administrator", async () => {
@@ -859,10 +868,15 @@ async function imageFixture(email: string) {
   const bytes=await sharp({create:{width:4,height:3,channels:3,background:"#88aabb"}}).png().toBuffer();
   return {user,session,property,bytes};
 }
+async function directMockUpload(intent: { assetId: string; parameters: { public_id: string } }, bytes: Buffer, createdAt = new Date(imageTime)) {
+  assert.equal(intent.parameters.public_id.endsWith(`/${intent.assetId}`), true);
+  await cloudinary.upload(intent.parameters.public_id, bytes);
+  cloudinary.createdAt.set(intent.parameters.public_id, createdAt);
+}
 async function readyImage(fixture:Awaited<ReturnType<typeof imageFixture>>) {
   const {session,property,bytes}=fixture;
   const authorization=await images.authorize(session.user,session.token,property.id,{fileName:"front.png",byteSize:bytes.length,mimeType:"image/png"});
-  await images.upload(session.user,session.token,property.id,authorization.assetId,authorization.parameters.uploadAuthorization,bytes,"image/png");
+  await directMockUpload(authorization, bytes);
   await images.verify(session.user,session.token,property.id,authorization.assetId);
   return authorization.assetId;
 }
@@ -882,14 +896,14 @@ test("property verification accepts portrait, landscape, square and EXIF JPEGs b
   for(const item of cases){
     const intent=await images.authorize(session.user,session.token,property.id,{fileName:`${item.name}.jpg`,byteSize:item.bytes.length,mimeType:"image/jpeg"});
     createdIds.push(intent.assetId);
-    await images.upload(session.user,session.token,property.id,intent.assetId,intent.parameters.uploadAuthorization,item.bytes,"image/jpeg");
+    await directMockUpload(intent, item.bytes);
     const verified=await images.verify(session.user,session.token,property.id,intent.assetId);
     assert.deepEqual([verified.width,verified.height],[item.width,item.height]);
   }
   const mismatch=cases[3];
   const intent=await images.authorize(session.user,session.token,property.id,{fileName:"mismatch.jpg",byteSize:mismatch.bytes.length,mimeType:"image/jpeg"});
   createdIds.push(intent.assetId);
-  await images.upload(session.user,session.token,property.id,intent.assetId,intent.parameters.uploadAuthorization,mismatch.bytes,"image/jpeg");
+  await directMockUpload(intent, mismatch.bytes);
   cloudinary.overrides={width:mismatch.width+1};
   try { await assert.rejects(images.verify(session.user,session.token,property.id,intent.assetId),denied(422)); }
   finally { cloudinary.overrides={}; }
@@ -898,37 +912,47 @@ test("property verification accepts portrait, landscape, square and EXIF JPEGs b
   await db.cloudinaryAsset.updateMany({where:{id:{in:createdIds}},data:{deleteAfter:new Date(imageTime+10*86400_000)}});
 });
 
-test("mislabeled WebP bytes keep INVALID_IMAGE and a request ID without reaching Cloudinary", async () => {
+test("mislabeled direct-upload WebP bytes cannot become a property image", async () => {
   const {session,property}=await imageFixture("mislabeled-webp-owner@example.test");
   const bytes=await sharp({create:{width:80,height:120,channels:3,background:"#668899"}}).webp().toBuffer();
   const intent=await images.authorize(session.user,session.token,property.id,{fileName:"portrait.png",byteSize:bytes.length,mimeType:"image/png"});
-  const response=await apiFetch(intent.uploadUrl.replace(/^\/api\/v1/,""),{method:"PUT",headers:{Authorization:`Bearer ${session.token}`,"Content-Type":"image/png","X-Upload-Authorization":intent.parameters.uploadAuthorization},body:new Uint8Array(bytes)});
-  const payload=await response.json();
-  assert.equal(response.status,422);
-  assert.equal(payload.error.code,"INVALID_IMAGE");
-  assert.equal(payload.error.message,"Image content does not match its declared MIME type.");
-  assert.match(payload.error.requestId,/^[0-9a-f-]{36}$/);
+  await directMockUpload(intent, bytes);
+  await assert.rejects(images.verify(session.user, session.token, property.id, intent.assetId), denied(422));
   const asset=await db.cloudinaryAsset.findUniqueOrThrow({where:{id:intent.assetId}});
-  assert.equal(asset.uploadStartedAt,null);
-  assert.equal(cloudinary.assets.has(asset.cloudinaryPublicId),false);
+  assert.equal(asset.lifecycle,"DELETE_PENDING");
+  assert.equal(cloudinary.assets.has(asset.cloudinaryPublicId),true);
   await db.cloudinaryAsset.update({where:{id:intent.assetId},data:{deleteAfter:new Date(imageTime+10*86400_000)}});
 });
 
-test("upload capabilities enforce role, ownership, expiry, one use, actual MIME and provider identity", async () => {
+test("direct upload verification accepts 5,000,000 bytes and rejects one byte more", async () => {
+  const { session, property } = await imageFixture("direct-size-owner@example.test");
+  const jpeg = await sharp({ create: { width: 6, height: 4, channels: 3, background: "#567890" } }).jpeg().toBuffer();
+  const boundary = Buffer.concat([jpeg, Buffer.alloc(5_000_000 - jpeg.length)]);
+  const valid = await images.authorize(session.user, session.token, property.id,
+    { fileName: "boundary.jpg", byteSize: boundary.length, mimeType: "image/jpeg" });
+  await directMockUpload(valid, boundary);
+  assert.equal((await images.verify(session.user, session.token, property.id, valid.assetId)).byteSize, 5_000_000);
+  const oversized = await images.authorize(session.user, session.token, property.id,
+    { fileName: "another.jpg", byteSize: boundary.length, mimeType: "image/jpeg" });
+  await directMockUpload(oversized, Buffer.concat([boundary, Buffer.alloc(1)]));
+  await assert.rejects(images.verify(session.user, session.token, property.id, oversized.assetId), denied(422));
+  assert.equal((await db.cloudinaryAsset.findUniqueOrThrow({ where: { id: oversized.assetId } })).lifecycle, "DELETE_PENDING");
+});
+
+test("signed upload intents enforce role, ownership, expiry, replay and provider identity", async () => {
   const fixture=await imageFixture("image-owner@example.test"), {session,property,bytes}=fixture;
   const headers={Authorization:`Bearer ${session.token}`};
   const intent=await apiFetch(`/properties/${property.id}/uploads`,{method:"POST",headers,body:JSON.stringify({fileName:"front.png",byteSize:bytes.length,mimeType:"image/png"})});
   assert.equal(intent.status,201);
   const authorization=(await intent.json()).data;
   assert.equal(Date.parse(authorization.expiresAt)-imageTime,600000);
-  const path=authorization.uploadUrl.replace(/^\/api\/v1/,"");
-  assert.equal((await apiFetch(path,{method:"PUT",headers:{...headers,"Content-Type":"image/png","Content-Encoding":"gzip","X-Upload-Authorization":authorization.parameters.uploadAuthorization},body:new Uint8Array(bytes)})).status,415);
+  assert.equal(authorization.uploadUrl,"https://api.cloudinary.com/v1_1/mock-cloud/image/upload");
+  assert.equal(authorization.parameters.public_id,`properties/${property.id}/${authorization.assetId}`);
+  assert.equal(authorization.parameters.overwrite,"false");
   assert.equal((await apiFetch(`/properties/${property.id}/uploads`,{method:"POST",body:"{}"})).status,401);
-  assert.equal((await apiFetch(path,{method:"PUT",headers:{...headers,"Content-Type":"image/png","X-Upload-Authorization":"wrong"},body:new Uint8Array(bytes)})).status,403);
-  const upload=await apiFetch(path,{method:"PUT",headers:{...headers,"Content-Type":"image/png","X-Upload-Authorization":authorization.parameters.uploadAuthorization},body:new Uint8Array(bytes)});
-  assert.equal(upload.status,204);
-  assert.equal((await apiFetch(path,{method:"PUT",headers:{...headers,"Content-Type":"image/png","X-Upload-Authorization":authorization.parameters.uploadAuthorization},body:new Uint8Array(5_000_001)})).status,413);
-  assert.equal((await apiFetch(path,{method:"PUT",headers:{...headers,"Content-Type":"image/png","X-Upload-Authorization":authorization.parameters.uploadAuthorization},body:new Uint8Array(bytes)})).status,409);
+  assert.equal((await apiFetch(`/properties/${property.id}/uploads/${authorization.assetId}/content`,{method:"PUT",headers:{...headers,"Content-Type":"image/png"},body:new Uint8Array(bytes)})).status,404);
+  await directMockUpload(authorization, bytes);
+  await assert.rejects(directMockUpload(authorization, bytes));
   const verification=await apiFetch(`/properties/${property.id}/uploads/${authorization.assetId}/verification`,{method:"POST",headers,body:"{}"});
   assert.equal(verification.status,200); assert.equal((await verification.json()).data.state,"READY");
   assert.equal((await images.verify(session.user,session.token,property.id,authorization.assetId)).state,"READY");
@@ -936,29 +960,27 @@ test("upload capabilities enforce role, ownership, expiry, one use, actual MIME 
   await assert.rejects(images.verify(other.session.user,other.session.token,property.id,authorization.assetId),denied(404));
   await assert.rejects(images.verify(session.user,session.token,other.property.id,authorization.assetId),denied(404));
   const expires=await images.authorize(session.user,session.token,property.id,{fileName:"expired.png",byteSize:bytes.length,mimeType:"image/png"});
-  imageTime+=600000;
-  await assert.rejects(images.upload(session.user,session.token,property.id,expires.assetId,expires.parameters.uploadAuthorization,bytes,"image/png"),denied(409));
+  await directMockUpload(expires, bytes, new Date(Date.parse(expires.expiresAt) + 1000));
+  await assert.rejects(images.verify(session.user,session.token,property.id,expires.assetId),denied(422));
   imageTime=Date.now();
   const spoof=await images.authorize(session.user,session.token,property.id,{fileName:"spoof.jpg",byteSize:bytes.length,mimeType:"image/jpeg"});
-  await assert.rejects(images.upload(session.user,session.token,property.id,spoof.assetId,spoof.parameters.uploadAuthorization,bytes,"image/jpeg"),denied(422));
+  await directMockUpload(spoof, bytes);
+  await assert.rejects(images.verify(session.user,session.token,property.id,spoof.assetId),denied(422));
   const invalid=await images.authorize(session.user,session.token,property.id,{fileName:"metadata.png",byteSize:bytes.length,mimeType:"image/png"});
-  await images.upload(session.user,session.token,property.id,invalid.assetId,invalid.parameters.uploadAuthorization,bytes,"image/png");
+  await directMockUpload(invalid, bytes);
   cloudinary.overrides={public_id:"foreign-asset"};
   try {await assert.rejects(images.verify(session.user,session.token,property.id,invalid.assetId),denied(422));} finally {cloudinary.overrides={};}
   assert.equal((await db.cloudinaryAsset.findUniqueOrThrow({where:{id:invalid.assetId}})).lifecycle,"DELETE_PENDING");
 });
 
-test("failed upload verification releases its slot and an expired intent cannot block retries", async () => {
+test("interrupted direct upload remains recoverable and expired intents release slots", async () => {
   const { session, property, bytes } = await imageFixture("image-retry-owner@example.test");
   const input = { fileName: "front.png", byteSize: bytes.length, mimeType: "image/png" };
   const failed = await images.authorize(session.user, session.token, property.id, input);
   cloudinary.failUpload = true;
   try {
-    await assert.rejects(images.upload(session.user, session.token, property.id, failed.assetId,
-      failed.parameters.uploadAuthorization, bytes, "image/png"), denied(503));
+    await assert.rejects(directMockUpload(failed, bytes));
   } finally { cloudinary.failUpload = false; }
-  const uncertain = await db.cloudinaryAsset.findUniqueOrThrow({ where: { id: failed.assetId } });
-  assert.equal(uncertain.lastErrorCode, "UPLOAD_UNCERTAIN");
   cloudinary.failInspect = true;
   try {
     await assert.rejects(images.verify(session.user, session.token, property.id, failed.assetId), denied(503));
@@ -966,21 +988,55 @@ test("failed upload verification releases its slot and an expired intent cannot 
   assert.equal((await db.cloudinaryAsset.findUniqueOrThrow({ where: { id: failed.assetId } })).lifecycle, "UPLOADING");
   await assert.rejects(images.verify(session.user, session.token, property.id, failed.assetId),
     (error: unknown) => error instanceof ApiError && error.status === 409 && error.code === "UPLOAD_NOT_READY");
-  const retired = await db.cloudinaryAsset.findUniqueOrThrow({ where: { id: failed.assetId } });
-  assert.equal(retired.lifecycle, "DELETE_PENDING");
-  assert(retired.deleteAfter && retired.deleteAfter > new Date(imageTime));
+  const pending = await db.cloudinaryAsset.findUniqueOrThrow({ where: { id: failed.assetId } });
+  assert.equal(pending.lifecycle, "UPLOADING");
   const retry = await images.authorize(session.user, session.token, property.id, input);
-  await images.upload(session.user, session.token, property.id, retry.assetId,
-    retry.parameters.uploadAuthorization, bytes, "image/png");
+  await directMockUpload(retry, bytes);
   assert.equal((await images.verify(session.user, session.token, property.id, retry.assetId)).state, "READY");
 
-  const abandoned = await Promise.all(Array.from({ length: 14 }, () => images.authorize(session.user, session.token, property.id, input)));
+  const abandoned = await Promise.all(Array.from({ length: 13 }, () => images.authorize(session.user, session.token, property.id, input)));
   await assert.rejects(images.authorize(session.user, session.token, property.id, input),
     (error: unknown) => error instanceof ApiError && error.status === 409 && error.code === "UPLOAD_LIMIT");
   imageTime += 600_000;
   const afterExpiry = await images.authorize(session.user, session.token, property.id, input);
   assert(afterExpiry.assetId);
-  assert.equal(await db.cloudinaryAsset.count({ where: { id: { in: abandoned.map(item => item.assetId) }, lifecycle: "DELETE_PENDING" } }), 14);
+  assert.equal(await db.cloudinaryAsset.count({ where: { id: { in: abandoned.map(item => item.assetId) }, lifecycle: "DELETE_PENDING" } }), 13);
+});
+
+test("direct profile upload verifies before replacement and keeps the old photo on failure", async () => {
+  time = Date.now(); imageTime = time;
+  const user = await recoveryUser("direct-profile@example.test");
+  const session = await service.login(user.email, password);
+  if (!("user" in session) || !("token" in session)) throw new Error("Expected a session.");
+  const profiles = new ProfileService(db, cloudinary);
+  const firstBytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#224466" } }).png().toBuffer();
+  const secondBytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#668844" } }).png().toBuffer();
+  const input = (bytes: Buffer) => ({ fileName: "portrait.png", byteSize: bytes.length, mimeType: "image/png" });
+  const currentTag = async () => (await apiFetch("/me", { headers: { Authorization: `Bearer ${session.token}` } })).headers.get("ETag")!;
+  const first = await profiles.authorizePhoto(session.user, session.token, input(firstBytes), await currentTag());
+  await directMockUpload(first, firstBytes, new Date());
+  const saved = await profiles.finalizePhoto(session.user, session.token, first.assetId, await currentTag());
+  assert(saved.photoUrl);
+  await assert.rejects(profiles.finalizePhoto(session.user, session.token, first.assetId, await currentTag()), denied(404));
+
+  const invalid = await profiles.authorizePhoto(session.user, session.token, input(secondBytes), await currentTag());
+  await directMockUpload(invalid, secondBytes, new Date(invalid.expiresAt.getTime() + 1000));
+  await assert.rejects(profiles.finalizePhoto(session.user, session.token, invalid.assetId, await currentTag()), denied(422));
+  assert.equal((await db.user.findUniqueOrThrow({ where: { id: user.id } })).photoUrl, saved.photoUrl);
+
+  const retry = await profiles.authorizePhoto(session.user, session.token, input(secondBytes), await currentTag());
+  cloudinary.failInspect = true;
+  try { await assert.rejects(profiles.finalizePhoto(session.user, session.token, retry.assetId, await currentTag()), denied(503)); }
+  finally { cloudinary.failInspect = false; }
+  await directMockUpload(retry, secondBytes, new Date());
+  const replaced = await profiles.finalizePhoto(session.user, session.token, retry.assetId, await currentTag());
+  assert.notEqual(replaced.photoUrl, saved.photoUrl);
+  assert.equal((await db.cloudinaryAsset.findUniqueOrThrow({ where: { id: first.assetId } })).lifecycle, "DELETE_PENDING");
+  const other = await recoveryUser("direct-profile-outsider@example.test");
+  const otherSession = await service.login(other.email, password);
+  if (!("user" in otherSession) || !("token" in otherSession)) throw new Error("Expected a session.");
+  const otherTag = (await apiFetch("/me", { headers: { Authorization: `Bearer ${otherSession.token}` } })).headers.get("ETag")!;
+  await assert.rejects(profiles.finalizePhoto(otherSession.user, otherSession.token, retry.assetId, otherTag), denied(404));
 });
 
 test("Cloudinary HTTP adapter signs restricted fields, validates provider URLs and handles absent deletion using mocked fetch", async () => {
@@ -1125,7 +1181,7 @@ test("unattached asset cleanup racing attachment cannot delete an attached image
 test("verification completing after cleanup cannot resurrect a retired asset", async () => {
   const fixture=await imageFixture("cleanup-verify-race@example.test"),{session,property,bytes}=fixture;
   const intent=await images.authorize(session.user,session.token,property.id,{fileName:"front.png",byteSize:bytes.length,mimeType:"image/png"});
-  await images.upload(session.user,session.token,property.id,intent.assetId,intent.parameters.uploadAuthorization,bytes,"image/png");
+  await directMockUpload(intent, bytes);
   let release!:()=>void,entered!:()=>void;
   const gate=new Promise<void>(resolve=>{release=resolve;});
   const waiting=new Promise<void>(resolve=>{entered=resolve;});
@@ -1141,6 +1197,67 @@ test("verification completing after cleanup cannot resurrect a retired asset", a
     release();await rejected;
     assert.equal((await db.cloudinaryAsset.findUniqueOrThrow({where:{id:intent.assetId}})).lifecycle,"DELETED");
   }finally{release();cloudinary.inspect=originalInspect;}
+});
+
+test("Next BFF authorizes signed property and profile uploads without receiving image bytes", { timeout: 60_000 }, async () => {
+  const { session, property, bytes } = await imageFixture("direct-bff-owner@example.test");
+  const frontend = resolve("../frontend");
+  const isolatedFrontend = await mkdtemp(join(tmpdir(), "prime-haven-upload-bff-"));
+  for (const name of ["src", "public", "package.json", "package-lock.json", "tsconfig.json", "next.config.ts", "next-env.d.ts"])
+    await cp(resolve(frontend, name), resolve(isolatedFrontend, name), { recursive: true });
+  await symlink(resolve(frontend, "node_modules"), resolve(isolatedFrontend, "node_modules"), "junction");
+  const reserve = createServer(), base = await listen(reserve), port = new URL(base).port;
+  await close(reserve);
+  bff = base;
+  next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--webpack", "--hostname", "127.0.0.1", "--port", port], {
+    cwd: isolatedFrontend, windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, APP_ORIGIN: origin, SITE_URL: origin,
+      API_BASE_URL: api, BFF_SHARED_SECRET: key, AUTH_ALLOW_LOCAL_HTTP: "true" },
+  });
+  let startupError = "";
+  next.stderr?.on("data", chunk => { startupError = (startupError + String(chunk)).slice(-2000); });
+  next.stdout?.on("data", chunk => { startupError = (startupError + String(chunk)).slice(-2000); });
+  try {
+    let ready = false;
+    for (let attempt = 0; attempt < 200; attempt++) {
+      if (next.exitCode !== null) throw new Error(`Next development server exited before ready: ${startupError}`);
+      try { await fetch(bff + "/api/v1/me"); ready = true; break; }
+      catch { await new Promise(resolveDelay => setTimeout(resolveDelay, 100)); }
+    }
+    assert(ready);
+    const headers = { Origin: origin, "X-Prime-Haven-CSRF": "1", "Content-Type": "application/json",
+      Cookie: `__Host-ph-session=${session.token}` };
+    const input = JSON.stringify({ fileName: "front.png", byteSize: bytes.length, mimeType: "image/png" });
+    const rejectedOrigin = await fetch(bff + `/api/v1/properties/${property.id}/uploads`, { method: "POST", headers: { ...headers, Origin: "https://evil.test" }, body: input });
+    assert.equal(rejectedOrigin.status, 403, startupError);
+    const authorized = await fetch(bff + `/api/v1/properties/${property.id}/uploads`, { method: "POST", headers, body: input });
+    assert.equal(authorized.status, 201);
+    const intent = (await authorized.json()).data;
+    assert.equal(intent.uploadUrl, "https://api.cloudinary.com/v1_1/mock-cloud/image/upload");
+    assert.equal(intent.parameters.public_id, `properties/${property.id}/${intent.assetId}`);
+    assert.equal("uploadAuthorization" in intent.parameters, false);
+    await directMockUpload(intent, bytes);
+    const verified = await fetch(bff + `/api/v1/properties/${property.id}/uploads/${intent.assetId}/verification`, { method: "POST", headers, body: "{}" });
+    assert.equal(verified.status, 200);
+    assert.equal((await verified.json()).data.state, "READY");
+
+    const me = await fetch(bff + "/api/v1/me", { headers });
+    const photoHeaders = { ...headers, "If-Match": me.headers.get("ETag")! };
+    const profileIntentResponse = await fetch(bff + "/api/v1/me/photo/uploads", { method: "POST", headers: photoHeaders, body: input });
+    assert.equal(profileIntentResponse.status, 201);
+    const profileIntent = (await profileIntentResponse.json()).data;
+    assert.match(profileIntent.parameters.public_id, new RegExp(`^profiles/${session.user.id}/${profileIntent.assetId}$`));
+    await directMockUpload(profileIntent, bytes, new Date());
+    const photo = await fetch(bff + `/api/v1/me/photo/uploads/${profileIntent.assetId}/verification`, { method: "POST", headers: photoHeaders, body: "{}" });
+    assert.equal(photo.status, 200);
+    assert((await photo.json()).data.photoUrl);
+  } finally {
+    if (next && next.exitCode === null && next.signalCode === null) {
+      const exited = once(next, "exit"); next.kill(); await exited;
+    }
+    next = undefined;
+    await unlink(resolve(isolatedFrontend, "node_modules"));
+    await rm(isolatedFrontend, { recursive: true, force: true });
+  }
 });
 
 test("real Next BFF sets secure host-only cookie, strips secrets, enforces CSRF and forwards only the cookie credential", { timeout: 40_000 }, async () => {
@@ -1253,9 +1370,13 @@ test("real Next BFF sets secure host-only cookie, strips secrets, enforces CSRF 
   const profileUpdate = await fetch(bff+"/api/v1/me",{method:"PATCH",headers:profileHeaders,body:JSON.stringify({biography:"Fictional profile"})});
   assert.equal(profileUpdate.status,200); assert.equal((await profileUpdate.json()).data.biography,"Fictional profile");
   const photoBytes = await sharp({create:{width:2,height:2,channels:3,background:"#334455"}}).png().toBuffer();
-  const photoForm = new FormData(); photoForm.set("file",new Blob([new Uint8Array(photoBytes)],{type:"image/png"}),"portrait.png");
   const photoHeaders = {Origin:origin,"X-Prime-Haven-CSRF":"1",Cookie:propertyCookie,"If-Match":profileUpdate.headers.get("ETag")!};
-  const photoUpload = await fetch(bff+"/api/v1/me/photo",{method:"PUT",headers:photoHeaders,body:photoForm});
+  const photoAuthorization = await fetch(bff+"/api/v1/me/photo/uploads",{method:"POST",headers:{...photoHeaders,"Content-Type":"application/json"},
+    body:JSON.stringify({fileName:"portrait.png",byteSize:photoBytes.length,mimeType:"image/png"})});
+  assert.equal(photoAuthorization.status,201);
+  const photoIntent=(await photoAuthorization.json()).data;
+  await directMockUpload(photoIntent,photoBytes,new Date());
+  const photoUpload = await fetch(bff+`/api/v1/me/photo/uploads/${photoIntent.assetId}/verification`,{method:"POST",headers:{...photoHeaders,"Content-Type":"application/json"},body:"{}"});
   assert.equal(photoUpload.status,200); assert((await photoUpload.json()).data.photoUrl); assert.equal(photoUpload.headers.get("X-Session-Token"),null);
   const propertyCopy = await fetch(bff+"/api/v1/agent/properties/"+propertyDraft.id+"/duplicates",{method:"POST",headers:propertyHeaders,body:"{}"});
   assert.equal(propertyCopy.status,201);
@@ -1268,7 +1389,7 @@ test("real Next BFF sets secure host-only cookie, strips secrets, enforces CSRF 
     body:JSON.stringify({fileName:"front.png",byteSize:imageBytes.length,mimeType:"image/png"})});
   assert.equal(imageAuthorize.status,201);
   const imageIntent=(await imageAuthorize.json()).data;
-  assert.equal((await fetch(bff+imageIntent.uploadUrl,{method:"PUT",headers:{...propertyHeaders,"Content-Type":"image/png","X-Upload-Authorization":imageIntent.parameters.uploadAuthorization},body:new Uint8Array(imageBytes)})).status,204);
+  await directMockUpload(imageIntent,imageBytes);
   const imageVerify=await fetch(bff+`/api/v1/properties/${propertyDraft.id}/uploads/${imageIntent.assetId}/verification`,{method:"POST",headers:propertyHeaders,body:"{}"});
   assert.equal(imageVerify.status,200);
   const latestProperty=(await(await fetch(bff+"/api/v1/agent/properties/"+propertyDraft.id,{headers:propertyHeaders})).json()).data;

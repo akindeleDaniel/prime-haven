@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { agentRequest, AgentRequestError, agentError } from "@/lib/agent-client";
-import { galleryErrors, imageLabel, MAX_IMAGES, moveImage, removeImage, safeImageFileName, selectImageFiles, sendImageBytes, verifyImage, type GalleryItem } from "@/lib/property-gallery";
+import { galleryErrors, imageLabel, MAX_IMAGES, moveImage, removeImage, safeImageFileName, selectImageFiles, sendImageBytes, verifyImage, type GalleryItem, type SignedUpload } from "@/lib/property-gallery";
 import { ArchLoader } from "./arch-loader";
 import { ImageEditor } from "./image-editor";
 
@@ -53,10 +53,10 @@ export function PropertyGalleryEditor({ items, setItems, ensureDraft, disabled, 
           }
           if (!item.file) throw new Error("Reselect this image to upload it again.");
           patch(item.key, { state: "uploading", progress: 0 });
-          const { payload } = await agentRequest<{ data: { assetId: string; parameters: { uploadAuthorization: string } } }>(`/api/v1/properties/${propertyId}/uploads`, { method: "POST", body: { fileName: safeImageFileName(item.file.type), byteSize: item.file.size, mimeType: item.file.type } }, abort.signal);
+          const { payload } = await agentRequest<{ data: SignedUpload }>(`/api/v1/properties/${propertyId}/uploads`, { method: "POST", body: { fileName: safeImageFileName(item.file.type), byteSize: item.file.size, mimeType: item.file.type } }, abort.signal);
           assetId = payload.data.assetId;
           patch(item.key, { assetId });
-          await sendImageBytes(propertyId, assetId, payload.data.parameters.uploadAuthorization, item.file, progress => patch(item.key, { progress }), abort.signal);
+          await sendImageBytes(payload.data, item.file, progress => patch(item.key, { progress }), abort.signal);
           patch(item.key, { state: "verifying", progress: 100 });
           const verified = await verifyImage(propertyId, assetId, abort.signal);
           patch(item.key, { state: "ready", url: verified.url, progress: 100, file: undefined });

@@ -126,16 +126,28 @@ export function ImageEditor({ file, mode, onSave, onCancel, onSkip, position }: 
     if (saving || !image.current) return;
     setSaving(true); setError("");
     try {
-      if (keepOriginal && mode === "property") {
-        if (imageFileError(file) || await imageContentType(file) !== file.type) throw new Error("This file is not a valid JPEG, PNG or WebP image. Export it again and retry.");
-        onSave(file); return;
-      }
       const size = outputSize(frame, image.current.width, image.current.height, rotation, zoom);
-      const output = document.createElement("canvas"); output.width = size.width; output.height = size.height;
+      const longest = mode === "profile" ? 512 : 2400;
+      const sourceWidth = keepOriginal && mode === "property" ? image.current.width : size.width;
+      const sourceHeight = keepOriginal && mode === "property" ? image.current.height : size.height;
+      const factor = Math.min(1, longest / Math.max(sourceWidth, sourceHeight));
+      const output = document.createElement("canvas");
+      output.width = Math.max(1, Math.round(sourceWidth * factor)); output.height = Math.max(1, Math.round(sourceHeight * factor));
       let blob: Blob | null;
       try {
-        paint(output, image.current, frame, rotation, zoom, x, y, true);
-        blob = await new Promise<Blob | null>(resolve => output.toBlob(resolve, "image/webp", .88));
+        if (keepOriginal && mode === "property") {
+          const context = output.getContext("2d");
+          if (!context) throw new Error("This image could not be prepared.");
+          context.drawImage(image.current, 0, 0, output.width, output.height);
+        } else paint(output, image.current, frame, rotation, zoom, x, y, true);
+        // Canvas export strips source EXIF/GPS. Stop as soon as the quality target is met.
+        const target = mode === "profile" ? 150_000 : 800_000;
+        blob = null;
+        for (const quality of [.86, .8, .74, .68]) {
+          blob = await new Promise<Blob | null>(resolve => output.toBlob(resolve, "image/webp", quality));
+          if (!blob || blob.type !== "image/webp") blob = await new Promise<Blob | null>(resolve => output.toBlob(resolve, "image/jpeg", quality));
+          if (blob && blob.size <= target) break;
+        }
       } finally { output.width = 0; output.height = 0; }
       if (!blob || !["image/jpeg", "image/png", "image/webp"].includes(blob.type) || await imageContentType(blob) !== blob.type) throw new Error("Your browser could not export this image in a supported format.");
       const edited = new File([blob], safeImageFileName(blob.type), { type: blob.type });
