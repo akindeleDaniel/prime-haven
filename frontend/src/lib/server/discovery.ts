@@ -80,7 +80,7 @@ function project(operation: Operation, input: unknown) {
 }
 
 // Fixed-path, credential-free public data access, also reusable by future server rendering.
-export async function fetchDiscovery(operation: Operation, query = new URLSearchParams(), slug?: string) {
+export async function fetchDiscovery(operation: Operation, query = new URLSearchParams(), slug?: string, request?: NextRequest) {
   const config = configuration();
   const keys = operation === "search" ? searchKeys : ["amenities", "sitemap"].includes(operation) ? ["page", "pageSize"] : [];
   if (query.toString().length > 8192)
@@ -93,7 +93,8 @@ export async function fetchDiscovery(operation: Operation, query = new URLSearch
   const path = operation === "search" ? "/properties" : ["settings", "amenities", "sitemap"].includes(operation) ? `/${operation}`
     : `/properties/${encodeURIComponent(slug!)}${operation === "detail" ? "" : `/${operation}`}`;
   const headers = new Headers({ "X-BFF-Key": config.key });
-  if (operation === "views")
+  // Only the incoming route request can supply a trusted Vercel client address.
+  if (operation === "views" && request)
     addTrustedRateLimitClientIp(request, headers);
   if (operation === "views") {
     headers.set("Origin", config.origin);
@@ -152,7 +153,7 @@ export async function handleDiscovery(request: NextRequest, operation: Operation
     }
   }
   try {
-    return await fetchDiscovery(operation, request.nextUrl.searchParams, slug);
+    return await fetchDiscovery(operation, request.nextUrl.searchParams, slug, request);
   } catch {
     return failure(502, "UPSTREAM_ERROR", "Public discovery is unavailable.");
   }

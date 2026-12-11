@@ -49,6 +49,8 @@ try {
     password = "";
     const session = await auth.login(credentials.email, credentials.password);
     credentials.password = "";
+    if (!("token" in session))
+      throw new Error("Administrator email verification is required; local invitation issuance cannot continue.");
     sessionToken = session.token;
     if (session.user.role !== "ADMINISTRATOR")
       throw new Error("ADMINISTRATOR_REQUIRED");

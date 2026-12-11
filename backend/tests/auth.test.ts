@@ -33,6 +33,7 @@ import { ImageService } from "../src/images/service.js";
 import { decodeImage } from "../src/images/validation.js";
 import { MockCloudinary } from "./cloudinary.mock.js";
 import { CloudinaryHttpProvider, CloudinaryUploadError } from "../src/images/cloudinary.js";
+import { useOrdinaryAdministratorSessions } from "./test-environment.js";
 
 const origin = "https://prime-haven.test";
 const key = randomBytes(32).toString("hex");
@@ -60,6 +61,12 @@ let failResetEmail = false;
 let failNextInvitationEmail = false;
 
 const denied = (status: number) => (error: unknown) => error instanceof ApiError && error.status === status;
+const restoreTestEnvironment = useOrdinaryAdministratorSessions();
+async function loginSession(email: string, loginPassword: string, previousToken?: string) {
+  const result = await service.login(email, loginPassword, previousToken);
+  if ("token" in result) return result;
+  throw new Error("Expected a session instead of an email verification challenge.");
+}
 async function listen(server: Server): Promise<string> {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -114,15 +121,19 @@ before(async () => {
 }, { timeout: 30_000 });
 
 after(async () => {
-  await service?.waitForResetDeliveries();
-  await inquiries?.notifications.waitForDeliveries();
-  if (next && next.exitCode === null && next.signalCode === null) { const exited = once(next, "exit"); next.kill(); await exited; }
-  await close(backend);
-  if (db) await db.$disconnect();
-  if (namespaceCreated && /^auth_test_[0-9a-f]{16}$/.test(schema)) await prisma.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);
-  await prisma.$disconnect();
-  for (const [name, value] of Object.entries(originalCloudinaryEnvironment)) {
-    if (value === undefined) delete process.env[name]; else process.env[name] = value;
+  try {
+    await service?.waitForResetDeliveries();
+    await inquiries?.notifications.waitForDeliveries();
+    if (next && next.exitCode === null && next.signalCode === null) { const exited = once(next, "exit"); next.kill(); await exited; }
+    await close(backend);
+    if (db) await db.$disconnect();
+    if (namespaceCreated && /^auth_test_[0-9a-f]{16}$/.test(schema)) await prisma.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);
+    await prisma.$disconnect();
+  } finally {
+    restoreTestEnvironment();
+    for (const [name, value] of Object.entries(originalCloudinaryEnvironment)) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
   }
 });
 
@@ -248,7 +259,7 @@ test("five concurrent failures persist a 15-minute lock; expiry resets failures"
   assert.equal(locked.lockoutUntil!.getTime(), time + 15 * 60_000);
   await assert.rejects(service.login("admin@example.test", password), denied(401));
   time += 15 * 60_000;
-  await service.login("admin@example.test", password);
+  await loginSession("admin@example.test", password);
   const unlocked = await db.user.findUniqueOrThrow({ where: { id: adminId } });
   assert.equal(unlocked.failedLoginCount, 0);
   assert.equal(unlocked.lockoutUntil, null);
@@ -257,10 +268,10 @@ test("five concurrent failures persist a 15-minute lock; expiry resets failures"
 test("12-hour idle expiry and seven-day absolute expiry cannot be revived", async () => {
   const [zone] = await db.$queryRaw<{ zone: string }[]>`SELECT current_setting('TimeZone') AS zone`;
   assert.equal(zone.zone, "UTC");
-  const first = await service.login("admin@example.test", password);
+  const first = await loginSession("admin@example.test", password);
   time += IDLE_MS;
   await assert.rejects(service.authenticate(first.token), denied(401));
-  const active = await service.login("admin@example.test", password);
+  const active = await loginSession("admin@example.test", password);
   const start = time;
   for (let step = 1; step <= 15; step++) { time = start + step * 11 * 60 * 60_000; await service.authenticate(active.token); }
   const session = await db.session.findUniqueOrThrow({ where: { tokenHash: hashToken(active.token) } });
@@ -271,11 +282,11 @@ test("12-hour idle expiry and seven-day absolute expiry cannot be revived", asyn
 });
 
 test("logout racing activity cannot resurrect a session; successful login rotates the current token", async () => {
-  const session = await service.login("admin@example.test", password);
+  const session = await loginSession("admin@example.test", password);
   await Promise.allSettled([service.authenticate(session.token), service.logout(session.token), service.authenticate(session.token)]);
   await assert.rejects(service.authenticate(session.token), denied(401));
-  const old = await service.login("admin@example.test", password);
-  const fresh = await service.login("admin@example.test", password, old.token);
+  const old = await loginSession("admin@example.test", password);
+  const fresh = await loginSession("admin@example.test", password, old.token);
   assert.notEqual(old.token, fresh.token);
   await assert.rejects(service.authenticate(old.token), denied(401));
 });
@@ -286,11 +297,11 @@ test("email OTP gates administrator sessions and agent opt-in, resends and repla
     process.env.EMAIL_ENABLED = "true";
     process.env.OTP_HMAC_SECRET = randomBytes(32).toString("hex");
     process.env.OTP_ADMIN_ENFORCED = "false";
-    const oldAdmin = await service.login("admin@example.test", password);
+    const oldAdmin = await loginSession("admin@example.test", password);
     assert(oldAdmin.challenge !== true);
     const agent = await db.user.create({ data: { name: "OTP Agent", email: "otp-agent@example.test", phone: "+2348000000099", role: "AGENT",
       passwordHash: await hashPassword(password), passwordActivatedAt: new Date(time) } });
-    const original = await service.login(agent.email, password);
+    const original = await loginSession(agent.email, password);
     assert(original.challenge !== true);
     const setting = await service.requestOtpSetting(original.token, true, password);
     const settingCode = otpEmails.at(-1)!.code;
@@ -377,14 +388,14 @@ test("email OTP gates administrator sessions and agent opt-in, resends and repla
 test("current role, activation and account status are authoritative; revoked sessions remain revoked", async () => {
   const user = await db.user.create({ data: { name: "Agent", email: "agent@example.test", phone: "+2348000000003", role: "AGENT",
     passwordHash: await hashPassword(password), passwordActivatedAt: new Date(time) } });
-  const session = await service.login(user.email, password);
+  const session = await loginSession(user.email, password);
   assert.equal((await service.authenticate(session.token)).role, "AGENT");
   await db.user.update({ where: { id: user.id }, data: { accountStatus: "DEACTIVATED", deactivatedAt: new Date(time) } });
   await assert.rejects(service.authenticate(session.token), denied(401));
   await assert.rejects(service.login(user.email, password), denied(401));
   await db.user.update({ where: { id: user.id }, data: { accountStatus: "ACTIVE", deactivatedAt: null } });
   await assert.rejects(service.authenticate(session.token), denied(401));
-  const active = await service.login(user.email, password);
+  const active = await loginSession(user.email, password);
   await db.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id}::uuid FOR UPDATE`;
     await revokeUserSessions(tx, user.id, new Date(time));
@@ -406,12 +417,12 @@ test("only Administrators can create an unactivated agent; duplicate emails are 
   const noSession = await apiFetch("/admin/agents", { method: "POST", body: JSON.stringify({ name: "Invited Agent", email: "invited@example.test", phone: "+2348000000010" }) });
   assert.equal(noSession.status, 401);
   const agentActor = await db.user.create({ data: { name: "Agent Actor", email: "actor@example.test", phone: "+2348000000011", role: "AGENT", passwordHash: await hashPassword(password), passwordActivatedAt: new Date(time) } });
-  const agentSession = await service.login(agentActor.email, password);
+  const agentSession = await loginSession(agentActor.email, password);
   assert.equal((await apiFetch(`/admin/agents/${agentActor.id}/invitations`, { method: "POST", body: "{}" })).status, 401);
   assert.equal((await apiFetch(`/admin/agents/${agentActor.id}/invitations`, { method: "POST", headers: { Authorization: `Bearer ${agentSession.token}` }, body: "{}" })).status, 403);
   const deniedCreate = await apiFetch("/admin/agents", { method: "POST", headers: { Authorization: `Bearer ${agentSession.token}` }, body: JSON.stringify({ name: "Invited Agent", email: "invited@example.test", phone: "+2348000000010" }) });
   assert.equal(deniedCreate.status, 403);
-  const adminSession = await service.login("admin@example.test", password);
+  const adminSession = await loginSession("admin@example.test", password);
   const response = await apiFetch("/admin/agents", { method: "POST", headers: { Authorization: `Bearer ${adminSession.token}` }, body: JSON.stringify({ name: "Invited Agent", email: " INVITED@example.test ", phone: "+2348000000010" }) });
   assert.equal(response.status, 201);
   const result = await response.json();
@@ -436,7 +447,7 @@ test("only Administrators can create an unactivated agent; duplicate emails are 
 });
 
 test("resending revokes prior invitation and acceptance activates exactly once", async () => {
-  const adminSession = await service.login("admin@example.test", password);
+  const adminSession = await loginSession("admin@example.test", password);
   const created = await apiFetch("/admin/agents", { method: "POST", headers: { Authorization: `Bearer ${adminSession.token}` }, body: JSON.stringify({ name: "Activation Agent", email: "activation@example.test", phone: "+2348000000013" }) });
   const firstAgent = (await created.json()).data.agent;
   const firstEmail = sentInvitationEmails.at(-1)!;
@@ -457,14 +468,14 @@ test("resending revokes prior invitation and acceptance activates exactly once",
   assert(acceptedUser.passwordHash);
   assert(acceptedUser.passwordActivatedAt);
   assert.equal(await db.auditLog.count({ where: { affectedUserId: firstAgent.id, action: "PASSWORD_ACTIVATED" } }), 1);
-  assert.equal((await service.login(acceptedUser.email, password)).user.id, acceptedUser.id);
+  assert.equal((await loginSession(acceptedUser.email, password)).user.id, acceptedUser.id);
   await assert.rejects(service.resendAgentInvitation(adminSession.user.id, firstAgent.id, undefined, adminSession.token), denied(409));
 });
 
 test("expired or deactivated invitations cannot activate an account", async () => {
   const start = time;
   try {
-    const adminSession = await service.login("admin@example.test", password);
+    const adminSession = await loginSession("admin@example.test", password);
     const response = await apiFetch("/admin/agents", { method: "POST", headers: { Authorization: `Bearer ${adminSession.token}` }, body: JSON.stringify({ name: "Expired Agent", email: "expired@example.test", phone: "+2348000000014" }) });
     assert.equal(response.status, 201);
     const expiredToken = sentInvitationEmails.at(-1)!.token;
@@ -483,7 +494,7 @@ test("expired or deactivated invitations cannot activate an account", async () =
 
 test("email failure preserves an unactivated account and records delivery failure", async () => {
   failNextInvitationEmail = true;
-  const adminSession = await service.login("admin@example.test", password);
+  const adminSession = await loginSession("admin@example.test", password);
   const response = await apiFetch("/admin/agents", { method: "POST", headers: { Authorization: `Bearer ${adminSession.token}` }, body: JSON.stringify({ name: "Mail Failure", email: "mail-failure@example.test", phone: "+2348000000016" }) });
   assert.equal(response.status, 201);
   const data = (await response.json()).data;
@@ -502,7 +513,7 @@ test("disabled email leaves invitations failed and does not request reset delive
   try {
     process.env.EMAIL_ENABLED = "false";
     globalThis.fetch = async () => { requests++; throw new Error("Provider HTTP must be disabled"); };
-    const adminSession = await service.login("admin@example.test", password);
+    const adminSession = await loginSession("admin@example.test", password);
     const realMailerService = new AuthService(db, () => new Date(time));
     const result = await realMailerService.createAgent(adminSession.user.id,
       { name: "Paused Mail Agent", email: "paused-mail-agent@example.test", phone: "+2348000000098" }, adminSession.token);
@@ -577,8 +588,8 @@ test("recovery returns equivalent responses for unknown, deactivated, unactivate
 
 test("reset cooldown persists, replacement invalidates old links, concurrent consumption succeeds once and revokes all sessions", async () => {
   const user = await recoveryUser("recovery-success@example.test");
-  const firstSession = await service.login(user.email, password);
-  const secondSession = await service.login(user.email, password);
+  const firstSession = await loginSession(user.email, password);
+  const secondSession = await loginSession(user.email, password);
   await service.requestPasswordReset({ email: user.email });
   await service.waitForResetDeliveries();
   const firstToken = resetEmails.at(-1)!.token;
@@ -598,7 +609,7 @@ test("reset cooldown persists, replacement invalidates old links, concurrent con
   await assert.rejects(service.resetPassword({ token, newPassword: password }), denied(422));
   for (const session of [firstSession, secondSession]) await assert.rejects(service.authenticate(session.token), denied(401));
   await assert.rejects(service.login(user.email, password), denied(401));
-  assert.equal((await service.login(user.email, password + "x")).user.id, user.id);
+  assert.equal((await loginSession(user.email, password + "x")).user.id, user.id);
   assert.equal(await db.auditLog.count({ where: { affectedUserId: user.id, action: "PASSWORD_RESET" } }), 1);
   assert.equal(await db.passwordResetToken.count({ where: { userId: user.id, consumedAt: null, revokedAt: null } }), 0);
 });
@@ -620,8 +631,8 @@ test("expired, unknown and deactivated-account reset links fail without changing
 
 test("password change requires a live session and current password; success revokes sessions and outstanding reset tokens", async () => {
   const user = await recoveryUser("change-password@example.test");
-  const session = await service.login(user.email, password);
-  const otherSession = await service.login(user.email, password);
+  const session = await loginSession(user.email, password);
+  const otherSession = await loginSession(user.email, password);
   await service.requestPasswordReset({ email: user.email });
   await service.waitForResetDeliveries();
   const token = resetEmails.at(-1)!.token;
@@ -634,7 +645,7 @@ test("password change requires a live session and current password; success revo
   for (const credential of [session.token, otherSession.token]) await assert.rejects(service.authenticate(credential), denied(401));
   await assert.rejects(service.changePassword(session.token, { currentPassword: password + "changed", newPassword: password }), denied(401));
   await assert.rejects(service.resetPassword({ token, newPassword: password }), denied(422));
-  assert.equal((await service.login(user.email, password + "changed")).user.id, user.id);
+  assert.equal((await loginSession(user.email, password + "changed")).user.id, user.id);
   assert.equal(await db.auditLog.count({ where: { affectedUserId: user.id, action: "PASSWORD_CHANGED" } }), 1);
   const audit = await db.auditLog.findMany({ where: { affectedUserId: user.id } });
   for (const secret of [password, token, user.email]) assert(!JSON.stringify(audit).includes(secret));
@@ -646,7 +657,8 @@ test("recovery endpoints rate limit independently of account existence or spoofe
   try {
     for (let index = 0; index < 31; index++) {
       const response = await fetch(base + "/api/v1/auth/password-reset-requests", { method: "POST", headers: {
-        "X-BFF-Key": key, Origin: origin, "X-Prime-Haven-CSRF": "1", "Content-Type": "application/json", "X-Forwarded-For": `192.0.2.${index}`,
+        "X-BFF-Key": key, Origin: origin, "X-Prime-Haven-CSRF": "1", "Content-Type": "application/json",
+        "X-Rate-Limit-Client-IP": "192.0.2.200", "X-Forwarded-For": `192.0.2.${index}`,
       }, body: JSON.stringify({ email: "rate-unknown@example.test" }) });
       assert.equal(response.status, index < 30 ? 202 : 429);
       if (index === 30) assert(response.headers.get("Retry-After"));
@@ -740,7 +752,7 @@ test("Resend reset uses a trusted origin, escaped content and bounded SDK reques
 test("role middleware rejects Agent for Administrator operation and limiter ignores spoofed forwarding headers", async () => {
   const app = express();
   app.use(requestContext);
-  const agent = await service.login("agent@example.test", password);
+  const agent = await loginSession("agent@example.test", password);
   app.get("/admin", requireAuthentication(service), requireRoles("ADMINISTRATOR"), (_req, res) => res.json({ ok:true }));
   app.get("/limited", loginRateLimit(1, 60_000, db, key), (_req, res) => res.end());
   app.use(errorHandler);
@@ -778,7 +790,7 @@ test("draft Zod validation rejects invalid prices, fields, ranges and conditiona
 test("agents create, retrieve, filter and manually edit incomplete own drafts with stale-write protection", async () => {
   time = Date.now();
   const agent = await recoveryUser("draft-owner@example.test");
-  const session = await service.login(agent.email,password);
+  const session = await loginSession(agent.email,password);
   const headers = { Authorization: `Bearer ${session.token}` };
   const amenity = await db.amenity.create({data:{name:"Draft test parking"}});
   const response = await apiFetch("/agent/properties",{method:"POST",headers,body:"{}"});
@@ -814,7 +826,7 @@ test("agents create, retrieve, filter and manually edit incomplete own drafts wi
 });
 
 test("residential, commercial and land draft edits clear irrelevant fields and preserve valid partial values", async () => {
-  const session = await service.login("draft-owner@example.test",password);
+  const session = await loginSession("draft-owner@example.test",password);
   const headers = { Authorization: `Bearer ${session.token}` };
   const created = await apiFetch("/agent/properties",{method:"POST",headers,body:JSON.stringify({content:{propertyType:"HOUSE",bedrooms:3,bathrooms:2,toilets:2,furnishing:"FURNISHED",parkingSpaces:1,floorAreaSqm:"12.50",purpose:"FOR_RENT",rentPeriod:"PER_YEAR",state:"Akwa Ibom"}})});
   assert.equal(created.status,201); let draft = (await created.json()).data;
@@ -830,7 +842,7 @@ test("residential, commercial and land draft edits clear irrelevant fields and p
 });
 
 test("duplication copies content and amenities into a fresh neutral draft without source workflow identity", async () => {
-  const session = await service.login("draft-owner@example.test",password);
+  const session = await loginSession("draft-owner@example.test",password);
   const headers = { Authorization: `Bearer ${session.token}` };
   const source = await db.property.findFirstOrThrow({where:{ownerId:session.user.id,title:"A private property draft"}});
   await db.property.update({where:{id:source.id},data:{slug:generatePropertySlug(source.title!,source.reference),publishedAt:new Date(),verified:true,verifiedById:adminId,verifiedAt:new Date(),submittedAt:new Date(),rejectionReason:"Private rejection"}});
@@ -852,8 +864,8 @@ test("duplication copies content and amenities into a fresh neutral draft withou
 
 test("ownership and role checks prevent direct and stale cross-agent property access", async () => {
   const other = await recoveryUser("other-draft-owner@example.test");
-  const session = await service.login(other.email,password);
-  const admin = await service.login("admin@example.test",password);
+  const session = await loginSession(other.email,password);
+  const admin = await loginSession("admin@example.test",password);
   const source = await db.property.findFirstOrThrow({where:{title:"A private property draft"}});
   const headers = { Authorization: `Bearer ${session.token}` };
   assert.equal((await apiFetch("/agent/properties",{method:"POST",body:"{}"})).status,401);
@@ -863,7 +875,7 @@ test("ownership and role checks prevent direct and stale cross-agent property ac
     assert.equal((await apiFetch(`/agent/properties/${source.id}`+suffix,{...options,headers:options.headers??headers})).status,404);
   }
   assert.equal((await (await apiFetch("/agent/properties",{headers})).json()).pagination.total,0);
-  const owner = await service.login("draft-owner@example.test",password);
+  const owner = await loginSession("draft-owner@example.test",password);
   await db.property.update({where:{id:source.id},data:{ownerId:other.id,version:{increment:1}}});
   assert.equal((await apiFetch(`/agent/properties/${source.id}`,{headers:{Authorization:`Bearer ${owner.token}`}})).status,404);
   await db.user.update({where:{id:other.id},data:{accountStatus:"DEACTIVATED",deactivatedAt:new Date()}});
@@ -872,7 +884,7 @@ test("ownership and role checks prevent direct and stale cross-agent property ac
 });
 
 test("concurrent references remain unique beyond six digits", async () => {
-  const session = await service.login("draft-owner@example.test",password);
+  const session = await loginSession("draft-owner@example.test",password);
   await db.$queryRaw`SELECT setval('property_reference_seq',999999)`;
   const requests = await Promise.all(Array.from({length:4},()=>apiFetch("/agent/properties",{method:"POST",headers:{Authorization:`Bearer ${session.token}`},body:"{}"})));
   assert(requests.every(response=>response.status===201));
@@ -914,7 +926,7 @@ test("JPEG dimensions follow EXIF orientation while preserving pixel and byte li
 
 async function imageFixture(email: string) {
   time=Date.now(); imageTime=time;
-  const user=await recoveryUser(email), session=await service.login(user.email,password);
+  const user=await recoveryUser(email), session=await loginSession(user.email,password);
   const property=await new PropertyService(db).create(session.user,session.token,{});
   const bytes=await sharp({create:{width:4,height:3,channels:3,background:"#88aabb"}}).png().toBuffer();
   return {user,session,property,bytes};
@@ -1011,7 +1023,7 @@ test("signed upload intents enforce role, ownership, expiry, replay and provider
   await assert.rejects(images.verify(other.session.user,other.session.token,property.id,authorization.assetId),denied(404));
   await assert.rejects(images.verify(session.user,session.token,other.property.id,authorization.assetId),denied(404));
   const expires=await images.authorize(session.user,session.token,property.id,{fileName:"expired.png",byteSize:bytes.length,mimeType:"image/png"});
-  await directMockUpload(expires, bytes, new Date(Date.parse(expires.expiresAt) + 1000));
+  await directMockUpload(expires, bytes, new Date(expires.expiresAt.getTime() + 1000));
   await assert.rejects(images.verify(session.user,session.token,property.id,expires.assetId),denied(422));
   imageTime=Date.now();
   const spoof=await images.authorize(session.user,session.token,property.id,{fileName:"spoof.jpg",byteSize:bytes.length,mimeType:"image/jpeg"});
@@ -1057,7 +1069,7 @@ test("interrupted direct upload remains recoverable and expired intents release 
 test("direct profile upload verifies before replacement and keeps the old photo on failure", async () => {
   time = Date.now(); imageTime = time;
   const user = await recoveryUser("direct-profile@example.test");
-  const session = await service.login(user.email, password);
+  const session = await loginSession(user.email, password);
   if (!("user" in session) || !("token" in session)) throw new Error("Expected a session.");
   const profiles = new ProfileService(db, cloudinary);
   const firstBytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#224466" } }).png().toBuffer();
@@ -1084,7 +1096,7 @@ test("direct profile upload verifies before replacement and keeps the old photo 
   assert.notEqual(replaced.photoUrl, saved.photoUrl);
   assert.equal((await db.cloudinaryAsset.findUniqueOrThrow({ where: { id: first.assetId } })).lifecycle, "DELETE_PENDING");
   const other = await recoveryUser("direct-profile-outsider@example.test");
-  const otherSession = await service.login(other.email, password);
+  const otherSession = await loginSession(other.email, password);
   if (!("user" in otherSession) || !("token" in otherSession)) throw new Error("Expected a session.");
   const otherTag = (await apiFetch("/me", { headers: { Authorization: `Bearer ${otherSession.token}` } })).headers.get("ETag")!;
   await assert.rejects(profiles.finalizePhoto(otherSession.user, otherSession.token, retry.assetId, otherTag), denied(404));
@@ -1197,7 +1209,7 @@ test("abandoned uploaded and unuploaded intents are cleaned safely, with late-up
   const row=await db.cloudinaryAsset.findUniqueOrThrow({where:{id:unused.assetId}});
   cloudinary.assets.set(row.cloudinaryPublicId,bytes);
   imageTime+=86400_000+1;
-  await images.cleanup();
+  await images.cleanup(100);
   assert(!cloudinary.assets.has(row.cloudinaryPublicId));
 });
 
@@ -1342,7 +1354,7 @@ test("real Next BFF sets secure host-only cookie, strips secrets, enforces CSRF 
   const formHtml = await formPage.text();
   assert.match(formHtml, /Create password/);
   assert.match(formHtml, /Confirm password/);
-  assert.match(formHtml, /72 UTF-8 bytes/);
+  assert.match(formHtml, /Very long passwords with emoji or accented letters may need shortening/);
   const body = JSON.stringify({ email:"admin@example.test",password });
   const headers = { "Content-Type":"application/json", "Origin":origin,"X-Prime-Haven-CSRF":"1", "Sec-Fetch-Site":"same-origin" };
   assert.equal((await fetch(bff+"/api/v1/auth/sign-in", { method:"POST", headers:{"Content-Type":"application/json"},body })).status,403);
@@ -1583,7 +1595,7 @@ async function moderationFixture(email: string) {
 
 test("submission, oldest-first moderation, rejection and first approval preserve private current content", async () => {
   const f = await moderationFixture("moderation-owner@example.test"), properties = new PropertyService(db);
-  const admin = await service.login("admin@example.test", password);
+  const admin = await loginSession("admin@example.test", password);
   let row = await properties.submit(f.session.user, f.session.token, f.property.id, f.submission, f.property.etag);
   assert.equal(row.status, "PENDING_REVIEW"); assert(row.submittedAt); assert.equal(row.slug, null); assert.equal(row.publishedAt, null);
   assert.equal(row.gallery.length, 3); assert.equal(row.content.showExactAddress, false);
@@ -1612,7 +1624,7 @@ test("submission, oldest-first moderation, rejection and first approval preserve
 
 test("invalid complete submissions report missing fields and leave stored draft or public content unchanged", async () => {
   const f = await moderationFixture("submission-validation@example.test"), properties = new PropertyService(db);
-  const admin = await service.login("admin@example.test", password);
+  const admin = await loginSession("admin@example.test", password);
   await assert.rejects(properties.submit(f.session.user, f.session.token, f.property.id, { content: {}, amenityIds: [], gallery: [] }, f.property.etag), error => {
     assert(error instanceof ApiError); assert.equal(error.status, 422);
     const paths = error.fields!.map(field => field.path);
@@ -1641,7 +1653,7 @@ test("invalid complete submissions report missing fields and leave stored draft 
 
 test("Published and Under Offer edit submissions clear badges atomically and preserve original publication identity", async () => {
   const f = await moderationFixture("public-edit@example.test"), properties = new PropertyService(db);
-  const admin = await service.login("admin@example.test", password);
+  const admin = await loginSession("admin@example.test", password);
   let row = await properties.submit(f.session.user, f.session.token, f.property.id, f.submission, f.property.etag);
   await properties.changeStatus(admin.user, admin.token, row.id, { status: "PUBLISHED" }, row.etag, true);
   row = await properties.read(f.session.user, f.session.token, row.id);
@@ -1673,7 +1685,7 @@ test("Published and Under Offer edit submissions clear badges atomically and pre
 
 test("moderation and submission reject unauthorized, stale, ineligible-owner and competing requests", async () => {
   const f = await moderationFixture("moderation-security@example.test"), other = await recoveryUser("moderation-other@example.test");
-  const otherSession = await service.login(other.email, password), admin = await service.login("admin@example.test", password), properties = new PropertyService(db);
+  const otherSession = await loginSession(other.email, password), admin = await loginSession("admin@example.test", password), properties = new PropertyService(db);
   await assert.rejects(properties.submit(otherSession.user, otherSession.token, f.property.id, f.submission, f.property.etag), denied(404));
   await assert.rejects(properties.submit(admin.user, admin.token, f.property.id, f.submission, f.property.etag), denied(403));
   await assert.rejects(properties.adminRead(f.session.user, f.session.token, f.property.id), denied(403));
@@ -1700,7 +1712,7 @@ test("moderation and submission reject unauthorized, stale, ineligible-owner and
 });
 
 test("approved status matrix supports withdrawal, Under Offer, close, unpublish and archival without self-approval", async () => {
-  const f = await moderationFixture("status-matrix@example.test"), admin = await service.login("admin@example.test", password), properties = new PropertyService(db);
+  const f = await moderationFixture("status-matrix@example.test"), admin = await loginSession("admin@example.test", password), properties = new PropertyService(db);
   await assert.rejects(properties.changeStatus(f.session.user, f.session.token, f.property.id, { status: "PUBLISHED" }, f.property.etag), denied(409));
   await assert.rejects(properties.changeStatus(admin.user, admin.token, f.property.id, { status: "PUBLISHED" }, f.property.etag, true), denied(409));
   let row = await properties.submit(f.session.user, f.session.token, f.property.id, f.submission, f.property.etag);
@@ -1730,7 +1742,7 @@ test("approved status matrix supports withdrawal, Under Offer, close, unpublish 
 
 test("submission rejects foreign or unverified assets; approval rechecks images and queue uses latest submission ordering", async () => {
   const f = await moderationFixture("submission-assets@example.test"), foreign = await imageFixture("submission-foreign@example.test");
-  const properties = new PropertyService(db), admin = await service.login("admin@example.test", password);
+  const properties = new PropertyService(db), admin = await loginSession("admin@example.test", password);
   const foreignId = await readyImage(foreign);
   await assert.rejects(properties.submit(f.session.user, f.session.token, f.property.id, { ...f.submission,
     gallery: [galleryItem(foreignId, true), ...f.submission.gallery.slice(1)] }, f.property.etag), denied(404));
@@ -1764,7 +1776,7 @@ test("submission rejects foreign or unverified assets; approval rechecks images 
 });
 
 test("local invitations reuse hashed, audited replacement and never send email", async () => {
-  const administrator = await service.login("admin@example.test", password);
+  const administrator = await loginSession("admin@example.test", password);
   const created = await service.createAgent(administrator.user.id, { name: "Local Invitation Agent", email: "local-invite@example.test", phone: "+2348000000087" }, administrator.token);
   const previousToken = sentInvitationEmails.at(-1)!.token;
   const logs: string[] = [];
@@ -1827,11 +1839,11 @@ test("local invitation guards refuse remote origins, production and remote datab
 });
 
 test("local invitation service still rejects agents and revoked administrator sessions", async () => {
-  const administrator = await service.login("admin@example.test", password);
+  const administrator = await loginSession("admin@example.test", password);
   const created = await service.createAgent(administrator.user.id, { name: "Local Guard Agent", email: "local-guard@example.test", phone: "+2348000000088" }, administrator.token);
   const input = { connection: process.env.DATABASE_URL!, origin: "https://localhost:3000", actorId: administrator.user.id, agentId: created.agent.id, etag: created.agent.etag, sessionToken: administrator.token };
   await db.user.create({ data: { name: "Local Actor Agent", email: "local-actor@example.test", phone: "+2348000000089", role: "AGENT", passwordHash: await hashPassword(password), passwordActivatedAt: new Date(time) } });
-  const agentSession = await service.login("local-actor@example.test", password);
+  const agentSession = await loginSession("local-actor@example.test", password);
   await assert.rejects(issueLocalAgentInvitation(db, { ...input, actorId: agentSession.user.id, sessionToken: agentSession.token }), denied(403));
   await db.user.update({ where: { id: created.agent.id }, data: { accountStatus: "DEACTIVATED", deactivatedAt: new Date(time) } });
   await assert.rejects(issueLocalAgentInvitation(db, input), denied(409));

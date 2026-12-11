@@ -16,6 +16,7 @@ import { parseSubmission, phone, privacyDue } from "../src/inquiries/validation.
 import { lockInquiry } from "../src/inquiries/persistence.js";
 import { type InquiryEmail, ResendInquiryMailer } from "../src/inquiries/email.js";
 import { ApiError } from "../src/http/errors.js";
+import { useOrdinaryAdministratorSessions } from "./test-environment.js";
 
 const schema = `inquiry_test_${randomBytes(8).toString("hex")}`, key = randomBytes(32).toString("hex"), origin = "https://prime-haven.test";
 let db: ReturnType<typeof createDatabaseClient>, service: InquiryService, server: Server, api: string;
@@ -24,6 +25,7 @@ let admin: { user: ReturnType<typeof publicUser>; token: string }, agent: typeof
 const delivered: InquiryEmail[] = [];
 let sendBehavior: (mail: InquiryEmail) => Promise<void> = async () => {};
 const denied = (status: number) => (error: unknown) => error instanceof ApiError && error.status === status;
+const restoreTestEnvironment = useOrdinaryAdministratorSessions();
 async function account(role: "AGENT" | "ADMINISTRATOR", email: string) {
   const user = await db.user.create({ data: { role, name: "Fictional staff", email, phone: "+2348000000001", passwordHash: "$2b$12$" + "a".repeat(53), passwordActivatedAt: new Date(now) } });
   const token = randomBytes(32).toString("base64url");
@@ -34,6 +36,21 @@ async function account(role: "AGENT" | "ADMINISTRATOR", email: string) {
 const input = (message = `Fictional inquiry ${randomUUID()}`) => ({ name: "Fictional visitor", phone: "08012345678", email: "VISITOR@example.test", message, inquiryType: "GENERAL", consent: true, website: "" });
 const actor = (value: typeof admin) => [value.user, value.token] as const;
 const request = (path: string, options: RequestInit = {}) => fetch(api + path, { ...options, headers: { "X-BFF-Key": key, Origin: origin, "X-Prime-Haven-CSRF": "1", "Content-Type": "application/json", ...options.headers } });
+async function waitForSendStart(started: Promise<void>, operation: Promise<unknown>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("Notification delivery did not start within 10 seconds.")), 10_000);
+  });
+  const completedWithoutSend = operation.then(() => {
+    throw new Error("Notification operation finished without starting delivery.");
+  });
+
+  try {
+    await Promise.race([started, completedWithoutSend, deadline]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 before(async () => {
   const url = await confirmLocalDevelopmentDatabase(prisma, process.env.DATABASE_URL!);
   assert.match(schema, /^inquiry_test_[0-9a-f]{16}$/); await prisma.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`); created = true;
@@ -58,11 +75,15 @@ before(async () => {
   api = `http://127.0.0.1:${address.port}/api/v1`;
 }, { timeout: 60000 });
 after(async () => {
-  await service?.notifications.waitForDeliveries();
-  if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
-  await db?.$disconnect();
-  if (created && /^inquiry_test_[a-f0-9]{16}$/.test(schema)) await prisma.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);
-  await prisma.$disconnect();
+  try {
+    await service?.notifications.waitForDeliveries();
+    if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
+    await db?.$disconnect();
+    if (created && /^inquiry_test_[a-f0-9]{16}$/.test(schema)) await prisma.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);
+    await prisma.$disconnect();
+  } finally {
+    restoreTestEnvironment();
+  }
 });
 
 test("inquiry validation normalizes contacts and enforces consent, honeypot, fields and Lagos viewing dates", async () => {
@@ -172,7 +193,8 @@ test("administrator retries use the current recipient and simultaneous requests 
   sendBehavior = async () => { started(); await waiting; };
   const requests = Promise.allSettled([1, 2].map(() => service.notifications.retry(...actor(admin), inquiry.id, slot.id, {})));
   try {
-    await sending; assert.equal(delivered.at(-1)!.recipientEmail, other.user.email);
+    await waitForSendStart(sending, requests);
+    assert.equal(delivered.at(-1)!.recipientEmail, other.user.email);
     assert(!JSON.stringify(await service.notifications.list(...actor(admin), inquiry.id)).includes("sendToken"));
     release();
     const results = await requests;
@@ -192,7 +214,7 @@ test("uncertain and interrupted sends require acknowledgement and fence stale co
   sendBehavior = async () => { started(); await waiting; };
   const retry = service.notifications.retry(...actor(admin), inquiry.id, slot.id, { acknowledgePossibleDuplicate: true });
   try {
-    await sending;
+    await waitForSendStart(sending, retry);
     now += 120001;
     const recovered = await service.notifications.list(...actor(admin), inquiry.id); assert.equal(recovered.find(item => item.id === slot.id)!.status, "UNKNOWN");
   } finally { release(); await Promise.all([retry, service.notifications.waitForDeliveries()]); sendBehavior = async () => {}; }
@@ -266,7 +288,8 @@ test("stranded Pending records are recoverable and cancellation fences an in-fli
   sendBehavior = async () => { started(); await waiting; };
   try {
     const retry = service.notifications.retry(...actor(admin), inquiry.id, slot.id, {});
-    await sending; assert.equal((await db.inquiryNotification.findUniqueOrThrow({ where: { id: slot.id } })).status, "SENDING");
+    await waitForSendStart(sending, retry);
+    assert.equal((await db.inquiryNotification.findUniqueOrThrow({ where: { id: slot.id } })).status, "SENDING");
     // Simulate the approved future cleanup protocol using the same parent lock and token fencing.
     await db.$transaction(async tx => {
       await lockInquiry(tx, inquiry.id);

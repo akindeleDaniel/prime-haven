@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { useOrdinaryAdministratorSessions } from "./test-environment.js";
 import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -27,6 +28,7 @@ const schema = `restore_privacy_test_${randomBytes(8).toString("hex")}`, key = r
 let db: ReturnType<typeof createDatabaseClient>, privacy: InquiryPrivacyService, inquiries: InquiryService, maintenance: MaintenanceService, server: Server, api: string, databaseUrl: string, created = false;
 let now = new Date("2026-11-29T12:00:00.000Z"), admin: Awaited<ReturnType<typeof account>>, admin2: typeof admin, agent: typeof admin, propertyId: string;
 const denied = (status: number) => (error: unknown) => error instanceof ApiError && error.status === status;
+const restoreTestEnvironment = useOrdinaryAdministratorSessions();
 const execute = promisify(execFile);
 const args = (value: typeof admin) => [value.user, value.token] as const;
 let sends = 0, sendBehavior: () => Promise<void> = async () => {};
@@ -63,7 +65,7 @@ before(async () => {
   propertyId = (await db.property.create({ data: { ownerId: agent.user.id, reference: "PH-000001" } })).id;
   privacy = new InquiryPrivacyService(db, () => now);
   inquiries = new InquiryService(db, key, { sendInquiry: async () => { sends++; await sendBehavior(); } }, () => now);
-  maintenance = new MaintenanceService(db, { cleanup: async limit => cleanupBehavior(limit) }, {
+  maintenance = new MaintenanceService(db, { cleanup: async (limit = 25) => cleanupBehavior(limit) }, {
     runBatch: async (limit, beforeCandidate) => {
       assert.equal(limit, 100);
       retentionBatchCalls++;
@@ -78,11 +80,15 @@ before(async () => {
   server.listen(0, "127.0.0.1"); await once(server, "listening"); const address = server.address(); assert(address && typeof address !== "string"); api = `http://127.0.0.1:${address.port}/api/v1`;
 }, { timeout: 60000 });
 after(async () => {
-  await inquiries?.notifications.waitForDeliveries();
-  if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
-  await db?.$disconnect();
-  if (created && /^restore_privacy_test_[a-f0-9]{16}$/.test(schema)) await prisma.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);
-  await prisma.$disconnect();
+  try {
+    await inquiries?.notifications.waitForDeliveries();
+    if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
+    await db?.$disconnect();
+    if (created && /^restore_privacy_test_[a-f0-9]{16}$/.test(schema)) await prisma.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);
+    await prisma.$disconnect();
+  } finally {
+    restoreTestEnvironment();
+  }
 });
 
 test("retention uses the exact UTC 24-calendar-month boundary, including leap-day clamping", async () => {
@@ -203,7 +209,7 @@ test("daily retention work is capped at ten 100-record batches", async () => {
     assert.equal(limit, 100); await beforeCandidate?.(); batches++;
     return { examined: 100, anonymized: 4, missing: 0 };
   } }, async () => { renewals++; });
-  assert.equal(batches, 10); assert.equal(renewals, 10); assert.deepEqual(result, { examined: 1000, anonymized: 40, missing: 0 });
+  assert.equal(batches, 10); assert.equal(renewals, 20); assert.deepEqual(result, { examined: 1000, anonymized: 40, missing: 0, budgetExceeded: false });
 });
 
 test("daily maintenance authenticates, bounds work, prevents overlap and recovers expired leases", async () => {
