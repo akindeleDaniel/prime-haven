@@ -7,12 +7,14 @@ import { initializeFictionalSettings } from "../src/admin/settings.js";
 import { prisma } from "../src/db/prisma.js";
 import { ApiError } from "../src/http/errors.js";
 import {
+  remoteInitializationErrorDetails,
   remoteInitializationConfirmation,
   validateRemoteInitializationTarget,
 } from "./lib/remote-initialization.js";
 
 let hidden = false;
 let stage = "preflight";
+let stageStartedAt = performance.now();
 
 const terminal = new Writable({
   write(chunk, _encoding, callback) {
@@ -52,6 +54,7 @@ try {
       throw new Error("Remote initialization was not confirmed.");
 
     stage = "first administrator initialization";
+    stageStartedAt = performance.now();
     const administratorCount = await prisma.user.count({ where: { role: "ADMINISTRATOR" } });
     if (administratorCount > 0) {
       console.log("Existing administrator preserved; no administrator was changed.");
@@ -82,12 +85,14 @@ try {
     }
 
     stage = "fictional website settings initialization";
+    stageStartedAt = performance.now();
     const settings = await initializeFictionalSettings(prisma, "remote");
     console.log(settings.created
       ? "Fictional website settings initialized; existing settings were not replaced."
       : "Existing website settings preserved.");
 
     stage = "default amenity initialization";
+    stageStartedAt = performance.now();
     const amenities = await initializeAmenities(prisma);
     console.log(`Default amenities: ${amenities.created.length} created, ${amenities.preserved.length} preserved.`);
   } finally {
@@ -95,10 +100,13 @@ try {
     reader.close();
   }
 } catch (error) {
+  const elapsedMs = Math.max(0, Math.round(performance.now() - stageStartedAt));
+  const details = remoteInitializationErrorDetails(error, elapsedMs);
+  const diagnostic = `category=${details.category}, prismaCode=${details.prismaCode}, transactionHint=${details.transactionHint}, elapsedMs=${elapsedMs}`;
   if (error instanceof ApiError) {
-    console.error(error.message);
+    console.error(`${error.message} (${diagnostic}).`);
   } else {
-    console.error(`Remote initialization failed during ${stage}; any completed steps remain in place, and existing administrators and settings were not overwritten.`);
+    console.error(`Remote initialization failed during ${stage} (${diagnostic}); any completed steps remain in place, and existing administrators and settings were not overwritten.`);
   }
   process.exitCode = 1;
 } finally {

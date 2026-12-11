@@ -7,6 +7,9 @@ export const initialAmenities = [
   "CCTV", "Parking", "Boys' quarters", "Fitted kitchen", "Serviced property",
 ] as const;
 
+// Remote Neon round trips can exceed Prisma's short default interactive-transaction window.
+const transactionOptions = { maxWait: 10_000, timeout: 30_000 };
+
 export async function initializeAmenities(db: PrismaClient) {
   return db.$transaction(async (tx) => {
     // Share the administrator catalogue lock so concurrent edits cannot create duplicates.
@@ -14,8 +17,12 @@ export async function initializeAmenities(db: PrismaClient) {
     const created: string[] = [];
     const preserved: string[] = [];
     for (const name of initialAmenities) {
-      const existing = await tx.amenity.findFirst({ where: { name: { equals: name, mode: "insensitive" } } });
-      if (existing) {
+      const existing = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Amenity"
+        WHERE lower(btrim(name)) = lower(btrim(${name}))
+        LIMIT 1
+      `;
+      if (existing.length > 0) {
         preserved.push(name);
         continue;
       }
@@ -24,5 +31,5 @@ export async function initializeAmenities(db: PrismaClient) {
       created.push(name);
     }
     return { created, preserved };
-  });
+  }, transactionOptions);
 }

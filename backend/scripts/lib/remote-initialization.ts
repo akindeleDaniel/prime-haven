@@ -1,3 +1,45 @@
+const safeErrorCategories = new Set([
+  "ApiError",
+  "DatabaseError",
+  "DriverAdapterError",
+  "Error",
+  "PrismaClientInitializationError",
+  "PrismaClientKnownRequestError",
+  "PrismaClientRustPanicError",
+  "PrismaClientUnknownRequestError",
+  "PrismaClientValidationError",
+  "RangeError",
+  "TypeError",
+]);
+
+export function remoteInitializationErrorDetails(error: unknown, elapsedMs: number): {
+  category: string;
+  prismaCode: string;
+  transactionHint: string;
+} {
+  const errorName = error instanceof Error ? error.name : "";
+  const category = safeErrorCategories.has(errorName)
+    ? errorName
+    : error instanceof Error ? "Error" : "NonError";
+  const code = error && typeof error === "object" && "code" in error
+    ? error.code
+    : undefined;
+  const prismaCode = typeof code === "string" && /^P\d{4}$/.test(code) ? code : "none";
+  const transactionHint = prismaCode !== "P2028"
+    ? "not-applicable"
+    : elapsedMs >= 25_000
+      ? "possible-transaction-expiry"
+      : elapsedMs >= 8_000 && elapsedMs <= 15_000
+        ? "possible-acquisition-timeout"
+        : "unclassified-P2028";
+
+  return {
+    category,
+    prismaCode,
+    transactionHint,
+  };
+}
+
 export function validateRemoteInitializationTarget(
   connection: string | undefined,
   authorization: string | undefined,

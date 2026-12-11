@@ -124,9 +124,10 @@ test("amenities enforce concurrent case-insensitive uniqueness, stale writes and
 
 test("initial FRS amenities are repeatable and preserve inactive names and associations", async () => {
   const before = await db.amenity.findMany({ select: { name: true } });
-  const existing = await service.createAmenity(...args(admin), { name: "  WATER SUPPLY  " });
+  const existing = await db.amenity.create({ data: { name: "  WATER SUPPLY  " } });
   const draft = await properties.create(...args(agent), { amenityIds: [existing.id] });
-  await service.updateAmenity(...args(admin), existing.id, { isActive: false }, existing.etag);
+  const existingEtag = (await service.amenities(...args(admin), new URLSearchParams())).data.find(row => row.id === existing.id)!.etag;
+  await service.updateAmenity(...args(admin), existing.id, { isActive: false }, existingEtag);
   const first = await initializeAmenities(db);
   const expectedNew = initialAmenities.filter(name => ![...before.map(item => item.name), "WATER SUPPLY"].some(existingName => existingName.trim().toLowerCase() === name.toLowerCase()));
   assert.equal(first.created.length, expectedNew.length);
@@ -134,6 +135,7 @@ test("initial FRS amenities are repeatable and preserve inactive names and assoc
   assert.equal(second.created.length, 0);
   assert.equal(await db.amenity.count(), before.length + 1 + expectedNew.length);
   assert.equal((await db.amenity.findUniqueOrThrow({ where: { id: existing.id } })).isActive, false);
+  assert.equal((await db.amenity.findUniqueOrThrow({ where: { id: existing.id } })).name, "  WATER SUPPLY  ");
   const choice = await db.amenity.findUniqueOrThrow({ where: { name: "Fitted kitchen" } });
   const saved = await properties.edit(...args(agent), draft.id, { amenityIds: [existing.id, choice.id] }, draft.etag);
   assert.deepEqual(new Set((await properties.read(...args(agent), draft.id)).amenityIds), new Set([existing.id, choice.id]));

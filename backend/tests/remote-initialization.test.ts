@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  remoteInitializationErrorDetails,
   remoteInitializationConfirmation,
   validateRemoteInitializationTarget,
 } from "../scripts/lib/remote-initialization.js";
@@ -19,4 +20,28 @@ test("remote initialization requires explicit authorization and a Neon pooled TL
   const target = validateRemoteInitializationTarget(pooledUrl, authorization);
   assert.equal(target.hostname, "ep-example-pooler.us-east-2.aws.neon.tech");
   assert.equal(remoteInitializationConfirmation("prime_haven", target.hostname), "INITIALIZE prime_haven ON ep-example-pooler.us-east-2.aws.neon.tech");
+});
+
+test("remote initialization diagnostics expose safe error categories and Prisma codes only", () => {
+  const error = Object.assign(new Error("postgresql://secret-password@host/db"), {
+    name: "PrismaClientKnownRequestError",
+    code: "P2028",
+    meta: { connectionString: "postgresql://secret-password@host/db" },
+  });
+
+  assert.deepEqual(remoteInitializationErrorDetails(error, 10_000), {
+    category: "PrismaClientKnownRequestError",
+    prismaCode: "P2028",
+    transactionHint: "possible-acquisition-timeout",
+  });
+  assert.deepEqual(remoteInitializationErrorDetails(error, 30_000), {
+    category: "PrismaClientKnownRequestError",
+    prismaCode: "P2028",
+    transactionHint: "possible-transaction-expiry",
+  });
+  assert.deepEqual(remoteInitializationErrorDetails(new Error("private"), 0), {
+    category: "Error",
+    prismaCode: "none",
+    transactionHint: "not-applicable",
+  });
 });
