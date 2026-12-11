@@ -37,6 +37,10 @@ Before implementation inspect the task, relevant requirements, code, dependencie
 
 Use understandable typed code, meaningful names, appropriate modules and consistent organization. Avoid unnecessary dependencies/abstractions, duplicated logic, unjustified any types, hardcoded secrets, silent failures, unrelated refactors and unexplained configuration changes. Preserve useful instructions and existing work.
 
+### Code readability and comments
+
+Keep hand-written source readable: put separate operations on separate lines, use consistent indentation, and wrap long types, objects, conditions and JSX attributes. Separate logical steps with modest blank space. Add concise comments where they explain security decisions, concurrency, provider recovery, serverless lifecycle, or non-obvious React state and cleanup. Explain the reason or constraint, not the syntax. Preserve directives, literals, JSX whitespace, execution order and behavior when formatting.
+
 Explain unfamiliar concepts, important changes and trade-offs in plain English with project examples. Help the developer understand and maintain the code; generated code is not proof of correctness. Record significant technical choices in the appropriate project document without inventing requirements.
 
 ## 4. Architecture, frontend, backend and security

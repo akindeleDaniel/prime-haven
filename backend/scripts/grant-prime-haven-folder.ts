@@ -4,11 +4,16 @@ import { Writable } from "node:stream";
 import { assignPrimeHavenFolderManager, CloudinarySetupError, confirmTargetKey, inspectPrimeHavenFolderAccess } from "./lib/prime-haven-folder-access.js";
 
 let hidden = false;
+
 let step = "checking the local terminal";
-const terminal = new Writable({ write(chunk, _encoding, callback) {
-  if (!hidden) process.stdout.write(chunk);
-  callback();
-} });
+
+const terminal = new Writable({
+  write(chunk, _encoding, callback) {
+    if (!hidden)
+      process.stdout.write(chunk);
+    callback();
+  }
+});
 
 try {
   if (!process.stdin.isTTY || !process.stdout.isTTY || process.env.CI || process.env.NODE_ENV === "production" || process.argv.length !== 2)
@@ -20,9 +25,14 @@ try {
   reader.on("SIGINT", () => cancellation.abort());
   const ask = (question: string) => reader.question(question, { signal: cancellation.signal });
   const secret = async (label: string) => {
-    process.stdout.write(label); hidden = true;
-    try { return (await ask("")).trim(); }
-    finally { hidden = false; process.stdout.write("\n"); }
+    process.stdout.write(label);
+    hidden = true;
+    try {
+      return (await ask("")).trim();
+    } finally {
+      hidden = false;
+      process.stdout.write("\n");
+    }
   };
   let admin = { key: "", secret: "" };
   try {
@@ -41,18 +51,23 @@ try {
     } else {
       step = "reading confirmation";
       const confirmation = await ask("Grant folder manager to the Prime Haven key on prime-haven and its subfolders? Type GRANT PRIME HAVEN: ");
-      if (confirmation !== "GRANT PRIME HAVEN") throw new CloudinarySetupError("Confirmation phrase did not match; no assignment was requested.");
+      if (confirmation !== "GRANT PRIME HAVEN")
+        throw new CloudinarySetupError("Confirmation phrase did not match; no assignment was requested.");
       step = "assigning and verifying folder manager";
       const outcome = await assignPrimeHavenFolderManager({ cloud, target, admin, folderId: inspection.folderId });
       process.stdout.write(outcome === "assigned" ? "Folder manager assignment verified.\n" : "Folder manager was already assigned. No change made.\n");
     }
   } finally {
-    admin.key = ""; admin.secret = ""; target.secret = ""; hidden = false; reader.close();
+    admin.key = "";
+    admin.secret = "";
+    target.secret = "";
+    hidden = false;
+    reader.close();
   }
 } catch (error) {
   const detail = error instanceof CloudinarySetupError ? error.message
     : error instanceof Error && error.name === "AbortError" ? `Cancelled while ${step}; no assignment was requested.`
-    : `Unexpected failure while ${step}; no automatic retry was made.`;
+      : `Unexpected failure while ${step}; no automatic retry was made.`;
   process.stderr.write(`Prime Haven folder setup stopped: ${detail}\n`);
   process.exitCode = 1;
 }

@@ -15,13 +15,21 @@ export function localActivationOrigin(value: string | undefined): URL {
 
 // This helper has no HTTP route. Only the guarded interactive CLI prints its result.
 export async function issueLocalAgentInvitation(db: PrismaClient, input: {
-  connection: string; origin: string; actorId: string; agentId: string; etag: string; sessionToken: string;
-}): Promise<{ link: string; expiresAt: Date }> {
+  connection: string;
+  origin: string;
+  actorId: string;
+  agentId: string;
+  etag: string;
+  sessionToken: string;
+}): Promise<{
+  link: string;
+  expiresAt: Date;
+}> {
   const origin = localActivationOrigin(input.origin);
   await confirmLocalDevelopmentDatabase(db, input.connection);
   let captured: InvitationEmail | undefined;
   const service = new AuthService(db, () => new Date(), {
-    sendInvitation: async message => {
+    sendInvitation: async (message) => {
       captured = message;
       // Terminal delivery is not email delivery. Persist FAILED via the existing service.
       throw new EmailDeliveryError(false);
@@ -29,7 +37,8 @@ export async function issueLocalAgentInvitation(db: PrismaClient, input: {
     sendPasswordReset: async () => { throw new Error("LOCAL_INVITATION_ONLY"); },
   });
   await service.resendAgentInvitation(input.actorId, input.agentId, input.etag, input.sessionToken);
-  if (!captured || !tokenPattern.test(captured.token)) throw new Error("INVITATION_NOT_ISSUED");
+  if (!captured || !tokenPattern.test(captured.token))
+    throw new Error("INVITATION_NOT_ISSUED");
   const link = new URL("/activate", origin);
   link.searchParams.set("token", captured.token);
   return { link: link.toString(), expiresAt: captured.expiresAt };

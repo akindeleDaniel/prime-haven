@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { renderEmail } from "../src/email/template.js";
 
 const directory = mkdtempSync(join(tmpdir(), "prime-haven-email-preview-"));
+
 const examples = [
   {
     file: "agent-invitation.html",
@@ -31,5 +32,8 @@ for (const example of examples) {
   const { html } = renderEmail({ ...example, footer: "Concept project: listings are fictional" });
   writeFileSync(join(directory, example.file), html, "utf8");
 }
+
 console.log(`Open these local previews in a browser: ${directory}`);
-for (const example of examples) console.log(`- ${example.file}`);
+
+for (const example of examples)
+  console.log(`- ${example.file}`);

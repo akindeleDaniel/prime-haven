@@ -10,7 +10,8 @@ export const metadata: Metadata = {
 
 export default async function StaffSignInPage({ searchParams }: PageProps<"/staff/sign-in">) {
   const params = await searchParams;
-  return <StaffAuthLayout title={<>Welcome <em>back.</em></>} intro="Sign in to continue to your private workspace." eyebrow="SECURE SIGN IN" supportingText="Access is provided by your Prime Haven administrator.">
+  return <StaffAuthLayout title={<>Welcome <em>back.</em>
+    </>} intro="Sign in to continue to your private workspace." eyebrow="SECURE SIGN IN" supportingText="Access is provided by your Prime Haven administrator.">
     <SignInForm initialMessage={params.reason === "session" ? "Your session has expired or is no longer valid. Please sign in again." : params.reason === "security-changed" ? "Account security updated. Sign in again to continue." : undefined} activated={params.reason === "activated"} />
   </StaffAuthLayout>;
 }

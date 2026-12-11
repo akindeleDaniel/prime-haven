@@ -8,11 +8,13 @@ import { ApiError } from "../http/errors.js";
 export function propertyRouter(auth: AuthService, service: PropertyService): Router {
   const router = Router();
   router.get("/agent/dashboard", requireAuthentication(auth), requireRoles("AGENT"), async (req, res) => {
-    if (req.originalUrl.includes("?")) throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
+    if (req.originalUrl.includes("?"))
+      throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
     res.json({ data: await service.dashboard(currentUser(req), bearer(req)!) });
   });
   router.get("/properties/:id/preview", requireAuthentication(auth), requireRoles("AGENT", "ADMINISTRATOR"), async (req, res) => {
-    if (req.originalUrl.includes("?")) throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
+    if (req.originalUrl.includes("?"))
+      throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
     res.setHeader("X-Robots-Tag", "noindex, nofollow");
     res.json({ data: await service.preview(currentUser(req), bearer(req)!, req.params.id) });
   });
@@ -21,14 +23,16 @@ export function propertyRouter(auth: AuthService, service: PropertyService): Rou
     response.json(await service.list(currentUser(request), bearer(request)!, new URL(request.originalUrl, "http://localhost").searchParams));
   });
   router.post("/agent/properties", async (request, response) => {
-    if (request.originalUrl.includes("?")) throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
+    if (request.originalUrl.includes("?"))
+      throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
     const property = await service.create(currentUser(request), bearer(request)!, request.body);
     response.status(201).setHeader("Location", `/api/v1/agent/properties/${property.id}`);
     response.setHeader("ETag", property.etag);
     response.json({ data: property });
   });
   router.use("/agent/properties/:id", (request, _response, next) => {
-    if (request.originalUrl.includes("?")) throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
+    if (request.originalUrl.includes("?"))
+      throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
     next();
   });
   router.get("/agent/properties/:id", async (request, response) => {
@@ -55,7 +59,8 @@ export function propertyRouter(auth: AuthService, service: PropertyService): Rou
   });
   router.patch("/agent/properties/:id/status", async (request, response) => {
     const property = await service.changeStatus(currentUser(request), bearer(request)!, request.params.id, request.body, request.get("If-Match"));
-    if ("etag" in property) response.setHeader("ETag", property.etag);
+    if ("etag" in property)
+      response.setHeader("ETag", property.etag);
     response.json({ data: property });
   });
   router.use("/admin/properties", requireAuthentication(auth), requireRoles("ADMINISTRATOR"));
@@ -63,7 +68,8 @@ export function propertyRouter(auth: AuthService, service: PropertyService): Rou
     response.json(await service.adminList(currentUser(request), bearer(request)!, new URL(request.originalUrl, "http://localhost").searchParams));
   });
   router.use("/admin/properties/:id", (request, _response, next) => {
-    if (request.originalUrl.includes("?")) throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
+    if (request.originalUrl.includes("?"))
+      throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
     next();
   });
   router.get("/admin/properties/:id", async (request, response) => {
@@ -73,18 +79,26 @@ export function propertyRouter(auth: AuthService, service: PropertyService): Rou
   });
   router.patch("/admin/properties/:id/status", async (request, response) => {
     const property = await service.changeStatus(currentUser(request), bearer(request)!, request.params.id, request.body, request.get("If-Match"), true);
-    if ("etag" in property) response.setHeader("ETag", property.etag);
+    if ("etag" in property)
+      response.setHeader("ETag", property.etag);
     response.json({ data: property });
   });
   router.patch("/admin/properties/:id/badges", async (req, res) => {
-    const data = await service.badges(currentUser(req), bearer(req)!, req.params.id, req.body, req.get("If-Match")); res.setHeader("ETag", data.etag); res.json({ data });
+    const data = await service.badges(currentUser(req), bearer(req)!, req.params.id, req.body, req.get("If-Match"));
+    res.setHeader("ETag", data.etag);
+    res.json({ data });
   });
   router.patch("/admin/properties/:id/owner", async (req, res) => {
-    const data = await service.reassign(currentUser(req), bearer(req)!, req.params.id, req.body, req.get("If-Match")); res.setHeader("ETag", data.etag); res.json({ data });
+    const data = await service.reassign(currentUser(req), bearer(req)!, req.params.id, req.body, req.get("If-Match"));
+    res.setHeader("ETag", data.etag);
+    res.json({ data });
   });
-  for (const scope of ["admin", "agent"]) router.delete("/" + scope + "/properties/:id", async (req, res) => {
-    if ((req.get("Content-Length") ?? "0") !== "0" || req.get("Transfer-Encoding")) throw new ApiError(400, "INVALID_REQUEST", "Deletion does not accept a request body.");
-    await service.remove(currentUser(req), bearer(req)!, req.params.id, req.get("If-Match"), scope === "admin"); res.status(204).end();
-  });
+  for (const scope of ["admin", "agent"])
+    router.delete("/" + scope + "/properties/:id", async (req, res) => {
+      if ((req.get("Content-Length") ?? "0") !== "0" || req.get("Transfer-Encoding"))
+        throw new ApiError(400, "INVALID_REQUEST", "Deletion does not accept a request body.");
+      await service.remove(currentUser(req), bearer(req)!, req.params.id, req.get("If-Match"), scope === "admin");
+      res.status(204).end();
+    });
   return router;
 }

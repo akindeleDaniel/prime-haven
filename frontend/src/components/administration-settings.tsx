@@ -4,11 +4,37 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { adminRequest, AdminRequestError, requestMessage, type Pagination } from "@/lib/admin-client";
 import { ToastNotice, useConfirmation } from "./portal-feedback";
 
-type SocialLink = { label: string; url: string };
-type Settings = { contactEmail: string; phone: string; whatsappNumber: string; address: string; socialLinks: SocialLink[]; featuredPropertyCount: number; updatedAt: string; etag: string };
-type Amenity = { id: string; name: string; isActive: boolean; updatedAt: string; etag: string };
-type AmenityPage = { data: Amenity[]; pagination: Pagination };
+type SocialLink = {
+  label: string;
+  url: string;
+};
+
+type Settings = {
+  contactEmail: string;
+  phone: string;
+  whatsappNumber: string;
+  address: string;
+  socialLinks: SocialLink[];
+  featuredPropertyCount: number;
+  updatedAt: string;
+  etag: string;
+};
+
+type Amenity = {
+  id: string;
+  name: string;
+  isActive: boolean;
+  updatedAt: string;
+  etag: string;
+};
+
+type AmenityPage = {
+  data: Amenity[];
+  pagination: Pagination;
+};
+
 const phone = /^\+[1-9]\d{7,14}$/;
+
 const settingsMessage = (error: unknown) => error instanceof AdminRequestError && error.status === 412
   ? "This record changed. Reload the latest version before trying again." : requestMessage(error);
 
@@ -32,85 +58,334 @@ export function AdministrationSettings() {
   const [amenityRevision, setAmenityRevision] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    adminRequest<{ data: Settings }>("/api/v1/admin/settings", undefined, controller.signal).then(({ payload, etag }) => {
-      if (controller.signal.aborted) return;
+    adminRequest<{
+      data: Settings;
+    }>("/api/v1/admin/settings", undefined, controller.signal).then(({ payload, etag }) => {
+      if (controller.signal.aborted)
+        return;
       const data = { ...payload.data, etag: etag ?? payload.data.etag };
-      setSettings(data); setForm({ contactEmail: data.contactEmail, phone: data.phone, whatsappNumber: data.whatsappNumber, address: data.address, socialLinks: data.socialLinks, featuredPropertyCount: data.featuredPropertyCount });
-      setSettingsError(""); setFieldErrors({});
-    }).catch(caught => { if (!controller.signal.aborted) setSettingsError(settingsMessage(caught)); });
+      setSettings(data);
+      setForm({ contactEmail: data.contactEmail, phone: data.phone, whatsappNumber: data.whatsappNumber, address: data.address, socialLinks: data.socialLinks, featuredPropertyCount: data.featuredPropertyCount });
+      setSettingsError("");
+      setFieldErrors({});
+    }).catch(caught => {
+      if (!controller.signal.aborted)
+        setSettingsError(settingsMessage(caught));
+    });
     return () => controller.abort();
   }, [settingsRevision]);
   useEffect(() => {
     const controller = new AbortController();
     const query = new URLSearchParams({ page: String(amenityPage), pageSize: "20" });
-    if (amenityFilter !== "all") query.set("isActive", amenityFilter);
+    if (amenityFilter !== "all")
+      query.set("isActive", amenityFilter);
     adminRequest<AmenityPage>(`/api/v1/admin/amenities?${query}`, undefined, controller.signal).then(({ payload }) => {
-      if (!controller.signal.aborted) { setAmenityResult(payload); setAmenityError(""); }
-    }).catch(caught => { if (!controller.signal.aborted) setAmenityError(settingsMessage(caught)); });
+      if (!controller.signal.aborted) {
+        setAmenityResult(payload);
+        setAmenityError("");
+      }
+    }).catch(caught => {
+      if (!controller.signal.aborted)
+        setAmenityError(settingsMessage(caught));
+    });
     return () => controller.abort();
   }, [amenityPage, amenityFilter, amenityRevision]);
   function updateForm<K extends keyof typeof form>(key: K, value: (typeof form)[K]) { setForm(previous => ({ ...previous, [key]: value })); setFieldErrors(previous => ({ ...previous, [key]: "" })); }
   function social(index: number, key: keyof SocialLink, value: string) { updateForm("socialLinks", form.socialLinks.map((item, i) => i === index ? { ...item, [key]: value } : item)); }
   async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (!settings || busy.current) return;
+    event.preventDefault();
+    if (!settings || busy.current)
+      return;
     const errors: Record<string, string> = {};
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contactEmail)) errors.contactEmail = "Enter a valid email address.";
-    if (!phone.test(form.phone)) errors.phone = "Use international format, for example +2348012345678.";
-    if (!phone.test(form.whatsappNumber)) errors.whatsappNumber = "Use international format, for example +2348012345678.";
-    if (!form.address.trim() || form.address.length > 300) errors.address = "Enter an address of 1–300 characters.";
-    if (!Number.isInteger(form.featuredPropertyCount) || form.featuredPropertyCount < 0 || form.featuredPropertyCount > 6) errors.featuredPropertyCount = "Choose a number from 0 to 6.";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contactEmail))
+      errors.contactEmail = "Enter a valid email address.";
+    if (!phone.test(form.phone))
+      errors.phone = "Use international format, for example +2348012345678.";
+    if (!phone.test(form.whatsappNumber))
+      errors.whatsappNumber = "Use international format, for example +2348012345678.";
+    if (!form.address.trim() || form.address.length > 300)
+      errors.address = "Enter an address of 1–300 characters.";
+    if (!Number.isInteger(form.featuredPropertyCount) || form.featuredPropertyCount < 0 || form.featuredPropertyCount > 6)
+      errors.featuredPropertyCount = "Choose a number from 0 to 6.";
     for (const [index, link] of form.socialLinks.entries()) {
-      if (!link.label.trim() || link.label.length > 40) errors[`socialLinks.${index}.label`] = "Enter a label of 1–40 characters.";
-      try { const url = new URL(link.url); if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) throw new Error(); }
-      catch { errors[`socialLinks.${index}.url`] = "Enter a valid public HTTP or HTTPS URL."; }
+      if (!link.label.trim() || link.label.length > 40)
+        errors[`socialLinks.${index}.label`] = "Enter a label of 1–40 characters.";
+      try {
+        const url = new URL(link.url);
+        if (!["https:", "http:"].includes(url.protocol) || url.username || url.password)
+          throw new Error();
+      } catch {
+        errors[`socialLinks.${index}.url`] = "Enter a valid public HTTP or HTTPS URL.";
+      }
     }
-    if (new Set(form.socialLinks.map(item => item.label.trim().toLowerCase())).size !== form.socialLinks.length) errors.socialLinks = "Social link labels must be unique.";
-    setFieldErrors(errors); if (Object.keys(errors).length) return;
-    busy.current = true; setPending(true); setSettingsError("");
+    if (new Set(form.socialLinks.map(item => item.label.trim().toLowerCase())).size !== form.socialLinks.length)
+      errors.socialLinks = "Social link labels must be unique.";
+    setFieldErrors(errors);
+    if (Object.keys(errors).length)
+      return;
+    busy.current = true;
+    setPending(true);
+    setSettingsError("");
     try {
-      const { payload, etag } = await adminRequest<{ data: Settings }>("/api/v1/admin/settings", { method: "PATCH", body: { ...form, socialLinks: form.socialLinks.map(item => ({ label: item.label.trim(), url: item.url.trim() })) }, etag: settings.etag });
+      const { payload, etag } = await adminRequest<{
+        data: Settings;
+      }>("/api/v1/admin/settings", { method: "PATCH", body: { ...form, socialLinks: form.socialLinks.map(item => ({ label: item.label.trim(), url: item.url.trim() })) }, etag: settings.etag });
       const data = { ...payload.data, etag: etag ?? payload.data.etag };
-      setSettings(data); setForm({ contactEmail: data.contactEmail, phone: data.phone, whatsappNumber: data.whatsappNumber, address: data.address, socialLinks: data.socialLinks, featuredPropertyCount: data.featuredPropertyCount });
+      setSettings(data);
+      setForm({ contactEmail: data.contactEmail, phone: data.phone, whatsappNumber: data.whatsappNumber, address: data.address, socialLinks: data.socialLinks, featuredPropertyCount: data.featuredPropertyCount });
       setNotice("Settings saved. The homepage and Contact page use the updated values.");
     } catch (caught) {
       setSettingsError(settingsMessage(caught));
-      if (caught instanceof AdminRequestError) setFieldErrors(Object.fromEntries(caught.fields.map(item => [item.path, item.message])));
-    } finally { busy.current = false; setPending(false); }
+      if (caught instanceof AdminRequestError)
+        setFieldErrors(Object.fromEntries(caught.fields.map(item => [item.path, item.message])));
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
   }
   async function createAmenity(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const name = newAmenity.trim(); if (!name || name.length > 120 || busy.current) return;
-    busy.current = true; setPending(true); setAmenityError("");
-    try { await adminRequest("/api/v1/admin/amenities", { method: "POST", body: { name } }); setNewAmenity(""); setNotice("Amenity added."); setAmenityRevision(value => value + 1); }
-    catch (caught) { setAmenityError(settingsMessage(caught)); }
-    finally { busy.current = false; setPending(false); }
+    event.preventDefault();
+    const name = newAmenity.trim();
+    if (!name || name.length > 120 || busy.current)
+      return;
+    busy.current = true;
+    setPending(true);
+    setAmenityError("");
+    try {
+      await adminRequest("/api/v1/admin/amenities", { method: "POST", body: { name } });
+      setNewAmenity("");
+      setNotice("Amenity added.");
+      setAmenityRevision(value => value + 1);
+    } catch (caught) {
+      setAmenityError(settingsMessage(caught));
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
   }
-  async function changeAmenity(item: Amenity, body: { name?: string; isActive?: boolean }) {
-    if (busy.current) return;
-    if ("isActive" in body && !await confirmation.ask(body.isActive ? "Reactivate amenity?" : "Deactivate amenity?",
-      body.isActive ? "This option will be available for new property selections again." : "Existing property associations will be preserved. The option will be hidden from new selections.", body.isActive ? "Reactivate" : "Deactivate")) return;
-    busy.current = true; setPending(true); setAmenityError("");
-    try { await adminRequest(`/api/v1/admin/amenities/${item.id}`, { method: "PATCH", body, etag: item.etag });
-      setEditing(null); setNotice("Amenity updated. Existing property associations were preserved."); setAmenityRevision(value => value + 1); }
-    catch (caught) { setAmenityError(settingsMessage(caught)); }
-    finally { busy.current = false; setPending(false); }
+  async function changeAmenity(item: Amenity, body: {
+    name?: string;
+    isActive?: boolean;
+  }) {
+    if (busy.current)
+      return;
+    if ("isActive" in body && !await confirmation.ask(body.isActive ? "Reactivate amenity?" : "Deactivate amenity?", body.isActive ? "This option will be available for new property selections again." : "Existing property associations will be preserved. The option will be hidden from new selections.", body.isActive ? "Reactivate" : "Deactivate"))
+      return;
+    busy.current = true;
+    setPending(true);
+    setAmenityError("");
+    try {
+      await adminRequest(`/api/v1/admin/amenities/${item.id}`, { method: "PATCH", body, etag: item.etag });
+      setEditing(null);
+      setNotice("Amenity updated. Existing property associations were preserved.");
+      setAmenityRevision(value => value + 1);
+    } catch (caught) {
+      setAmenityError(settingsMessage(caught));
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
   }
-  return <>{confirmation.element}<ToastNotice message={notice} onDismiss={() => setNotice("")} />
-    <div className="admin-page-heading"><div><p className="admin-eyebrow">PUBLIC INFORMATION</p><h1>Settings</h1><p>Manage homepage featured properties, agency contact details and amenities.</p></div></div>
-    <div className="staff-settings-grid"><section className="admin-card"><h2>Website settings</h2><p>Contact details appear on the public Contact page. The featured count controls how many selected properties appear on the homepage. Branding and the concept notice are fixed.</p>
-      {settingsError && <p className="admin-alert error" role="alert">{settingsError}</p>}
+  return <>
+    {confirmation.element}
+    <ToastNotice message={notice} onDismiss={() => setNotice("")} />
+    <div className="admin-page-heading">
+      <div>
+        <p className="admin-eyebrow">PUBLIC INFORMATION</p>
+        <h1>Settings</h1>
+        <p>Manage homepage featured properties, agency contact details and amenities.</p>
+      </div>
+    </div>
+    <div className="staff-settings-grid">
+      <section className="admin-card">
+        <h2>Website settings</h2>
+        <p>Contact details appear on the public Contact page. The featured count controls how many selected properties appear on the homepage. Branding and the concept notice are fixed.</p>
+      {settingsError && <p className="admin-alert error" role="alert">
+          {settingsError}
+        </p>}
       {!settings ? <button className="admin-button secondary" type="button" onClick={() => setSettingsRevision(value => value + 1)}>Retry loading</button> : <form className="admin-form staff-form" onSubmit={event => void save(event)}>
-        {([ ["contactEmail", "Contact email", "email"], ["phone", "Agency phone", "tel"], ["whatsappNumber", "WhatsApp number", "tel"] ] as const).map(([key, label, type]) => <div className="admin-field" key={key}><label htmlFor={`settings-${key}`}>{label}</label><input id={`settings-${key}`} type={type} required maxLength={key === "contactEmail" ? 254 : 16} value={form[key]} aria-invalid={!!fieldErrors[key]} onChange={event => updateForm(key, event.target.value)} />{fieldErrors[key] && <small className="admin-field-error">{fieldErrors[key]}</small>}</div>)}
-        <div className="admin-field"><label htmlFor="settings-address">Agency address</label><textarea id="settings-address" required maxLength={300} value={form.address} aria-invalid={!!fieldErrors.address} onChange={event => updateForm("address", event.target.value)} />{fieldErrors.address && <small className="admin-field-error">{fieldErrors.address}</small>}</div>
-        <div className="admin-field"><label htmlFor="settings-featured-count">Featured properties on homepage</label><select id="settings-featured-count" value={form.featuredPropertyCount} aria-invalid={!!fieldErrors.featuredPropertyCount} onChange={event => updateForm("featuredPropertyCount", Number(event.target.value))}>{Array.from({ length: 7 }, (_, count) => <option key={count} value={count}>{count}</option>)}</select><small>Choose 0 to hide the featured collection. Up to six selected properties can appear.</small>{fieldErrors.featuredPropertyCount && <small className="admin-field-error">{fieldErrors.featuredPropertyCount}</small>}</div>
-        <fieldset className="staff-social-links"><legend>Social links</legend>{fieldErrors.socialLinks && <p className="admin-field-error">{fieldErrors.socialLinks}</p>}{form.socialLinks.map((link, index) => <div className="staff-social-row" key={index}><div className="admin-field"><label htmlFor={`social-label-${index}`}>Label</label><input id={`social-label-${index}`} maxLength={40} value={link.label} onChange={event => social(index, "label", event.target.value)} />{fieldErrors[`socialLinks.${index}.label`] && <small className="admin-field-error">{fieldErrors[`socialLinks.${index}.label`]}</small>}</div><div className="admin-field"><label htmlFor={`social-url-${index}`}>URL</label><input id={`social-url-${index}`} type="url" maxLength={2048} value={link.url} onChange={event => social(index, "url", event.target.value)} />{fieldErrors[`socialLinks.${index}.url`] && <small className="admin-field-error">{fieldErrors[`socialLinks.${index}.url`]}</small>}</div><button className="admin-button secondary" type="button" disabled={pending} onClick={() => updateForm("socialLinks", form.socialLinks.filter((_, i) => i !== index))}>Remove</button></div>)}
-          <button className="admin-button secondary" type="button" disabled={pending || form.socialLinks.length >= 10} onClick={() => updateForm("socialLinks", [...form.socialLinks, { label: "", url: "" }])}>Add social link</button></fieldset>
-        <div className="admin-actions"><button className="admin-button" type="submit" disabled={pending}>{pending ? "Saving…" : "Save settings"}</button><button className="admin-button secondary" type="button" disabled={pending} onClick={() => setSettingsRevision(value => value + 1)}>Reload latest</button></div></form>}
-    </section><section className="admin-card"><h2>Amenities</h2><p>Inactive amenities remain attached to existing properties. Reactivation restores the existing entry.</p>
-      <form className="staff-amenity-create" onSubmit={event => void createAmenity(event)}><div className="admin-field"><label htmlFor="new-amenity">New amenity</label><input id="new-amenity" value={newAmenity} maxLength={120} onChange={event => setNewAmenity(event.target.value)} /></div><button className="admin-button" disabled={pending || !newAmenity.trim()} type="submit">Add</button></form>
-      <div className="admin-field"><label htmlFor="amenity-filter">Show</label><select id="amenity-filter" value={amenityFilter} onChange={event => { setAmenityFilter(event.target.value); setAmenityPage(1); setAmenityResult(null); }}><option value="all">All amenities</option><option value="true">Active</option><option value="false">Inactive</option></select></div>
-      {amenityError && <p className="admin-alert error" role="alert">{amenityError}</p>}
-      {!amenityResult ? <p role="status">Loading amenities…</p> : amenityResult.data.length ? <><ul className="staff-amenity-list">{amenityResult.data.map(item => <li key={item.id}><div><strong>{item.name}</strong><small>{item.isActive ? "Active" : "Inactive"}</small></div>{editing === item.id ? <form onSubmit={event => { event.preventDefault(); if (editingName.trim() && editingName.trim() !== item.name) void changeAmenity(item, { name: editingName.trim() }); }}><input aria-label={`New name for ${item.name}`} value={editingName} maxLength={120} onChange={event => setEditingName(event.target.value)} /><button className="admin-button" type="submit" disabled={pending || !editingName.trim() || editingName.trim() === item.name}>Save</button><button className="admin-button secondary" type="button" onClick={() => setEditing(null)}>Cancel</button></form> : <div className="agent-row-actions"><button className="admin-button secondary" type="button" disabled={pending} onClick={() => { setEditing(item.id); setEditingName(item.name); }}>Rename</button><button className="admin-button secondary" type="button" disabled={pending} onClick={() => void changeAmenity(item, { isActive: !item.isActive })}>{item.isActive ? "Deactivate" : "Reactivate"}</button></div>}</li>)}</ul>
-        <nav className="admin-pagination" aria-label="Amenity pages"><span>Page {amenityResult.pagination.page} of {Math.max(1, amenityResult.pagination.totalPages)}</span><div><button className="admin-button secondary" type="button" disabled={amenityPage <= 1} onClick={() => { setAmenityPage(page => page - 1); setAmenityResult(null); }}>Previous</button><button className="admin-button secondary" type="button" disabled={amenityPage >= amenityResult.pagination.totalPages} onClick={() => { setAmenityPage(page => page + 1); setAmenityResult(null); }}>Next</button></div></nav></> : <p>No amenities match this filter.</p>}
-    </section></div>
+        {([["contactEmail", "Contact email", "email"], ["phone", "Agency phone", "tel"], ["whatsappNumber", "WhatsApp number", "tel"]] as const).map(([key, label, type]) => <div className="admin-field" key={key}>
+            <label htmlFor={`settings-${key}`}>
+              {label}
+            </label>
+            <input
+          id={`settings-${key}`}
+          type={type}
+          required
+          maxLength={key === "contactEmail" ? 254 : 16}
+          value={form[key]}
+          aria-invalid={!!fieldErrors[key]}
+          onChange={event => updateForm(key, event.target.value)}
+         />
+            {fieldErrors[key] && <small className="admin-field-error">
+              {fieldErrors[key]}
+            </small>}
+          </div>)}
+        <div className="admin-field">
+            <label htmlFor="settings-address">Agency address</label>
+            <textarea
+          id="settings-address"
+          required
+          maxLength={300}
+          value={form.address}
+          aria-invalid={!!fieldErrors.address}
+          onChange={event => updateForm("address", event.target.value)}
+         />
+            {fieldErrors.address && <small className="admin-field-error">
+              {fieldErrors.address}
+            </small>}
+          </div>
+        <div className="admin-field">
+            <label htmlFor="settings-featured-count">Featured properties on homepage</label>
+            <select
+          id="settings-featured-count"
+          value={form.featuredPropertyCount}
+          aria-invalid={!!fieldErrors.featuredPropertyCount}
+          onChange={event => updateForm("featuredPropertyCount", Number(event.target.value))}
+        >
+              {Array.from({ length: 7 }, (_, count) => <option key={count} value={count}>
+                {count}
+              </option>)}
+            </select>
+            <small>Choose 0 to hide the featured collection. Up to six selected properties can appear.</small>
+            {fieldErrors.featuredPropertyCount && <small className="admin-field-error">
+              {fieldErrors.featuredPropertyCount}
+            </small>}
+          </div>
+        <fieldset className="staff-social-links">
+            <legend>Social links</legend>
+            {fieldErrors.socialLinks && <p className="admin-field-error">
+              {fieldErrors.socialLinks}
+            </p>}
+            {form.socialLinks.map((link, index) => <div className="staff-social-row" key={index}>
+              <div className="admin-field">
+                <label htmlFor={`social-label-${index}`}>Label</label>
+                <input id={`social-label-${index}`} maxLength={40} value={link.label} onChange={event => social(index, "label", event.target.value)} />
+                {fieldErrors[`socialLinks.${index}.label`] && <small className="admin-field-error">
+                  {fieldErrors[`socialLinks.${index}.label`]}
+                </small>}
+              </div>
+              <div className="admin-field">
+                <label htmlFor={`social-url-${index}`}>URL</label>
+                <input
+          id={`social-url-${index}`}
+          type="url"
+          maxLength={2048}
+          value={link.url}
+          onChange={event => social(index, "url", event.target.value)}
+         />
+                {fieldErrors[`socialLinks.${index}.url`] && <small className="admin-field-error">
+                  {fieldErrors[`socialLinks.${index}.url`]}
+                </small>}
+              </div>
+              <button
+          className="admin-button secondary"
+          type="button"
+          disabled={pending}
+          onClick={() => updateForm("socialLinks", form.socialLinks.filter((_, i) => i !== index))}
+        >Remove</button>
+            </div>)}
+          <button
+            className="admin-button secondary"
+            type="button"
+            disabled={pending || form.socialLinks.length >= 10}
+            onClick={() => updateForm("socialLinks", [...form.socialLinks, { label: "", url: "" }])}
+          >Add social link</button>
+          </fieldset>
+        <div className="admin-actions">
+            <button className="admin-button" type="submit" disabled={pending}>
+              {pending ? "Saving…" : "Save settings"}
+            </button>
+            <button className="admin-button secondary" type="button" disabled={pending} onClick={() => setSettingsRevision(value => value + 1)}>Reload latest</button>
+          </div>
+        </form>}
+    </section>
+      <section className="admin-card">
+        <h2>Amenities</h2>
+        <p>Inactive amenities remain attached to existing properties. Reactivation restores the existing entry.</p>
+        <form className="staff-amenity-create" onSubmit={event => void createAmenity(event)}>
+          <div className="admin-field">
+            <label htmlFor="new-amenity">New amenity</label>
+            <input id="new-amenity" value={newAmenity} maxLength={120} onChange={event => setNewAmenity(event.target.value)} />
+          </div>
+          <button className="admin-button" disabled={pending || !newAmenity.trim()} type="submit">Add</button>
+        </form>
+        <div className="admin-field">
+          <label htmlFor="amenity-filter">Show</label>
+          <select
+          id="amenity-filter"
+          value={amenityFilter}
+          onChange={event => { setAmenityFilter(event.target.value); setAmenityPage(1); setAmenityResult(null); }}
+        >
+            <option value="all">All amenities</option>
+            <option value="true">Active</option>
+            <option value="false">Inactive</option>
+          </select>
+        </div>
+        {amenityError && <p className="admin-alert error" role="alert">
+          {amenityError}
+        </p>}
+        {!amenityResult ? <p role="status">Loading amenities…</p> : amenityResult.data.length ? <>
+          <ul className="staff-amenity-list">
+            {amenityResult.data.map(item => <li key={item.id}>
+              <div>
+                <strong>
+                  {item.name}
+                </strong>
+                <small>
+                  {item.isActive ? "Active" : "Inactive"}
+                </small>
+              </div>
+              {editing === item.id ? <form onSubmit={event => {
+          event.preventDefault(); if (editingName.trim() && editingName.trim() !== item.name)
+            void changeAmenity(item, { name: editingName.trim() });
+        }}>
+                <input
+          aria-label={`New name for ${item.name}`}
+          value={editingName}
+          maxLength={120}
+          onChange={event => setEditingName(event.target.value)}
+         />
+                <button className="admin-button" type="submit" disabled={pending || !editingName.trim() || editingName.trim() === item.name}>Save</button>
+                <button className="admin-button secondary" type="button" onClick={() => setEditing(null)}>Cancel</button>
+              </form> : <div className="agent-row-actions">
+                <button
+          className="admin-button secondary"
+          type="button"
+          disabled={pending}
+          onClick={() => { setEditing(item.id); setEditingName(item.name); }}
+        >Rename</button>
+                <button
+          className="admin-button secondary"
+          type="button"
+          disabled={pending}
+          onClick={() => void changeAmenity(item, { isActive: !item.isActive })}
+        >
+                  {item.isActive ? "Deactivate" : "Reactivate"}
+                </button>
+              </div>}
+            </li>)}
+          </ul>
+          <nav className="admin-pagination" aria-label="Amenity pages">
+            <span>Page {amenityResult.pagination.page} of {Math.max(1, amenityResult.pagination.totalPages)}
+            </span>
+            <div>
+              <button
+            className="admin-button secondary"
+            type="button"
+            disabled={amenityPage <= 1}
+            onClick={() => { setAmenityPage(page => page - 1); setAmenityResult(null); }}
+          >Previous</button>
+              <button
+            className="admin-button secondary"
+            type="button"
+            disabled={amenityPage >= amenityResult.pagination.totalPages}
+            onClick={() => { setAmenityPage(page => page + 1); setAmenityResult(null); }}
+          >Next</button>
+            </div>
+          </nav>
+        </> : <p>No amenities match this filter.</p>}
+      </section>
+    </div>
   </>;
 }

@@ -12,8 +12,10 @@ export type RateLimitFactory = (limit?: number, windowMs?: number) => RequestHan
 
 export function bearer(request: Request): string | undefined {
   const value = request.get("Authorization");
-  if (!value) return undefined;
-  if (!/^Bearer [A-Za-z0-9_-]{43}$/.test(value)) throw new ApiError(401, "UNAUTHENTICATED", "Sign in is required.");
+  if (!value)
+    return undefined;
+  if (!/^Bearer [A-Za-z0-9_-]{43}$/.test(value))
+    throw new ApiError(401, "UNAUTHENTICATED", "Sign in is required.");
   return value.slice(7);
 }
 
@@ -23,12 +25,15 @@ export function trustedTransport(config: Pick<Environment, "appOrigin" | "bffSha
     response.setHeader("Vary", "Cookie");
     const supplied = Buffer.from(request.get("X-BFF-Key") ?? "");
     const expected = Buffer.from(config.bffSharedSecret);
-    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw new ApiError(403, "FORBIDDEN", "Trusted server transport is required.");
+    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected))
+      throw new ApiError(403, "FORBIDDEN", "Trusted server transport is required.");
     if (request.method !== "GET" && request.method !== "HEAD") {
-      if (request.get("Origin") !== config.appOrigin || request.get("X-Prime-Haven-CSRF") !== "1") throw new ApiError(403, "CSRF_REJECTED", "Request origin could not be verified.");
+      if (request.get("Origin") !== config.appOrigin || request.get("X-Prime-Haven-CSRF") !== "1")
+        throw new ApiError(403, "CSRF_REJECTED", "Request origin could not be verified.");
       const profileUpload = request.method === "PUT" && request.path === "/me/photo";
       const imageUpload = request.method === "PUT" && /^\/properties\/[0-9a-f-]{36}\/uploads\/[0-9a-f-]{36}\/content$/i.test(request.path);
-      if ((imageUpload || profileUpload) && request.get("Content-Encoding") && request.get("Content-Encoding") !== "identity") throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Compressed image requests are not supported.");
+      if ((imageUpload || profileUpload) && request.get("Content-Encoding") && request.get("Content-Encoding") !== "identity")
+        throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Compressed image requests are not supported.");
       const propertyDeletion = request.method === "DELETE" && /^\/(admin|agent)\/properties\/[0-9a-f-]{36}$/i.test(request.path);
       if (!propertyDeletion && (profileUpload ? !request.is("multipart/form-data") : imageUpload ? !["image/jpeg", "image/png", "image/webp"].some(type => request.is(type)) : !request.is("application/json"))) {
         throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", imageUpload ? "Use JPEG, PNG or WebP image bytes." : "Use application/json.");
@@ -38,7 +43,10 @@ export function trustedTransport(config: Pick<Environment, "appOrigin" | "bffSha
   };
 }
 
-type AuthenticatedRequest = Request & { authenticatedUser?: CurrentUser };
+type AuthenticatedRequest = Request & {
+  authenticatedUser?: CurrentUser;
+};
+
 export function requireAuthentication(service: AuthService): RequestHandler {
   return async (request: AuthenticatedRequest, _response, next) => {
     request.authenticatedUser = await service.authenticate(bearer(request));
@@ -48,46 +56,57 @@ export function requireAuthentication(service: AuthService): RequestHandler {
 
 export function currentUser(request: Request): CurrentUser {
   const user = (request as AuthenticatedRequest).authenticatedUser;
-  if (!user) throw new ApiError(401, "UNAUTHENTICATED", "Sign in is required.");
+  if (!user)
+    throw new ApiError(401, "UNAUTHENTICATED", "Sign in is required.");
   return user;
 }
 
 export function requireRoles(...roles: UserRole[]): RequestHandler {
   return (request, _response, next) => {
-    if (!roles.includes(currentUser(request).role)) throw new ApiError(403, "FORBIDDEN", "This role cannot perform the operation.");
+    if (!roles.includes(currentUser(request).role))
+      throw new ApiError(403, "FORBIDDEN", "This role cannot perform the operation.");
     next();
   };
 }
 
 function clientAddress(request: Request): string {
+  // The BFF supplies the platform-verified address; public forwarding headers are not identities.
   const forwarded = request.get("X-Rate-Limit-Client-IP");
   if (forwarded !== undefined) {
     const address = forwarded.trim();
-    if (isIP(address)) return address.toLowerCase();
+    if (isIP(address))
+      return address.toLowerCase();
     throw new ApiError(503, "RATE_LIMIT_UNAVAILABLE", "This service is temporarily unavailable.");
   }
   if (process.env.VERCEL === "1" || process.env.NODE_ENV === "production")
     throw new ApiError(503, "RATE_LIMIT_UNAVAILABLE", "This service is temporarily unavailable.");
   const address = request.socket.remoteAddress;
-  if (address && isIP(address)) return address.toLowerCase();
+  if (address && isIP(address))
+    return address.toLowerCase();
   throw new ApiError(503, "RATE_LIMIT_UNAVAILABLE", "This service is temporarily unavailable.");
 }
 
-export function loginRateLimit(limit = 30, windowMs = 60_000, db: PrismaClient = prisma,
-  identitySecret = process.env.BFF_SHARED_SECRET): RequestHandler {
+export function loginRateLimit(limit = 30, windowMs = 60_000, db: PrismaClient = prisma, identitySecret = process.env.BFF_SHARED_SECRET): RequestHandler {
   if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(windowMs) || windowMs < 1 || windowMs > 2_147_483_647)
     throw new Error("Invalid rate limit policy.");
-  if (!identitySecret) throw new Error("BFF_SHARED_SECRET is required for rate-limit identities.");
-
+  if (!identitySecret)
+    throw new Error("BFF_SHARED_SECRET is required for rate-limit identities.");
   return async (request, response, next) => {
     const route = request.route?.path;
     if (typeof route !== "string" || !route || route.length > 200)
       throw new ApiError(503, "RATE_LIMIT_UNAVAILABLE", "This service is temporarily unavailable.");
     const scope = `${request.method}:${request.baseUrl}${route}`;
     const bucketKey = createHmac("sha256", identitySecret).update(`rate-limit:v1:${scope}:${clientAddress(request)}`).digest("hex");
-    let rows: { count: bigint; retryAfter: number }[];
+    let rows: {
+      count: bigint;
+      retryAfter: number;
+    }[];
     try {
-      rows = await db.$queryRaw<{ count: bigint; retryAfter: number }[]>`
+      // A single statement increments or resets the bucket atomically across function instances.
+      rows = await db.$queryRaw<{
+        count: bigint;
+        retryAfter: number;
+      }[]> `
         WITH "clock" AS MATERIALIZED (
           SELECT clock_timestamp() AS "now"
         ),

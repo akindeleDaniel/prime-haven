@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 
 const display = localFont({ src: "./fonts/cormorant-garamond-latin.woff2", variable: "--font-display", weight: "400 700", display: "swap" });
+
 const body = localFont({ src: "./fonts/manrope-latin.woff2", variable: "--font-body", weight: "400 800", display: "swap" });
 
 export const metadata: Metadata = {
@@ -29,11 +30,9 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
-  return (
-    <html lang="en" className={`h-full antialiased ${display.variable} ${body.variable}`}>
-      <body className="min-h-full flex flex-col">
-        {children}
-      </body>
-    </html>
-  );
+  return (<html lang="en" className={`h-full antialiased ${display.variable} ${body.variable}`}>
+    <body className="min-h-full flex flex-col">
+      {children}
+    </body>
+  </html>);
 }

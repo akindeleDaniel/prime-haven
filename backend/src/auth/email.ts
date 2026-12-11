@@ -9,21 +9,37 @@ export interface InvitationEmail {
   token: string;
   expiresAt: Date;
 }
+
 export interface InvitationMailer {
   sendInvitation(message: InvitationEmail): Promise<void>;
   sendPasswordReset(message: InvitationEmail): Promise<void>;
-  sendOtp?(message: { recipientName: string; recipientEmail: string; code: string; challengeId: string; purpose: "LOGIN" | "SETTING" }): Promise<void>;
+  sendOtp?(message: {
+    recipientName: string;
+    recipientEmail: string;
+    code: string;
+    challengeId: string;
+    purpose: "LOGIN" | "SETTING";
+  }): Promise<void>;
 }
+
 export class EmailDeliveryError extends Error {
   constructor(public uncertain: boolean) { super("Email delivery could not be confirmed."); }
 }
+
 export async function sendTransactionalEmail(message: {
-  recipientEmail: string; recipientName: string; subject: string; html: string; text: string; idempotencyKey: string;
+  recipientEmail: string;
+  recipientName: string;
+  subject: string;
+  html: string;
+  text: string;
+  idempotencyKey: string;
 }): Promise<void> {
-  if (!emailDeliveryEnabled()) throw new EmailDeliveryError(false);
+  if (!emailDeliveryEnabled())
+    throw new EmailDeliveryError(false);
   const apiKey = process.env.RESEND_API_KEY;
   const fromEmail = process.env.RESEND_FROM_EMAIL;
-  if (!apiKey || !fromEmail) throw new EmailDeliveryError(false);
+  if (!apiKey || !fromEmail)
+    throw new EmailDeliveryError(false);
   const fromName = process.env.RESEND_FROM_NAME ?? "Prime Haven Properties";
   const signal = AbortSignal.timeout(10_000);
   try {
@@ -37,26 +53,43 @@ export async function sendTransactionalEmail(message: {
         : ["validation_error", "invalid_api_key", "invalid_idempotency_key", "invalid_idempotent_request"].includes(error.name);
       throw new EmailDeliveryError(!definitive);
     }
-    if (!data?.id) throw new EmailDeliveryError(true);
+    if (!data?.id)
+      throw new EmailDeliveryError(true);
   } catch (error) {
-    if (error instanceof EmailDeliveryError) throw error;
+    if (error instanceof EmailDeliveryError)
+      throw error;
     throw new EmailDeliveryError(true);
   }
 }
+
 export class ResendInvitationMailer implements InvitationMailer {
-  async sendOtp(message: { recipientName: string; recipientEmail: string; code: string; challengeId: string; purpose: "LOGIN" | "SETTING" }): Promise<void> {
-    const content = renderEmail({ eyebrow: "Account security", title: "Your verification code",
+  async sendOtp(message: {
+    recipientName: string;
+    recipientEmail: string;
+    code: string;
+    challengeId: string;
+    purpose: "LOGIN" | "SETTING";
+  }): Promise<void> {
+    const content = renderEmail({
+      eyebrow: "Account security", title: "Your verification code",
       paragraphs: [`Hello ${message.recipientName},`, `Your Prime Haven verification code is ${message.code}.`,
-        "It expires in five minutes. If you did not request it, you can ignore this email."], footer: "Concept project: listings are fictional" });
-    await sendTransactionalEmail({ recipientEmail: message.recipientEmail, recipientName: message.recipientName,
+        "It expires in five minutes. If you did not request it, you can ignore this email."], footer: "Concept project: listings are fictional"
+    });
+    await sendTransactionalEmail({
+      recipientEmail: message.recipientEmail, recipientName: message.recipientName,
       subject: "Your Prime Haven verification code", ...content,
-      idempotencyKey: `otp/${message.challengeId}/${randomUUID()}` });
+      idempotencyKey: `otp/${message.challengeId}/${randomUUID()}`
+    });
   }
+
   async sendInvitation(message: InvitationEmail): Promise<void> { await this.sendAccountEmail(message, false); }
+
   async sendPasswordReset(message: InvitationEmail): Promise<void> { await this.sendAccountEmail(message, true); }
+
   private async sendAccountEmail(message: InvitationEmail, reset: boolean): Promise<void> {
     const appOrigin = process.env.APP_ORIGIN;
-    if (!appOrigin) throw new Error("Account email is not configured.");
+    if (!appOrigin)
+      throw new Error("Account email is not configured.");
     const origin = new URL(appOrigin);
     if (origin.href !== `${origin.origin}/` || (origin.protocol !== "https:" &&
       !(origin.protocol === "http:" && process.env.AUTH_ALLOW_LOCAL_HTTP === "true" && ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname)))) {
@@ -69,11 +102,15 @@ export class ResendInvitationMailer implements InvitationMailer {
     const paragraphs = [`Hello ${message.recipientName},`, reset
       ? "We received a request to reset your Prime Haven password. If this was you, use the link below."
       : "An administrator invited you to the Prime Haven agent workspace. Use the link below to set your password.",
-      `This single-use link expires in ${lifetime}. If you did not expect this email, you can ignore it.`];
-    const content = renderEmail({ eyebrow: reset ? "Password recovery" : "Agent invitation", title: action,
-      paragraphs, action: { label: action, url: url.toString() }, footer: "Concept project: listings are fictional" });
-    await sendTransactionalEmail({ recipientEmail: message.recipientEmail, recipientName: message.recipientName,
+    `This single-use link expires in ${lifetime}. If you did not expect this email, you can ignore it.`];
+    const content = renderEmail({
+      eyebrow: reset ? "Password recovery" : "Agent invitation", title: action,
+      paragraphs, action: { label: action, url: url.toString() }, footer: "Concept project: listings are fictional"
+    });
+    await sendTransactionalEmail({
+      recipientEmail: message.recipientEmail, recipientName: message.recipientName,
       subject: reset ? "Reset your Prime Haven Properties password" : "Activate your Prime Haven Properties account",
-      ...content, idempotencyKey: `${reset ? "reset" : "invitation"}/${createHash("sha256").update(message.token).digest("hex")}` });
+      ...content, idempotencyKey: `${reset ? "reset" : "invitation"}/${createHash("sha256").update(message.token).digest("hex")}`
+    });
   }
 }

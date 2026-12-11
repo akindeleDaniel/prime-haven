@@ -22,12 +22,8 @@ import { inquiryRouter } from "./routes/inquiries.js";
 import { MaintenanceService } from "./maintenance/service.js";
 import { maintenanceRouter } from "./routes/maintenance.js";
 
-export function createApp(config: Pick<Environment, "appOrigin" | "bffSharedSecret"> = getEnvironment(), service = new AuthService(prisma), properties = new PropertyService(prisma),
-  images = new ImageService(prisma, new CloudinaryHttpProvider(), config.bffSharedSecret), discovery = new PublicDiscoveryService(prisma),
-  inquiries = new InquiryService(prisma, config.bffSharedSecret), administration = new AdministrationService(prisma), profiles = new ProfileService(prisma, new CloudinaryHttpProvider()),
-  rateLimiter = createRateLimiter(prisma, config.bffSharedSecret), maintenance = new MaintenanceService(prisma, images, inquiries.privacy)): Express {
+export function createApp(config: Pick<Environment, "appOrigin" | "bffSharedSecret"> = getEnvironment(), service = new AuthService(prisma), properties = new PropertyService(prisma), images = new ImageService(prisma, new CloudinaryHttpProvider(), config.bffSharedSecret), discovery = new PublicDiscoveryService(prisma), inquiries = new InquiryService(prisma, config.bffSharedSecret), administration = new AdministrationService(prisma), profiles = new ProfileService(prisma, new CloudinaryHttpProvider()), rateLimiter = createRateLimiter(prisma, config.bffSharedSecret), maintenance = new MaintenanceService(prisma, images, inquiries.privacy)): Express {
   const app = express();
-
   app.disable("x-powered-by");
   app.disable("etag");
   app.set("trust proxy", false);
@@ -39,10 +35,8 @@ export function createApp(config: Pick<Environment, "appOrigin" | "bffSharedSecr
   app.use("/api/v1", trustedTransport(config), (request, response, next) => {
     const parse = request.path === "/agent/properties" || request.path.startsWith("/agent/properties/") || request.path === "/admin/properties" || request.path.startsWith("/admin/properties/") || request.path.startsWith("/properties/") || request.path === "/admin/settings" ? propertyJson : authJson;
     parse(request, response, next);
-  }, inquiryRouter(service, inquiries, rateLimiter), publicRouter(discovery, rateLimiter), imageRouter(service, images, rateLimiter),
-  propertyRouter(service, properties), administrationRouter(service, administration), profileRouter(service, profiles, rateLimiter), authRouter(service, rateLimiter));
+  }, inquiryRouter(service, inquiries, rateLimiter), publicRouter(discovery, rateLimiter), imageRouter(service, images, rateLimiter), propertyRouter(service, properties), administrationRouter(service, administration), profileRouter(service, profiles, rateLimiter), authRouter(service, rateLimiter));
   app.use((_request, _response) => { throw new ApiError(404, "NOT_FOUND", "Resource not found."); });
   app.use(errorHandler);
-
   return app;
 }

@@ -3,6 +3,7 @@ import { prisma } from "../src/db/prisma.js";
 import { confirmLocalDevelopmentDatabase } from "../src/db/local.js";
 import { ImageService } from "../src/images/service.js";
 import { CloudinaryHttpProvider } from "../src/images/cloudinary.js";
+
 try {
   await confirmLocalDevelopmentDatabase(prisma, process.env.DATABASE_URL!);
   if (!process.argv.includes("--execute")) {
@@ -13,4 +14,6 @@ try {
 } catch {
   console.error("Local image cleanup failed; check configuration and retained cleanup state.");
   process.exitCode = 1;
-} finally { await prisma.$disconnect(); }
+} finally {
+  await prisma.$disconnect();
+}

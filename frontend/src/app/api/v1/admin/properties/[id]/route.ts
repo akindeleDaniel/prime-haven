@@ -1,6 +1,12 @@
 import type { NextRequest } from "next/server";
 import { handleProperties } from "@/lib/server/properties";
-type Context = { params: Promise<{ id: string }> };
+
+type Context = {
+  params: Promise<{
+    id: string;
+  }>;
+};
+
 export async function GET(request: NextRequest, context: Context) {
   return handleProperties(request, "adminRead", (await context.params).id);
 }

@@ -11,47 +11,67 @@ import { settingsProjection } from "./settings.js";
 import { settingsSchema } from "../public/validation.js";
 
 const options = { maxWait: 15000, timeout: 15000 };
+
 const missing = () => new ApiError(404, "NOT_FOUND", "Resource not found.");
+
 export const amenityProjection = (row: Amenity) => ({ id: row.id, name: row.name, isActive: row.isActive, updatedAt: row.updatedAt, etag: resourceEtag("amenity", [row.id, row.version]) });
+
 const nameConflict = (error: unknown): never => {
-  if (error && typeof error === "object" && "code" in error && error.code === "P2002") throw new ApiError(409, "NAME_IN_USE", "An amenity with this name already exists.");
+  if (error && typeof error === "object" && "code" in error && error.code === "P2002")
+    throw new ApiError(409, "NAME_IN_USE", "An amenity with this name already exists.");
   throw error;
 };
+
 export class AdministrationService {
-  constructor(private db: PrismaClient, private clock = () => new Date()) {}
+  constructor(private db: PrismaClient, private clock = () => new Date()) { }
+
   async agents(actor: CurrentUser, token: string, params: URLSearchParams) {
     const query = parseAgentQuery(params);
-    return this.db.$transaction(async tx => {
+    return this.db.$transaction(async (tx) => {
       await staff(tx, actor, token, this.clock, true);
-      const where: Prisma.UserWhereInput = { role: "AGENT", accountStatus: query.accountStatus,
-        ...(query.activated ? { passwordActivatedAt: query.activated === "true" ? { not: null } : null } : {}) };
-      const rows = await tx.user.findMany({ where, include: agentInclude, take: query.pageSize, skip: (query.page - 1) * query.pageSize,
-        orderBy: query.sort === "name_asc" ? [{ name: "asc" }, { id: "asc" }] : [{ createdAt: "desc" }, { id: "desc" }] });
+      const where: Prisma.UserWhereInput = {
+        role: "AGENT", accountStatus: query.accountStatus,
+        ...(query.activated ? { passwordActivatedAt: query.activated === "true" ? { not: null } : null } : {})
+      };
+      const rows = await tx.user.findMany({
+        where, include: agentInclude, take: query.pageSize, skip: (query.page - 1) * query.pageSize,
+        orderBy: query.sort === "name_asc" ? [{ name: "asc" }, { id: "asc" }] : [{ createdAt: "desc" }, { id: "desc" }]
+      });
       return { data: rows.map(row => agentProjection(row, this.clock())), pagination: pagination(query.page, query.pageSize, await tx.user.count({ where })) };
     }, { ...options, isolationLevel: "RepeatableRead" });
   }
+
   async agent(actor: CurrentUser, token: string, inputId: unknown) {
     const id = parseId(inputId);
-    return this.db.$transaction(async tx => {
+    return this.db.$transaction(async (tx) => {
       await staff(tx, actor, token, this.clock, true);
       const row = await tx.user.findFirst({ where: { id, role: "AGENT" }, include: agentInclude });
-      if (!row) throw missing(); return agentProjection(row, this.clock());
+      if (!row)
+        throw missing();
+      return agentProjection(row, this.clock());
     }, options);
   }
+
   async accountStatus(actor: CurrentUser, token: string, inputId: unknown, input: unknown, ifMatch?: string) {
     const id = parseId(inputId), data = parseInput(accountSchema, input);
-    return this.db.$transaction(async tx => {
+    return this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(706001::bigint)`;
       const target = await tx.user.findUnique({ where: { id }, select: { role: true } });
-      if (target?.role !== "AGENT") throw missing();
-      await featuredLock(tx); await lockUsers(tx, [actor.id, id]);
-      const now = this.clock(); await staff(tx, actor, token, this.clock, true);
+      if (target?.role !== "AGENT")
+        throw missing();
+      await featuredLock(tx);
+      await lockUsers(tx, [actor.id, id]);
+      const now = this.clock();
+      await staff(tx, actor, token, this.clock, true);
       const row = await tx.user.findFirst({ where: { id, role: "AGENT" }, include: agentInclude });
-      if (!row) throw missing();
+      if (!row)
+        throw missing();
       precondition(agentProjection(row, now).etag, ifMatch);
-      if (row.accountStatus === data.accountStatus) return agentProjection(row, now);
+      if (row.accountStatus === data.accountStatus)
+        return agentProjection(row, now);
       if (data.accountStatus === "DEACTIVATED") {
-        if (data.mode === "NORMAL" && await tx.property.count({ where: { ownerId: id } })) throw new ApiError(409, "PROPERTIES_REQUIRE_REASSIGNMENT", "Reassign every property, including archived records, before normal deactivation.");
+        if (data.mode === "NORMAL" && await tx.property.count({ where: { ownerId: id } }))
+          throw new ApiError(409, "PROPERTIES_REQUIRE_REASSIGNMENT", "Reassign every property, including archived records, before normal deactivation.");
         await revokeUserSessions(tx, id, now);
         await tx.emailOtpChallenge.updateMany({ where: { userId: id, consumedAt: null, revokedAt: null }, data: { revokedAt: now } });
         await tx.invitation.updateMany({ where: { userId: id, consumedAt: null, revokedAt: null }, data: { revokedAt: now } });
@@ -62,35 +82,48 @@ export class AdministrationService {
             await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${property.id}::uuid FOR UPDATE`;
             const previous = await tx.property.findUniqueOrThrow({ where: { id: property.id } });
             const publicStatus = ["PUBLISHED", "UNDER_OFFER"].includes(previous.status);
-            if (!publicStatus && !previous.featured) continue;
+            if (!publicStatus && !previous.featured)
+              continue;
             await tx.property.update({ where: { id: property.id }, data: { ...(publicStatus ? { status: "DRAFT", rejectionReason: data.reason! } : {}), featured: false, featuredAt: null, version: { increment: 1 } } });
-            await tx.auditLog.create({ data: { actorId: actor.id, propertyId: property.id, action: "PROPERTY_STATUS_CHANGED", subjectType: "PROPERTY", subjectReference: previous.reference,
-              summary: `Property ${previous.status} -> ${publicStatus ? "DRAFT" : previous.status}; security deactivation; Featured cleared.` } });
+            await tx.auditLog.create({
+              data: {
+                actorId: actor.id, propertyId: property.id, action: "PROPERTY_STATUS_CHANGED", subjectType: "PROPERTY", subjectReference: previous.reference,
+                summary: `Property ${previous.status} -> ${publicStatus ? "DRAFT" : previous.status}; security deactivation; Featured cleared.`
+              }
+            });
           }
         }
       }
       const updated = await tx.user.update({ where: { id }, data: { accountStatus: data.accountStatus, deactivatedAt: data.accountStatus === "DEACTIVATED" ? now : null, version: { increment: 1 } }, include: agentInclude });
-      await tx.auditLog.create({ data: { actorId: actor.id, affectedUserId: id, action: data.accountStatus === "ACTIVE" ? "ACCOUNT_REACTIVATED" : "ACCOUNT_DEACTIVATED", subjectType: "USER", subjectReference: id,
-        summary: data.accountStatus === "ACTIVE" ? "Agent account reactivated without restoring sessions or publication." : `Agent account deactivated (${data.mode}); sessions revoked.` } });
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id, affectedUserId: id, action: data.accountStatus === "ACTIVE" ? "ACCOUNT_REACTIVATED" : "ACCOUNT_DEACTIVATED", subjectType: "USER", subjectReference: id,
+          summary: data.accountStatus === "ACTIVE" ? "Agent account reactivated without restoring sessions or publication." : `Agent account deactivated (${data.mode}); sessions revoked.`
+        }
+      });
       return agentProjection(updated, now);
     }, options);
   }
+
   async settings(actor: CurrentUser, token: string) {
-    return this.db.$transaction(async tx => {
+    return this.db.$transaction(async (tx) => {
       await staff(tx, actor, token, this.clock, true);
       const row = await tx.siteSettings.findUnique({ where: { id: 1 } });
-      if (!row) throw new ApiError(503, "SETTINGS_UNAVAILABLE", "Initialize website settings before use.");
+      if (!row)
+        throw new ApiError(503, "SETTINGS_UNAVAILABLE", "Initialize website settings before use.");
       return settingsProjection(row);
     }, options);
   }
+
   async updateSettings(actor: CurrentUser, token: string, input: unknown, ifMatch?: string) {
     const data = parseInput(settingsPatch, input);
-    return this.db.$transaction(async tx => {
+    return this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(706003::bigint)`;
       await staff(tx, actor, token, this.clock, true);
       await tx.$queryRaw`SELECT id FROM "SiteSettings" WHERE id = 1 FOR UPDATE`;
       const row = await tx.siteSettings.findUnique({ where: { id: 1 } });
-      if (!row) throw new ApiError(503, "SETTINGS_UNAVAILABLE", "Initialize website settings before use.");
+      if (!row)
+        throw new ApiError(503, "SETTINGS_UNAVAILABLE", "Initialize website settings before use.");
       precondition(resourceEtag("settings", row.version), ifMatch);
       const merged = parseInput(settingsSchema, { contactEmail: row.contactEmail, phone: row.phone, whatsappNumber: row.whatsappNumber, address: row.address, socialLinks: row.socialLinks ?? [], featuredPropertyCount: row.featuredPropertyCount, ...data });
       const updated = await tx.siteSettings.update({ where: { id: 1 }, data: { ...merged, updatedById: actor.id, version: { increment: 1 } } });
@@ -98,48 +131,68 @@ export class AdministrationService {
       return settingsProjection(updated);
     }, options);
   }
+
   async amenities(actor: CurrentUser, token: string, params: URLSearchParams) {
     const query = parseAmenityQuery(params);
-    return this.db.$transaction(async tx => {
+    return this.db.$transaction(async (tx) => {
       await staff(tx, actor, token, this.clock, true);
       const where = query.isActive ? { isActive: query.isActive === "true" } : {};
       const rows = await tx.amenity.findMany({ where, orderBy: [{ name: "asc" }, { id: "asc" }], take: query.pageSize, skip: (query.page - 1) * query.pageSize });
       return { data: rows.map(amenityProjection), pagination: pagination(query.page, query.pageSize, await tx.amenity.count({ where })) };
     }, options);
   }
+
   async createAmenity(actor: CurrentUser, token: string, input: unknown) {
     const data = parseInput(amenityCreate, input);
-    try { return await this.db.$transaction(async tx => {
-      await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(706004::bigint)`;
-      await staff(tx, actor, token, this.clock, true);
-      if (await tx.amenity.count({ where: { name: { equals: data.name, mode: "insensitive" } } })) throw new ApiError(409, "NAME_IN_USE", "An amenity with this name already exists.");
-      const row = await tx.amenity.create({ data });
-      await tx.auditLog.create({ data: { actorId: actor.id, action: "AMENITY_CREATED", subjectType: "AMENITY", subjectReference: row.id, summary: "Amenity created." } });
-      return amenityProjection(row);
-    }, options); } catch (error) { return nameConflict(error); }
+    try {
+      return await this.db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(706004::bigint)`;
+        await staff(tx, actor, token, this.clock, true);
+        if (await tx.amenity.count({ where: { name: { equals: data.name, mode: "insensitive" } } }))
+          throw new ApiError(409, "NAME_IN_USE", "An amenity with this name already exists.");
+        const row = await tx.amenity.create({ data });
+        await tx.auditLog.create({ data: { actorId: actor.id, action: "AMENITY_CREATED", subjectType: "AMENITY", subjectReference: row.id, summary: "Amenity created." } });
+        return amenityProjection(row);
+      }, options);
+    } catch (error) {
+      return nameConflict(error);
+    }
   }
+
   async updateAmenity(actor: CurrentUser, token: string, inputId: unknown, input: unknown, ifMatch?: string) {
     const id = parseId(inputId), data = parseInput(amenityPatch, input);
-    try { return await this.db.$transaction(async tx => {
-      await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(706004::bigint)`;
-      await staff(tx, actor, token, this.clock, true);
-      await tx.$queryRaw`SELECT id FROM "Amenity" WHERE id = ${id}::uuid FOR UPDATE`;
-      const row = await tx.amenity.findUnique({ where: { id } }); if (!row) throw missing();
-      precondition(amenityProjection(row).etag, ifMatch);
-      if (data.name && await tx.amenity.count({ where: { id: { not: id }, name: { equals: data.name, mode: "insensitive" } } })) throw new ApiError(409, "NAME_IN_USE", "An amenity with this name already exists.");
-      const updated = await tx.amenity.update({ where: { id }, data: { ...data, version: { increment: 1 } } });
-      await tx.auditLog.create({ data: { actorId: actor.id, action: "AMENITY_UPDATED", subjectType: "AMENITY", subjectReference: id, summary: `Amenity updated: ${Object.keys(data).sort().join(", ")}.` } });
-      return amenityProjection(updated);
-    }, options); } catch (error) { return nameConflict(error); }
+    try {
+      return await this.db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(706004::bigint)`;
+        await staff(tx, actor, token, this.clock, true);
+        await tx.$queryRaw`SELECT id FROM "Amenity" WHERE id = ${id}::uuid FOR UPDATE`;
+        const row = await tx.amenity.findUnique({ where: { id } });
+        if (!row)
+          throw missing();
+        precondition(amenityProjection(row).etag, ifMatch);
+        if (data.name && await tx.amenity.count({ where: { id: { not: id }, name: { equals: data.name, mode: "insensitive" } } }))
+          throw new ApiError(409, "NAME_IN_USE", "An amenity with this name already exists.");
+        const updated = await tx.amenity.update({ where: { id }, data: { ...data, version: { increment: 1 } } });
+        await tx.auditLog.create({ data: { actorId: actor.id, action: "AMENITY_UPDATED", subjectType: "AMENITY", subjectReference: id, summary: `Amenity updated: ${Object.keys(data).sort().join(", ")}.` } });
+        return amenityProjection(updated);
+      }, options);
+    } catch (error) {
+      return nameConflict(error);
+    }
   }
+
   async auditLogs(actor: CurrentUser, token: string, params: URLSearchParams) {
     const query = parseAuditQuery(params);
-    return this.db.$transaction(async tx => {
+    return this.db.$transaction(async (tx) => {
       await staff(tx, actor, token, this.clock, true);
-      const where: Prisma.AuditLogWhereInput = { actorId: query.actorId, action: query.action, subjectType: query.subjectType, subjectReference: query.subjectReference,
-        createdAt: { ...(query.from ? { gte: new Date(query.from) } : {}), ...(query.to ? { lt: new Date(query.to) } : {}) } };
-      const rows = await tx.auditLog.findMany({ where, select: { id: true, actorId: true, action: true, subjectType: true, subjectReference: true, summary: true, createdAt: true },
-        orderBy: [{ createdAt: query.sort === "created_asc" ? "asc" : "desc" }, { id: query.sort === "created_asc" ? "asc" : "desc" }], take: query.pageSize, skip: (query.page - 1) * query.pageSize });
+      const where: Prisma.AuditLogWhereInput = {
+        actorId: query.actorId, action: query.action, subjectType: query.subjectType, subjectReference: query.subjectReference,
+        createdAt: { ...(query.from ? { gte: new Date(query.from) } : {}), ...(query.to ? { lt: new Date(query.to) } : {}) }
+      };
+      const rows = await tx.auditLog.findMany({
+        where, select: { id: true, actorId: true, action: true, subjectType: true, subjectReference: true, summary: true, createdAt: true },
+        orderBy: [{ createdAt: query.sort === "created_asc" ? "asc" : "desc" }, { id: query.sort === "created_asc" ? "asc" : "desc" }], take: query.pageSize, skip: (query.page - 1) * query.pageSize
+      });
       return { data: rows, pagination: pagination(query.page, query.pageSize, await tx.auditLog.count({ where })) };
     }, options);
   }

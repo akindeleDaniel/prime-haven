@@ -8,8 +8,10 @@ import { agentCreateSchema, emptySchema, loginSchema, otpCodeSchema, otpSettingS
 export function authRouter(service: AuthService, rateLimiter: RateLimitFactory = loginRateLimit): Router {
   const router = Router();
   router.use((request, _response, next) => {
-    if (request.path.startsWith("/agent/properties")) return next("router");
-    if (Object.keys(request.query).length) throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
+    if (request.path.startsWith("/agent/properties"))
+      return next("router");
+    if (Object.keys(request.query).length)
+      throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
     next();
   });
   router.post("/auth/password-reset-requests", rateLimiter(30), async (request, response) => {
@@ -40,7 +42,10 @@ export function authRouter(service: AuthService, rateLimiter: RateLimitFactory =
   router.post("/auth/otp-verifications", rateLimiter(30), async (request, response) => {
     const { code } = parseInput(otpCodeSchema, request.body);
     const result = await service.verifyOtp(request.get("X-OTP-Challenge") ?? undefined, code, bearer(request));
-    if ("setting" in result) { response.status(204).end(); return; }
+    if ("setting" in result) {
+      response.status(204).end();
+      return;
+    }
     response.setHeader("X-Session-Token", result.token);
     response.setHeader("X-Session-Expires", result.absoluteExpiresAt.toISOString());
     response.json({ data: result.user });

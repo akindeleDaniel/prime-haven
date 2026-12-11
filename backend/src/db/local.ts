@@ -8,7 +8,10 @@ export async function confirmLocalDevelopmentDatabase(db: PrismaClient, connecti
     [...url.searchParams.keys()].some(key => !["schema", "sslmode"].includes(key))) {
     throw new Error("Refusing operation: only named local Prime Haven development/test databases are permitted.");
   }
-  const [actual] = await db.$queryRaw<{ database: string; address: string }[]>`SELECT current_database() AS database, host(inet_server_addr()) AS address`;
+  const [actual] = await db.$queryRaw<{
+    database: string;
+    address: string;
+  }[]> `SELECT current_database() AS database, host(inet_server_addr()) AS address`;
   if (!actual || actual.database !== url.pathname.slice(1) || !["127.0.0.1", "::1"].includes(actual.address)) {
     throw new Error("Database server is not confirmed loopback development PostgreSQL.");
   }
