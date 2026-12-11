@@ -66,3 +66,19 @@ Report changes/files, significant decisions, commands/checks and actual results,
 Suggest focused Conventional Commit messages when relevant, for example feat(auth): implement session revocation or docs: synchronize approved scope. Preserve unrelated work and historical records.
 
 **Never commit or push without explicit authorization.** Do not merge, reset, rebase or delete branches without instruction. Deployment, purchases and risky migrations need appropriate authorization. Stop at the assigned task boundary.
+
+
+My remaining usage allowance is limited. Adopt a credit-efficient workflow from this point.
+
+Complete the current implementation without expanding its scope.
+
+- Avoid repeated repository scans and unnecessary documentati on reviews.
+- Run only essential tests directly related to the changed functionality.
+- Do not repeatedly run type checks, lint checks or test suites unless addressing a relevant failure.
+- Do not investigate unrelated pre-existing failures.
+- Do not run a full regression suite or production build.
+- Keep progress updates and the final report concise.
+- Provide manual verification steps for remaining checks.
+- Preserve existing security and data integrity guarantees.
+
+Stop once the implementation and essential verification are complete.
