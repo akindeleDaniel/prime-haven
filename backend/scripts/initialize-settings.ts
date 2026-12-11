@@ -7,7 +7,7 @@ try {
   const url = await confirmLocalDevelopmentDatabase(prisma, process.env.DATABASE_URL!);
   if ((url.searchParams.get("schema") ?? "public") !== "public")
     throw new Error("Local settings initialization requires public development schema.");
-  const result = await initializeFictionalSettings(prisma);
+  const result = await initializeFictionalSettings(prisma, "local");
   console.log(result.created ? "Fictional local website settings initialized. Contact details are non-operational examples." : "Existing website settings preserved.");
 } catch {
   console.error("Local settings initialization refused or failed; no existing configuration was replaced.");

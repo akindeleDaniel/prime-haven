@@ -37,8 +37,35 @@ Password recovery/change, property workflows, public discovery, inquiries and th
 5. From `backend`, run `npm run settings:init` to initialize missing website settings with fictional, non-operational agency contacts. This local-only command preserves existing settings. After initialization, administrators can update approved contact/social fields through the authenticated settings API.
 6. Run `npm run dev` in both apps. Defaults: Next.js `http://localhost:3000`, Express `http://localhost:3001`.
    Explicit `AUTH_ALLOW_LOCAL_HTTP=true` permits only loopback HTTP. Deployed origins require HTTPS.
-   If running the backend with `npm start`, run `npm run build` in `backend` after source changes and before restarting.
-   `npm start` loads the ignored `dist` files; restarting alone does not rebuild them.
+   If running the backend with `npm start`, run `npm run build` in `backend` after source changes and before restarting. `npm start` loads the ignored `dist` files; restarting alone does not rebuild them.
+
+### Explicit remote production initialization
+
+The local `admin:init` and `settings:init` commands remain local-only. After the owner has reviewed and approved the deployment target, run the separate interactive `remote:init` procedure from PowerShell in `backend`. It requires an explicitly set temporary authorization variable, a Neon pooled TLS connection using the `prime_haven_app` role, a successful live database/schema identity check, and an exact typed confirmation of the displayed database and endpoint. It initializes only missing values: existing administrators and settings are preserved, and existing amenities are reused. The first-administrator password is prompted twice without echo and is validated and hashed by the existing authentication service.
+
+Run this from a fresh PowerShell session: the cleanup below removes `DATABASE_URL` from that session. The command stores the connection URL only in the current PowerShell process environment. Enter it at the hidden prompt; do not put it in `.env`, a command argument, a script, or shell history. Before typing the confirmation phrase, compare the displayed database name and Neon endpoint with the intended production project in the Neon console.
+
+```powershell
+Set-Location 'C:\Users\Daniel\dev\prime-haven\backend'
+$remoteUrl = Read-Host 'Neon pooled DATABASE_URL (hidden input)' -AsSecureString
+$urlPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($remoteUrl)
+try {
+  $env:DATABASE_URL = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($urlPointer)
+  $env:PRIME_HAVEN_REMOTE_INIT_AUTHORIZED = 'YES'
+  npm run remote:init
+  $initExitCode = $LASTEXITCODE
+  if ($initExitCode -ne 0) {
+    throw "Remote initialization failed with exit code $initExitCode."
+  }
+} finally {
+  Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
+  Remove-Item Env:PRIME_HAVEN_REMOTE_INIT_AUTHORIZED -ErrorAction SilentlyContinue
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($urlPointer)
+  $remoteUrl.Dispose()
+}
+```
+
+The temporary environment variables are removed whether initialization succeeds or fails. The script never starts an HTTP bootstrap endpoint, and it does not apply migrations.
 
 ### One-time Cloudinary folder access setup
 

@@ -92,11 +92,11 @@ test("administration requires a live Administrator; agent roster is bounded and 
 
 test("settings initialization is concurrent, idempotent, fictional and does not overwrite configuration", async () => {
   await assert.rejects(service.settings(...args(admin)), denied(503));
-  const results = await Promise.all([initializeFictionalSettings(db), initializeFictionalSettings(db)]); assert.equal(results.filter(row => row.created).length, 1);
+  const results = await Promise.all([initializeFictionalSettings(db, "local"), initializeFictionalSettings(db, "local")]); assert.equal(results.filter(row => row.created).length, 1);
   const initial = await service.settings(...args(admin)); assert.equal(initial.contactEmail, "hello@primehaven.example"); assert.equal(initial.featuredPropertyCount, 6);
   const updates = await Promise.allSettled([service.updateSettings(...args(admin), { contactEmail: "agency@example.test" }, initial.etag), service.updateSettings(...args(admin2), { phone: "+2348000000009" }, initial.etag)]);
   assert.equal(updates.filter(row => row.status === "fulfilled").length, 1); assert(updates.some(row => row.status === "rejected" && denied(412)(row.reason)));
-  const current = await service.settings(...args(admin)); await initializeFictionalSettings(db); assert.deepEqual(await service.settings(...args(admin)), current);
+  const current = await service.settings(...args(admin)); await initializeFictionalSettings(db, "local"); assert.deepEqual(await service.settings(...args(admin)), current);
   const configured = await service.updateSettings(...args(admin), { featuredPropertyCount: 3 }, current.etag);
   assert.equal(configured.featuredPropertyCount, 3);
   assert.equal((await new PublicDiscoveryService(db).settings()).featuredPropertyCount, 3);

@@ -1531,7 +1531,7 @@ test("real Next BFF sets secure host-only cookie, strips secrets, enforces CSRF 
   const agentsResponse=await fetch(bff+"/api/v1/admin/agents?activated=true&pageSize=1",{headers:adminCookie});assert.equal(agentsResponse.status,200);
   assert(!JSON.stringify(await agentsResponse.json()).includes("passwordHash"));
   const accountResponse=await fetch(bff+"/api/v1/admin/agents/"+bffAgentId,{headers:adminCookie});assert.equal(accountResponse.status,200);
-  await initializeFictionalSettings(db);
+  await initializeFictionalSettings(db, "local");
   const settingsResponse=await fetch(bff+"/api/v1/admin/settings",{headers:adminCookie});assert.equal(settingsResponse.status,200);
   const settingsEtag=settingsResponse.headers.get("etag")!;
   assert.equal((await fetch(bff+"/api/v1/admin/settings",{method:"PATCH",headers:{...adminCookie,Origin:"https://evil.test","If-Match":settingsEtag},body:JSON.stringify({address:"Fictional agency address"})})).status,403);
