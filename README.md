@@ -6,7 +6,29 @@ Fictional Nigerian property portfolio project. Concept project: listings are fic
 
 The approved deployment uses two Vercel Hobby projects from this repository (`frontend` and `backend` project roots) and Neon Free PostgreSQL. The backend project uses [backend/index.ts](backend/index.ts) as its Express Function entry and [backend/vercel.json](backend/vercel.json) for generated Prisma code inclusion; local `npm run dev` and `npm start` still use `src/server.ts`. Do not deploy or run migrations as part of Task 01.
 
-For a future authorized deployment, set backend `DATABASE_URL` to Neon's pooled PostgreSQL URL and `DIRECT_DATABASE_URL` to its direct URL; Prisma CLI commands select the direct URL. Local PostgreSQL may leave `DIRECT_DATABASE_URL` empty and use its existing `DATABASE_URL`. Keep the URLs and all secrets out of Git. Set frontend `API_BASE_URL` to the backend HTTPS origin and set both apps' `APP_ORIGIN` to the exact frontend HTTPS origin. Match server-only `BFF_SHARED_SECRET` in both projects. Set `AUTH_ALLOW_LOCAL_HTTP=false` in deployed environments. Backend-only email/OTP and Cloudinary settings remain as in the examples; production provider configuration is a later release gate. Native `sharp` tracing, Prisma generation, Function routing and aggregate Neon pool behavior require a deployment/build check in release readiness.
+For deployment, set backend `DATABASE_URL` to Neon's restricted pooled PostgreSQL URL. Do not configure `DIRECT_DATABASE_URL` in Vercel: Prisma client generation uses the pooled URL configuration without connecting to the database, and Vercel builds and startup do not run migrations. Production migrations are a separate operator action using the direct, unpooled TLS URL supplied temporarily in an operator shell. Local PostgreSQL may leave `DIRECT_DATABASE_URL` empty and use its existing `DATABASE_URL` for local migration commands. Keep the URLs and all secrets out of Git. Set frontend `API_BASE_URL` to the backend HTTPS origin and set both apps' `APP_ORIGIN` to the exact frontend HTTPS origin. Match server-only `BFF_SHARED_SECRET` in both projects. Set `AUTH_ALLOW_LOCAL_HTTP=false` in deployed environments. Backend-only email/OTP and Cloudinary settings remain as in the examples; production provider configuration is a later release gate. Native `sharp` tracing, Prisma generation, Function routing and aggregate Neon pool behavior require a deployment/build check in release readiness.
+
+To apply already-reviewed production migrations, use a fresh local PowerShell session after obtaining deployment approval. The command explicitly runs `migrate deploy`; Prisma rejects remote migration commands without a validated direct URL and refuses all migration commands when `VERCEL=1`.
+
+```powershell
+Set-Location 'C:\Users\Daniel\dev\prime-haven\backend'
+$directUrl = Read-Host 'Neon direct, unpooled DIRECT_DATABASE_URL (hidden input)' -AsSecureString
+$urlPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($directUrl)
+try {
+  $env:DIRECT_DATABASE_URL = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($urlPointer)
+  npm run db:migrate:deploy
+  $migrationExitCode = $LASTEXITCODE
+  if ($migrationExitCode -ne 0) {
+    throw "Migration command failed with exit code $migrationExitCode."
+  }
+} finally {
+  Remove-Item Env:DIRECT_DATABASE_URL -ErrorAction SilentlyContinue
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($urlPointer)
+  $directUrl.Dispose()
+}
+```
+
+The direct URL is not stored in `.env` or Vercel settings. Existing loopback `db:migrate:local`, local `db:migrate:dev`, and `db:migrate:status` workflows remain available.
 
 Current image-byte routes still pass through the BFF and cannot handle the full approved 5,000,000-byte limit on Vercel. The owner approved direct signed browser-to-Cloudinary transfer, but its implementation is a separate task. Likewise, current process-local rate limiting, post-response email work and the local retention interval are not serverless-ready; daily scheduled maintenance endpoints are a separate task. Hosting spend is strictly zero.
 

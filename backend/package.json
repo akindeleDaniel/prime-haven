@@ -14,6 +14,7 @@
     "start": "node dist/server.js",
     "db:generate": "prisma generate",
     "db:migrate:dev": "prisma migrate dev",
+    "db:migrate:deploy": "prisma migrate deploy",
     "db:migrate:status": "prisma migrate status",
     "db:migrate:local": "tsx scripts/migrate-local.ts",
     "admin:init": "tsx scripts/bootstrap-admin.ts",
