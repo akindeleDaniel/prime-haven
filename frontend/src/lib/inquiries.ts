@@ -1,3 +1,5 @@
+import { resourceVersionFromResponse } from "./resource-version";
+
 export type InquiryStatus = "NEW" | "CONTACTED" | "VIEWING_SCHEDULED" | "CLOSED";
 
 export type InquiryType = "GENERAL" | "VIEWING_REQUEST";
@@ -103,7 +105,7 @@ export async function inquiryRequest<T>(path: string, options?: {
 }> {
   const response = await fetch(path, {
     method: options?.method ?? "GET", credentials: "same-origin", cache: "no-store", signal,
-    ...(options ? { headers: { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1", ...(options.etag ? { "If-Match": options.etag } : {}) }, body: JSON.stringify(options.body) } : {})
+    ...(options ? { headers: { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1", ...(options.etag ? { "X-Resource-Version": options.etag } : {}) }, body: JSON.stringify(options.body) } : {})
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
@@ -113,7 +115,7 @@ export async function inquiryRequest<T>(path: string, options?: {
   }
   if (!payload || !("data" in payload))
     throw new InquiryRequestError("The inquiry service returned an invalid response.", 502);
-  return { payload: payload as T, etag: response.headers.get("ETag") };
+  return { payload: payload as T, etag: resourceVersionFromResponse(response, payload.data) };
 }
 
 export const inquiryError = (error: unknown) => error instanceof InquiryRequestError ? error.message : "The connection was interrupted. Refresh before repeating the action.";

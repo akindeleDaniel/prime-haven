@@ -1,3 +1,5 @@
+import { resourceVersionFromResponse } from "./resource-version";
+
 export type AgentAccount = {
   id: string;
   name: string;
@@ -64,7 +66,7 @@ export async function adminRequest<T>(path: string, options?: {
 }> {
   const response = await fetch(path, {
     method: options?.method ?? "GET", cache: "no-store", credentials: "same-origin", signal,
-    ...(options ? { headers: { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1", ...(options.etag ? { "If-Match": options.etag } : {}) }, body: JSON.stringify(options.body) } : {}),
+    ...(options ? { headers: { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1", ...(options.etag ? { "X-Resource-Version": options.etag } : {}) }, body: JSON.stringify(options.body) } : {}),
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
@@ -82,7 +84,7 @@ export async function adminRequest<T>(path: string, options?: {
   }
   if (!payload || typeof payload !== "object" || !("data" in payload))
     throw new AdminRequestError("The service returned an invalid response.");
-  return { payload: payload as T, etag: response.headers.get("ETag") };
+  return { payload: payload as T, etag: resourceVersionFromResponse(response, payload.data) };
 }
 
 export function requestMessage(error: unknown): string {

@@ -1,6 +1,7 @@
 import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { boundedBody, configuration, failure, NO_STORE } from "./auth";
+import { forwardResourceVersionRequest, forwardResourceVersionResponse } from "../resource-version";
 
 type Operation = "list" | "create" | "read" | "edit" | "duplicate" | "submit" | "status" | "adminList" | "adminRead" | "moderate" | "badges" | "owner" | "delete" | "adminDelete";
 
@@ -73,9 +74,8 @@ export async function handleProperties(request: NextRequest, operation: Operatio
   const headers = new Headers({ "X-BFF-Key": config.key });
   if (token && /^[A-Za-z0-9_-]{43}$/.test(token))
     headers.set("Authorization", `Bearer ${token}`);
-  const ifMatch = request.headers.get("if-match");
-  if (["edit", "submit", "status", "moderate", "badges", "owner", "delete", "adminDelete"].includes(operation) && ifMatch)
-    headers.set("If-Match", ifMatch);
+  if (["edit", "submit", "status", "moderate", "badges", "owner", "delete", "adminDelete"].includes(operation))
+    forwardResourceVersionRequest(request, headers);
   let body: string | undefined;
   try {
     if (mutate && !remove)
@@ -134,6 +134,7 @@ export async function handleProperties(request: NextRequest, operation: Operatio
   }
   const response = NextResponse.json(payload, { status: upstream.status, headers: NO_STORE });
   if (!list) {
+    forwardResourceVersionResponse(upstream, response);
     const etag = upstream.headers.get("etag");
     if (etag)
       response.headers.set("ETag", etag);

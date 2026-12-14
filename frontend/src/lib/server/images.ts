@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { boundedBody, configuration, failure, NO_STORE } from "./auth";
 import { project } from "./properties";
 import { addTrustedRateLimitClientIp } from "./rate-limit-identity";
+import { forwardResourceVersionRequest, forwardResourceVersionResponse } from "../resource-version";
 
 type Operation = "authorize" | "verify" | "gallery";
 
@@ -36,8 +37,8 @@ export async function handleImages(request: NextRequest, operation: Operation, i
   const token = request.cookies.get(config.cookie)?.value;
   if (token && /^[A-Za-z0-9_-]{43}$/.test(token))
     headers.set("Authorization", `Bearer ${token}`);
-  if (operation === "gallery" && request.headers.get("if-match"))
-    headers.set("If-Match", request.headers.get("if-match")!);
+  if (operation === "gallery")
+    forwardResourceVersionRequest(request, headers);
   let body: string;
   try {
     body = await boundedBody(request, 32768);
@@ -97,6 +98,8 @@ export async function handleImages(request: NextRequest, operation: Operation, i
     safe = Object.fromEntries(["assetId", "state", "url", "width", "height", "mimeType", "byteSize"].map(key => [key, data[key]]));
   }
   const response = NextResponse.json({ data: safe }, { status: upstream.status, headers: NO_STORE });
+  if (operation === "gallery")
+    forwardResourceVersionResponse(upstream, response);
   if (operation === "gallery" && upstream.headers.get("etag"))
     response.headers.set("ETag", upstream.headers.get("etag")!);
   if (operation === "authorize" && object(safe))

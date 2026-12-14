@@ -6,6 +6,7 @@ import { ToastNotice, useConfirmation } from "./portal-feedback";
 import { ImageEditor } from "./image-editor";
 import { imageFileError, safeImageFileName, sendImageBytes, type SignedUpload } from "@/lib/property-gallery";
 import { cloudinaryDelivery } from "@/lib/cloudinary-delivery";
+import { resourceVersionFromResponse } from "@/lib/resource-version";
 
 type Profile = {
   id: string;
@@ -91,9 +92,26 @@ export function AgentProfile() {
       return;
     if (payload.data.role !== "AGENT")
       throw new Error("An agent account is required.");
-    accept(payload.data, response.headers.get("ETag"));
+    accept(payload.data, resourceVersionFromResponse(response, payload.data));
     setError("");
     setFields({});
+  }
+  async function refreshPhotoVersion() {
+    try {
+      const response = await fetch("/api/v1/me", { cache: "no-store", credentials: "same-origin" });
+      if (!response.ok)
+        throw new Error((await responseError(response)).message);
+      const payload = await response.json() as { data: Profile };
+      const version = resourceVersionFromResponse(response, payload.data);
+      if (payload.data.role !== "AGENT" || !version)
+        throw new Error("The latest profile version is unavailable.");
+      // Keep the edited form fields and pending file while refreshing the photo precondition.
+      setProfile(payload.data);
+      setEtag(version);
+      setError("Latest profile version loaded. Retry the photo upload.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The latest profile version is unavailable.");
+    }
   }
   useEffect(() => {
     const controller = new AbortController();
@@ -108,7 +126,7 @@ export function AgentProfile() {
           throw new Error("An agent account is required.");
         if (!controller.signal.aborted) {
           setProfile(payload.data);
-          setEtag(response.headers.get("ETag") ?? "");
+          setEtag(resourceVersionFromResponse(response, payload.data) ?? "");
           setName(payload.data.name);
           setPhone(payload.data.phone);
           setBiography(payload.data.biography ?? "");
@@ -129,16 +147,17 @@ export function AgentProfile() {
     try {
       const response = await fetch("/api/v1/me", {
         method: "PATCH", credentials: "same-origin", cache: "no-store",
-        headers: { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1", "If-Match": etag }, body: JSON.stringify(body)
+        headers: { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1", "X-Resource-Version": etag }, body: JSON.stringify(body)
       });
       if (!response.ok) {
         const failure = await responseError(response);
         setFields(failure.fields);
         throw new Error(failure.message);
       }
-      accept((await response.json() as {
+      const payload = await response.json() as {
         data: Profile;
-      }).data, response.headers.get("ETag"));
+      };
+      accept(payload.data, resourceVersionFromResponse(response, payload.data));
       setNotice(success);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The connection was interrupted.");
@@ -172,14 +191,15 @@ export function AgentProfile() {
     try {
       const verify = async (id: string) => fetch(`/api/v1/me/photo/uploads/${id}/verification`, {
         method: "POST", credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1", "If-Match": etag }, body: "{}"
+        headers: { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1", "X-Resource-Version": etag }, body: "{}"
       });
       if (assetId) {
         const previous = await verify(assetId);
         if (previous.ok) {
-          accept((await previous.json() as {
+          const payload = await previous.json() as {
             data: Profile;
-          }).data, previous.headers.get("ETag"));
+          };
+          accept(payload.data, resourceVersionFromResponse(previous, payload.data));
           setPendingPhoto(null);
           setNotice("Profile photo updated.");
           return;
@@ -189,7 +209,7 @@ export function AgentProfile() {
       }
       const authorized = await fetch("/api/v1/me/photo/uploads", {
         method: "POST", credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1", "If-Match": etag },
+        headers: { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1", "X-Resource-Version": etag },
         body: JSON.stringify({ fileName: safeImageFileName(file.type), byteSize: file.size, mimeType: file.type })
       });
       if (!authorized.ok)
@@ -209,9 +229,10 @@ export function AgentProfile() {
       const response = await verify(assetId);
       if (!response.ok)
         throw new Error(uploadError?.message ?? (await responseError(response)).message);
-      accept((await response.json() as {
+      const payload = await response.json() as {
         data: Profile;
-      }).data, response.headers.get("ETag"));
+      };
+      accept(payload.data, resourceVersionFromResponse(response, payload.data));
       setPendingPhoto(null);
       setNotice("Profile photo updated.");
     } catch (caught) {
@@ -383,7 +404,10 @@ export function AgentProfile() {
       </section>
     </div>}
     {busy && pendingPhoto && <p role="status">Uploading photo: {photoProgress}%</p>}
-    {!busy && pendingPhoto && error && <button className="admin-button secondary" type="button" onClick={() => void upload(pendingPhoto.file)}>Retry photo upload</button>}
+    {!busy && pendingPhoto && error && <div className="admin-actions">
+      <button className="admin-button secondary" type="button" onClick={() => void upload(pendingPhoto.file)}>Retry photo upload</button>
+      <button className="admin-button secondary" type="button" onClick={() => void refreshPhotoVersion()}>Refresh version for photo retry</button>
+    </div>}
     {selectedPhoto && <ImageEditor
       file={selectedPhoto}
       mode="profile"

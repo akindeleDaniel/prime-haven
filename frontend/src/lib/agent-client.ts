@@ -1,4 +1,5 @@
 import type { Amenity, Pagination } from "./agent-properties";
+import { resourceVersionFromResponse } from "./resource-version";
 
 export class AgentRequestError extends Error {
   constructor(message: string, public status = 0, public fields: {
@@ -17,7 +18,7 @@ export async function agentRequest<T>(path: string, options?: {
 }> {
   const response = await fetch(path, {
     method: options?.method ?? "GET", cache: "no-store", credentials: "same-origin", signal,
-    ...(options ? { headers: { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1", ...(options.etag ? { "If-Match": options.etag } : {}) }, body: JSON.stringify(options.body) } : {}),
+    ...(options ? { headers: { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1", ...(options.etag ? { "X-Resource-Version": options.etag } : {}) }, body: JSON.stringify(options.body) } : {}),
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
@@ -34,7 +35,7 @@ export async function agentRequest<T>(path: string, options?: {
   }
   if (!payload || typeof payload !== "object" || !("data" in payload))
     throw new AgentRequestError("The service returned an invalid response. Reload before repeating the action.");
-  return { payload: payload as T, etag: response.headers.get("ETag") };
+  return { payload: payload as T, etag: resourceVersionFromResponse(response, payload.data) };
 }
 
 export function agentError(error: unknown) {

@@ -30,6 +30,10 @@ try {
 
 The direct URL is not stored in `.env` or Vercel settings. Existing loopback `db:migrate:local`, local `db:migrate:dev`, and `db:migrate:status` workflows remain available.
 
+The restricted `prime_haven_app` role also needs `USAGE` on `public.property_reference_seq` to create property drafts. After confirming the intended Neon database, an authorized database owner should run `GRANT USAGE ON SEQUENCE public.property_reference_seq TO prime_haven_app;` once. This grants reference allocation without granting sequence ownership or migration privileges.
+
+For deployed edits, the browser sends the strong application concurrency token in `X-Resource-Version`. The BFF forwards it to Express, which compares it exactly with the current resource version and returns 412 for a genuine stale write. HTTP `ETag` remains available for direct API clients, but intermediaries may replace it with a weak representation validator; browser application code does not use that header for writes.
+
 Current image-byte routes still pass through the BFF and cannot handle the full approved 5,000,000-byte limit on Vercel. The owner approved direct signed browser-to-Cloudinary transfer, but its implementation is a separate task. Likewise, current process-local rate limiting, post-response email work and the local retention interval are not serverless-ready; daily scheduled maintenance endpoints are a separate task. Hosting spend is strictly zero.
 
 ## Local authentication slice

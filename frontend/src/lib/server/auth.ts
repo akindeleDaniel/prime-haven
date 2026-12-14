@@ -3,6 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { addTrustedRateLimitClientIp } from "./rate-limit-identity";
+import { forwardResourceVersionRequest, forwardResourceVersionResponse } from "../resource-version";
 
 type Operation = "profile" | "photo-authorize" | "photo-verify" | "sign-in" | "sign-out" | "me" | "create-agent" | "resend-invitation" | "accept-invitation" | "password-reset-requests" | "password-resets" | "change-password" | "otp-verify" | "otp-resend" | "security" | "otp-setting-request";
 
@@ -114,8 +115,8 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
   addTrustedRateLimitClientIp(request, headers);
   if (otpToken && ["otp-verify", "otp-resend"].includes(operation))
     headers.set("X-OTP-Challenge", otpToken);
-  if (["resend-invitation", "profile", "photo-authorize", "photo-verify"].includes(operation) && request.headers.get("if-match"))
-    headers.set("If-Match", request.headers.get("if-match")!);
+  if (["resend-invitation", "profile", "photo-authorize", "photo-verify"].includes(operation))
+    forwardResourceVersionRequest(request, headers);
   // No inbound Authorization, Cookie, forwarding headers or caller-selected URL is relayed.
   if (token && !["accept-invitation", "password-reset-requests", "password-resets"].includes(operation))
     headers.set("Authorization", `Bearer ${token}`);
@@ -242,6 +243,8 @@ export async function handleAuth(request: NextRequest, operation: Operation, age
   }
   if (operation === "create-agent" && upstream.ok && upstream.headers.get("etag"))
     response.headers.set("ETag", upstream.headers.get("etag")!);
+  if (upstream.ok)
+    forwardResourceVersionResponse(upstream, response);
   const cookieOptions = { httpOnly: true, secure: config.secure, sameSite: "strict" as const, path: "/" };
   if ((operation === "sign-in" || operation === "otp-verify") && upstream.status === 200) {
     const created = upstream.headers.get("X-Session-Token");

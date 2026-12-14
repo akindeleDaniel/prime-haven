@@ -2,6 +2,7 @@ import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { boundedBody, configuration, failure, NO_STORE } from "./auth";
 import { addTrustedRateLimitClientIp } from "./rate-limit-identity";
+import { forwardResourceVersionRequest, forwardResourceVersionResponse } from "../resource-version";
 
 type Operation = "submit" | "agentList" | "adminList" | "read" | "status" | "notes" | "addNote" | "notifications" | "retry" | "delete";
 
@@ -90,8 +91,8 @@ export async function handleInquiries(request: NextRequest, operation: Operation
     headers.set("Origin", config.origin);
     headers.set("X-Prime-Haven-CSRF", "1");
   }
-  if (["status", "delete"].includes(operation) && request.headers.get("if-match"))
-    headers.set("If-Match", request.headers.get("if-match")!);
+  if (["status", "delete"].includes(operation))
+    forwardResourceVersionRequest(request, headers);
   const path = publicRequest ? "/public/inquiries" : operation === "agentList" ? "/agent/inquiries" : operation === "adminList" ? "/admin/inquiries"
     : operation === "delete" ? `/admin/inquiries/${id}` : operation === "notifications" ? `/admin/inquiries/${id}/notifications` : operation === "retry" ? `/admin/inquiries/${id}/notifications/${notificationId}/retries`
       : `/inquiries/${id}${operation === "status" ? "/status" : ["notes", "addNote"].includes(operation) ? "/notes" : ""}`;
@@ -123,6 +124,8 @@ export async function handleInquiries(request: NextRequest, operation: Operation
         payload = { data: operation === "retry" ? notification(json.data) : operation === "addNote" ? note(json.data) : inquiry(json.data) };
     }
     const response = NextResponse.json(payload, { status: upstream.status, headers: NO_STORE });
+    if (upstream.ok)
+      forwardResourceVersionResponse(upstream, response);
     if (upstream.headers.get("etag"))
       response.headers.set("ETag", upstream.headers.get("etag")!);
     if (upstream.status === 429 && upstream.headers.get("retry-after"))

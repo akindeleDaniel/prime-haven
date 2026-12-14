@@ -2,6 +2,7 @@ import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { boundedBody, configuration, failure, NO_STORE } from "./auth";
 import { object, adminProjection } from "./admin-projections";
+import { forwardResourceVersionRequest, forwardResourceVersionResponse } from "../resource-version";
 
 type Resource = "agents" | "settings" | "amenities" | "audit-logs";
 
@@ -36,9 +37,7 @@ export async function handleAdmin(request: NextRequest, resource: Resource, id?:
     headers.set("Origin", config.origin);
     headers.set("X-Prime-Haven-CSRF", "1");
     headers.set("Content-Type", "application/json");
-    const etag = request.headers.get("if-match");
-    if (etag)
-      headers.set("If-Match", etag);
+    forwardResourceVersionRequest(request, headers);
     try {
       body = await boundedBody(request, resource === "settings" ? 32768 : 8192);
     } catch (error) {
@@ -81,6 +80,8 @@ export async function handleAdmin(request: NextRequest, resource: Resource, id?:
     payload = { data };
   }
   const response = NextResponse.json(payload, { status: upstream.status, headers: NO_STORE });
+  if (!list)
+    forwardResourceVersionResponse(upstream, response);
   const etag = upstream.headers.get("etag");
   if (!list && etag)
     response.headers.set("ETag", etag);

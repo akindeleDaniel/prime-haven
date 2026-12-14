@@ -1,6 +1,7 @@
 import { meEtag } from "../auth/profile.js";
 import { Router } from "express";
 import { ApiError } from "../http/errors.js";
+import { resourceVersionFromRequest, setResourceVersion } from "../http/resource-version.js";
 import { bearer, currentUser, loginRateLimit, requireAuthentication, requireRoles, type RateLimitFactory } from "../auth/middleware.js";
 import type { AuthService } from "../auth/service.js";
 import { agentCreateSchema, emptySchema, loginSchema, otpCodeSchema, otpSettingSchema, parseInput } from "../auth/validation.js";
@@ -70,7 +71,7 @@ export function authRouter(service: AuthService, rateLimiter: RateLimitFactory =
   });
   router.get("/me", requireAuthentication(service), requireRoles("AGENT", "ADMINISTRATOR"), (request, response) => {
     const user = currentUser(request);
-    response.setHeader("ETag", meEtag(user));
+    setResourceVersion(response, meEtag(user));
     response.json({ data: user });
   });
   router.post("/auth/invitation-acceptances", rateLimiter(), async (request, response) => {
@@ -80,12 +81,12 @@ export function authRouter(service: AuthService, rateLimiter: RateLimitFactory =
   router.post("/admin/agents", requireAuthentication(service), requireRoles("ADMINISTRATOR"), async (request, response) => {
     const input = parseInput(agentCreateSchema, request.body);
     const result = await service.createAgent(currentUser(request).id, input, bearer(request)!);
-    response.setHeader("ETag", result.agent.etag);
+    setResourceVersion(response, result.agent.etag);
     response.status(201).json({ data: result });
   });
   router.post("/admin/agents/:id/invitations", requireAuthentication(service), requireRoles("ADMINISTRATOR"), async (request, response) => {
     parseInput(emptySchema, request.body ?? {});
-    response.status(202).json({ data: await service.resendAgentInvitation(currentUser(request).id, request.params.id, request.get("If-Match"), bearer(request)!) });
+    response.status(202).json({ data: await service.resendAgentInvitation(currentUser(request).id, request.params.id, resourceVersionFromRequest(request), bearer(request)!) });
   });
   return router;
 }

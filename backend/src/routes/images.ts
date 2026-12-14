@@ -4,6 +4,7 @@ import type { AuthService } from "../auth/service.js";
 import type { ImageService } from "../images/service.js";
 import { emptySchema, parseInput } from "../auth/validation.js";
 import { ApiError } from "../http/errors.js";
+import { resourceVersionFromRequest, setResourceVersion } from "../http/resource-version.js";
 export function imageRouter(auth: AuthService, images: ImageService, rateLimiter: RateLimitFactory = loginRateLimit) {
   const router = Router();
   router.use("/properties", requireAuthentication(auth), requireRoles("AGENT"), (request, _response, next) => {
@@ -20,8 +21,8 @@ export function imageRouter(auth: AuthService, images: ImageService, rateLimiter
     response.json({ data: await images.verify(currentUser(request), bearer(request)!, request.params.id, request.params.assetId) });
   });
   router.put("/properties/:id/images", async (request, response) => {
-    const data = await images.gallery(currentUser(request), bearer(request)!, request.params.id, request.body, request.get("If-Match"));
-    response.setHeader("ETag", data.etag);
+    const data = await images.gallery(currentUser(request), bearer(request)!, request.params.id, request.body, resourceVersionFromRequest(request));
+    setResourceVersion(response, data.etag);
     response.json({ data });
   });
   return router;

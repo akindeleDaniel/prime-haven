@@ -4,6 +4,7 @@ import type { AuthService } from "../auth/service.js";
 import { emptySchema, parseInput } from "../auth/validation.js";
 import type { PropertyService } from "../properties/service.js";
 import { ApiError } from "../http/errors.js";
+import { resourceVersionFromRequest, setResourceVersion } from "../http/resource-version.js";
 
 export function propertyRouter(auth: AuthService, service: PropertyService): Router {
   const router = Router();
@@ -27,7 +28,7 @@ export function propertyRouter(auth: AuthService, service: PropertyService): Rou
       throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
     const property = await service.create(currentUser(request), bearer(request)!, request.body);
     response.status(201).setHeader("Location", `/api/v1/agent/properties/${property.id}`);
-    response.setHeader("ETag", property.etag);
+    setResourceVersion(response, property.etag);
     response.json({ data: property });
   });
   router.use("/agent/properties/:id", (request, _response, next) => {
@@ -37,30 +38,30 @@ export function propertyRouter(auth: AuthService, service: PropertyService): Rou
   });
   router.get("/agent/properties/:id", async (request, response) => {
     const property = await service.read(currentUser(request), bearer(request)!, request.params.id);
-    response.setHeader("ETag", property.etag);
+    setResourceVersion(response, property.etag);
     response.json({ data: property });
   });
   router.patch("/agent/properties/:id", async (request, response) => {
-    const property = await service.edit(currentUser(request), bearer(request)!, request.params.id, request.body, request.get("If-Match"));
-    response.setHeader("ETag", property.etag);
+    const property = await service.edit(currentUser(request), bearer(request)!, request.params.id, request.body, resourceVersionFromRequest(request));
+    setResourceVersion(response, property.etag);
     response.json({ data: property });
   });
   router.post("/agent/properties/:id/duplicates", async (request, response) => {
     parseInput(emptySchema, request.body ?? {});
     const property = await service.duplicate(currentUser(request), bearer(request)!, request.params.id);
     response.status(201).setHeader("Location", `/api/v1/agent/properties/${property.id}`);
-    response.setHeader("ETag", property.etag);
+    setResourceVersion(response, property.etag);
     response.json({ data: property });
   });
   router.post("/agent/properties/:id/submissions", async (request, response) => {
-    const property = await service.submit(currentUser(request), bearer(request)!, request.params.id, request.body, request.get("If-Match"));
-    response.setHeader("ETag", property.etag);
+    const property = await service.submit(currentUser(request), bearer(request)!, request.params.id, request.body, resourceVersionFromRequest(request));
+    setResourceVersion(response, property.etag);
     response.json({ data: property });
   });
   router.patch("/agent/properties/:id/status", async (request, response) => {
-    const property = await service.changeStatus(currentUser(request), bearer(request)!, request.params.id, request.body, request.get("If-Match"));
+    const property = await service.changeStatus(currentUser(request), bearer(request)!, request.params.id, request.body, resourceVersionFromRequest(request));
     if ("etag" in property)
-      response.setHeader("ETag", property.etag);
+      setResourceVersion(response, property.etag);
     response.json({ data: property });
   });
   router.use("/admin/properties", requireAuthentication(auth), requireRoles("ADMINISTRATOR"));
@@ -74,30 +75,30 @@ export function propertyRouter(auth: AuthService, service: PropertyService): Rou
   });
   router.get("/admin/properties/:id", async (request, response) => {
     const property = await service.adminRead(currentUser(request), bearer(request)!, request.params.id);
-    response.setHeader("ETag", property.etag);
+    setResourceVersion(response, property.etag);
     response.json({ data: property });
   });
   router.patch("/admin/properties/:id/status", async (request, response) => {
-    const property = await service.changeStatus(currentUser(request), bearer(request)!, request.params.id, request.body, request.get("If-Match"), true);
+    const property = await service.changeStatus(currentUser(request), bearer(request)!, request.params.id, request.body, resourceVersionFromRequest(request), true);
     if ("etag" in property)
-      response.setHeader("ETag", property.etag);
+      setResourceVersion(response, property.etag);
     response.json({ data: property });
   });
   router.patch("/admin/properties/:id/badges", async (req, res) => {
-    const data = await service.badges(currentUser(req), bearer(req)!, req.params.id, req.body, req.get("If-Match"));
-    res.setHeader("ETag", data.etag);
+    const data = await service.badges(currentUser(req), bearer(req)!, req.params.id, req.body, resourceVersionFromRequest(req));
+    setResourceVersion(res, data.etag);
     res.json({ data });
   });
   router.patch("/admin/properties/:id/owner", async (req, res) => {
-    const data = await service.reassign(currentUser(req), bearer(req)!, req.params.id, req.body, req.get("If-Match"));
-    res.setHeader("ETag", data.etag);
+    const data = await service.reassign(currentUser(req), bearer(req)!, req.params.id, req.body, resourceVersionFromRequest(req));
+    setResourceVersion(res, data.etag);
     res.json({ data });
   });
   for (const scope of ["admin", "agent"])
     router.delete("/" + scope + "/properties/:id", async (req, res) => {
       if ((req.get("Content-Length") ?? "0") !== "0" || req.get("Transfer-Encoding"))
         throw new ApiError(400, "INVALID_REQUEST", "Deletion does not accept a request body.");
-      await service.remove(currentUser(req), bearer(req)!, req.params.id, req.get("If-Match"), scope === "admin");
+      await service.remove(currentUser(req), bearer(req)!, req.params.id, resourceVersionFromRequest(req), scope === "admin");
       res.status(204).end();
     });
   return router;

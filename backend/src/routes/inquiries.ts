@@ -3,6 +3,7 @@ import { bearer, currentUser, loginRateLimit, requireAuthentication, requireRole
 import type { AuthService } from "../auth/service.js";
 import type { InquiryService } from "../inquiries/service.js";
 import { ApiError } from "../http/errors.js";
+import { resourceVersionFromRequest, setResourceVersion } from "../http/resource-version.js";
 
 export function inquiryRouter(auth: AuthService, service: InquiryService, rateLimiter: RateLimitFactory = loginRateLimit) {
   const router = Router();
@@ -21,7 +22,7 @@ export function inquiryRouter(auth: AuthService, service: InquiryService, rateLi
   router.get("/admin/inquiries", async (request, response) => { response.json(await service.list(currentUser(request), bearer(request)!, params(request.originalUrl), true)); });
   router.delete("/admin/inquiries/:id", async (request, response) => {
     noQuery(request.originalUrl);
-    await service.privacy.deleteVerified(currentUser(request), bearer(request)!, request.params.id, request.body, request.get("If-Match"));
+    await service.privacy.deleteVerified(currentUser(request), bearer(request)!, request.params.id, request.body, resourceVersionFromRequest(request));
     response.status(204).end();
   });
   router.get("/admin/inquiries/:id/notifications", async (request, response) => {
@@ -36,13 +37,13 @@ export function inquiryRouter(auth: AuthService, service: InquiryService, rateLi
   router.get("/inquiries/:id", async (request, response) => {
     noQuery(request.originalUrl);
     const data = await service.read(currentUser(request), bearer(request)!, request.params.id);
-    response.setHeader("ETag", data.etag);
+    setResourceVersion(response, data.etag);
     response.json({ data });
   });
   router.patch("/inquiries/:id/status", async (request, response) => {
     noQuery(request.originalUrl);
-    const data = await service.status(currentUser(request), bearer(request)!, request.params.id, request.body, request.get("If-Match"));
-    response.setHeader("ETag", data.etag);
+    const data = await service.status(currentUser(request), bearer(request)!, request.params.id, request.body, resourceVersionFromRequest(request));
+    setResourceVersion(response, data.etag);
     response.json({ data });
   });
   router.get("/inquiries/:id/notes", async (request, response) => { response.json(await service.notes(currentUser(request), bearer(request)!, request.params.id, params(request.originalUrl))); });
