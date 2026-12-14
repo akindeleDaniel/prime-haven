@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { adminRequest, requestMessage, type Pagination } from "@/lib/admin-client";
 import { auditActions, auditSubjects, type AuditLog } from "@/lib/audit";
 import { ArchLoader } from "./arch-loader";
@@ -20,20 +20,24 @@ export function AuditLogs({ query, filters }: {
   query: string;
   filters: Record<string, string | string[] | undefined>;
 }) {
-  const filterVersion = useRef(0);
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    const version = filterVersion.current;
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) {
+        setResult(null);
+        setError("");
+      }
+    });
     adminRequest<Result>(`/api/v1/admin/audit-logs?${query}`, undefined, controller.signal).then(({ payload }) => {
-      if (!controller.signal.aborted && version === filterVersion.current) {
+      if (!controller.signal.aborted) {
         setResult(payload);
         setError("");
       }
     }).catch(caught => {
-      if (!controller.signal.aborted && version === filterVersion.current)
+      if (!controller.signal.aborted)
         setError(requestMessage(caught));
     });
     return () => controller.abort();
@@ -61,7 +65,7 @@ export function AuditLogs({ query, filters }: {
       className="admin-filters"
       action="/admin/audit-logs"
       query={query}
-      onFilterChange={() => { filterVersion.current++; setResult(null); setError(""); }}
+      clearClassName="admin-text-link"
     >
       <div className="admin-field">
           <label htmlFor="audit-actor">Actor ID</label>
@@ -110,7 +114,6 @@ export function AuditLogs({ query, filters }: {
             <option value="created_asc">Oldest first</option>
           </select>
         </div>
-      <Link className="admin-text-link" href="/admin/audit-logs">Clear</Link>
       </AutoFilterForm>
       {error ? <div className="admin-state" role="alert">
         <h2>Audit logs unavailable</h2>

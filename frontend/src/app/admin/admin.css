@@ -107,6 +107,7 @@
 .admin-filters .admin-field { flex: 1 1 140px; }
 .admin-text-link, .admin-back-link { color: var(--crimson); text-decoration: underline; text-underline-offset: 3px; font-size: 11px; }
 button.admin-text-link { padding: 10px; border: 0; background: transparent; cursor: pointer; }
+button.admin-text-link:disabled { color: #77736d; cursor: not-allowed; }
 .admin-filters > .admin-text-link { padding: 14px 4px; }
 .admin-roster { padding: 0; }
 .admin-alert { padding: 14px 17px; border: 1px solid #b6c1b7; background: #eaf0e8; color: #28432c; font-size: 12px; line-height: 1.75; margin: 0 0 22px; overflow-wrap: anywhere; }

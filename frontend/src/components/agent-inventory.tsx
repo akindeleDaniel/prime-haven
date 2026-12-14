@@ -12,7 +12,6 @@ import { AutoFilterForm } from "./auto-filter-form";
 export function AgentInventory({ query }: {
   query: string;
 }) {
-  const filterVersion = useRef(0);
   const router = useRouter();
   const confirmation = useConfirmation();
   const [result, setResult] = useState<Inventory | null>(null);
@@ -26,12 +25,17 @@ export function AgentInventory({ query }: {
   const params = new URLSearchParams(query);
   useEffect(() => {
     const controller = new AbortController();
-    const version = filterVersion.current;
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) {
+        setResult(null);
+        setError("");
+      }
+    });
     agentRequest<Inventory>(`/api/v1/agent/properties?${query}`, undefined, controller.signal).then(({ payload }) => {
-      if (!controller.signal.aborted && version === filterVersion.current)
+      if (!controller.signal.aborted)
         setResult(payload);
     }).catch(caught => {
-      if (!controller.signal.aborted && version === filterVersion.current)
+      if (!controller.signal.aborted)
         setError(agentError(caught));
     });
     return () => controller.abort();
@@ -102,7 +106,7 @@ export function AgentInventory({ query }: {
       className="admin-filters"
       action="/agent/properties"
       query={query}
-      onFilterChange={() => { filterVersion.current++; setResult(null); setError(""); }}
+      clearClassName="admin-text-link"
     >
       <div className="admin-field">
           <label htmlFor="property-status">Status</label>
@@ -122,7 +126,6 @@ export function AgentInventory({ query }: {
         </div>
       <label className="agent-check agent-filter-check">
           <input type="checkbox" name="rejectedOnly" value="true" defaultChecked={params.get("rejectedOnly") === "true"} />Returned with feedback</label>
-      <Link className="admin-text-link" href="/agent/properties">Clear</Link>
       </AutoFilterForm>
       {error ? <div className="admin-state" role="alert">
         <h2>Could not load properties</h2>

@@ -76,6 +76,12 @@ export function AdministrationSettings() {
   }, [settingsRevision]);
   useEffect(() => {
     const controller = new AbortController();
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) {
+        setAmenityResult(null);
+        setAmenityError("");
+      }
+    });
     const query = new URLSearchParams({ page: String(amenityPage), pageSize: "20" });
     if (amenityFilter !== "all")
       query.set("isActive", amenityFilter);
@@ -322,10 +328,10 @@ export function AdministrationSettings() {
             <option value="false">Inactive</option>
           </select>
         </div>
-        {amenityError && <p className="admin-alert error" role="alert">
-          {amenityError}
-        </p>}
-        {!amenityResult ? <p role="status">Loading amenities…</p> : amenityResult.data.length ? <>
+        {amenityError ? <div className="admin-alert error" role="alert">
+          <p>{amenityError}</p>
+          <button className="admin-button secondary" type="button" onClick={() => setAmenityRevision(value => value + 1)}>Retry</button>
+        </div> : !amenityResult ? <p role="status">Loading amenities…</p> : amenityResult.data.length ? <>
           <ul className="staff-amenity-list">
             {amenityResult.data.map(item => <li key={item.id}>
               <div>

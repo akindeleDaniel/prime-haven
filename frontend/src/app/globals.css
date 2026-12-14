@@ -200,6 +200,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .filter-apply span { font-size: 15px; transition: transform .2s ease; }
 .filter-apply:hover span { transform: translate(3px,-3px); }
 .filter-reset, .clear-active-filters { color: var(--crimson); font-size: 12px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.filter-reset:disabled { border: 0; padding: 0; background: transparent; color: #77736d; cursor: not-allowed; }
 .properties-results { min-width: 0; }
 .results-heading-row { display: flex; justify-content: space-between; align-items: end; gap: 1rem; margin-bottom: 23px; }
 .results-heading-row .eyebrow { margin: 0 0 7px; }

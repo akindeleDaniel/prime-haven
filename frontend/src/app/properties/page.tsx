@@ -256,7 +256,9 @@ function SearchFilters({ query, amenities, amenitiesUnavailable }: {
           </select>
         </label>
         <div className="filter-actions">
-          <Link className="filter-reset" href="/properties">Clear all</Link>
+          {Array.from(query.entries()).some(([key, value]) => !["page", "pageSize"].includes(key) && !(key === "sort" && value === "newest"))
+            ? <Link className="filter-reset" href="/properties">Clear all</Link>
+            : <button className="filter-reset" type="button" disabled>Clear all</button>}
         </div>
       </div>
     </details>

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { adminRequest, AdminRequestError, deliveryMessage, requestMessage, type AgentAccount, type Pagination, type Delivery } from "@/lib/admin-client";
 import { AutoFilterForm } from "./auto-filter-form";
 
@@ -94,7 +94,6 @@ function CreateAgent({ onCreated, onCancel }: {
 export function AgentList({ query }: {
   query: string;
 }) {
-  const filterVersion = useRef(0);
   const [result, setResult] = useState<{
     data: AgentAccount[];
     pagination: Pagination;
@@ -109,15 +108,20 @@ export function AgentList({ query }: {
   const params = new URLSearchParams(query);
   useEffect(() => {
     const controller = new AbortController();
-    const version = filterVersion.current;
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) {
+        setResult(null);
+        setError("");
+      }
+    });
     adminRequest<{
       data: AgentAccount[];
       pagination: Pagination;
     }>(`/api/v1/admin/agents?${query}`, undefined, controller.signal).then(({ payload }) => {
-      if (!controller.signal.aborted && version === filterVersion.current)
+      if (!controller.signal.aborted)
         setResult(payload);
     }).catch(caught => {
-      if (!controller.signal.aborted && version === filterVersion.current)
+      if (!controller.signal.aborted)
         setError(requestMessage(caught));
     });
     return () => controller.abort();
@@ -154,7 +158,7 @@ export function AgentList({ query }: {
         className="admin-filters"
         action="/admin/agents"
         query={query}
-        onFilterChange={() => { filterVersion.current++; setResult(null); setError(""); }}
+        clearClassName="admin-text-link"
       >
         <div className="admin-field">
           <label htmlFor="agent-account-status">Account status</label>
@@ -179,7 +183,6 @@ export function AgentList({ query }: {
             <option value="name_asc">Name A–Z</option>
           </select>
         </div>
-        <Link className="admin-text-link" href="/admin/agents">Clear</Link>
       </AutoFilterForm>
       {error ? <div className="admin-state" role="alert">
         <h2>Could not load agents</h2>

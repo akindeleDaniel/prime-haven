@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- Authorized staff delivery URLs bypass the public optimizer cache. */
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { adminRequest, requestMessage, type AgentAccount } from "@/lib/admin-client";
 import { adminStatuses, propertyDate, type AdminPropertyList } from "@/lib/admin-properties";
 import { propertyPrice } from "@/lib/agent-properties";
@@ -13,7 +13,6 @@ export function AdminProperties({ query, reviewQueue = false }: {
   query: string;
   reviewQueue?: boolean;
 }) {
-  const filterVersion = useRef(0);
   const [result, setResult] = useState<AdminPropertyList | null>(null);
   const [owners, setOwners] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
@@ -22,9 +21,14 @@ export function AdminProperties({ query, reviewQueue = false }: {
   const base = reviewQueue ? "/admin/review-queue" : "/admin/properties";
   useEffect(() => {
     const controller = new AbortController();
-    const version = filterVersion.current;
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) {
+        setResult(null);
+        setError("");
+      }
+    });
     adminRequest<AdminPropertyList>(`/api/v1/admin/properties?${query}`, undefined, controller.signal).then(async ({ payload }) => {
-      if (controller.signal.aborted || version !== filterVersion.current)
+      if (controller.signal.aborted)
         return;
       setResult(payload);
       const ids = [...new Set(payload.data.map(property => property.ownerId))];
@@ -38,10 +42,10 @@ export function AdminProperties({ query, reviewQueue = false }: {
           return [id, "Agent unavailable"] as const;
         }
       }));
-      if (!controller.signal.aborted && version === filterVersion.current)
+      if (!controller.signal.aborted)
         setOwners(Object.fromEntries(names));
     }).catch(caught => {
-      if (!controller.signal.aborted && version === filterVersion.current)
+      if (!controller.signal.aborted)
         setError(requestMessage(caught));
     });
     return () => controller.abort();
@@ -68,7 +72,7 @@ export function AdminProperties({ query, reviewQueue = false }: {
         className="admin-filters"
         action={base}
         query={query}
-        onFilterChange={() => { filterVersion.current++; setResult(null); setError(""); }}
+        clearClassName="admin-text-link"
       >
         <div className="admin-field">
           <label htmlFor="admin-property-status">Status</label>
@@ -113,7 +117,6 @@ export function AdminProperties({ query, reviewQueue = false }: {
             <option value="submitted_asc">Oldest submission</option>
           </select>
         </div>
-        <Link className="admin-text-link" href={base}>Clear</Link>
       </AutoFilterForm>}
       {error ? <div className="admin-state" role="alert">
         <h2>Could not load properties</h2>

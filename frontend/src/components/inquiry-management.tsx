@@ -20,7 +20,6 @@ export function InquiryManagement({ role, query }: {
   role: Role;
   query: string;
 }) {
-  const filterVersion = useRef(0);
   const admin = role === "admin", base = `/${role}/inquiries`;
   const params = new URLSearchParams(query);
   const confirmation = useConfirmation();
@@ -74,14 +73,19 @@ export function InquiryManagement({ role, query }: {
   }, [admin]);
   useEffect(() => {
     const controller = new AbortController();
-    const version = filterVersion.current;
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) {
+        setList(null);
+        setError("");
+      }
+    });
     inquiryRequest<InquiryPage>(`/api/v1/${role}/inquiries?${query}`, undefined, controller.signal)
       .then(({ payload }) => {
-        if (!controller.signal.aborted && version === filterVersion.current)
+        if (!controller.signal.aborted)
           setList(payload);
       })
       .catch(caught => {
-        if (!controller.signal.aborted && version === filterVersion.current)
+        if (!controller.signal.aborted)
           setError(inquiryError(caught));
       });
     return () => controller.abort();
@@ -196,7 +200,7 @@ export function InquiryManagement({ role, query }: {
       className="admin-filters"
       action={base}
       query={query}
-      onFilterChange={() => { filterVersion.current++; setList(null); setError(""); }}
+      clearClassName="admin-text-link"
     >
         <label className="admin-field">Status<select name="status" defaultValue={params.get("status") ?? ""}>
             <option value="">All statuses</option>
@@ -223,7 +227,6 @@ export function InquiryManagement({ role, query }: {
             </select>
           </label>
         </>}
-      <Link className="admin-text-link" href={base}>Clear</Link>
       </AutoFilterForm>
       {error ? <div className="admin-state" role="alert">
         <h2>Inquiries unavailable</h2>
