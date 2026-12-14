@@ -175,10 +175,24 @@ export function draftPayload(values: DraftValues): {
   return { content, amenityIds: [...values.amenityIds] };
 }
 
+export function draftFingerprint(values: DraftValues): string {
+  const payload = draftPayload(values);
+  return JSON.stringify({
+    content: payload.content,
+    amenityIds: [...payload.amenityIds].sort(),
+  });
+}
+
+export function hasMeaningfulDraftContent(values: DraftValues): boolean {
+  const { content, amenityIds } = draftPayload(values);
+  return amenityIds.length > 0 || Object.entries(content).some(([key, value]) =>
+    key !== "negotiable" && key !== "showExactAddress" && value !== null);
+}
+
 export function validateDraft(values: DraftValues): Record<string, string> {
   const errors: Record<string, string> = {};
   const { content } = draftPayload(values);
-  const bounds = { title: [10, 120], description: [50, 5000], city: [1, 120], neighbourhood: [1, 120], exactAddress: [1, 300], titleDocumentType: [1, 120] } as const;
+  const bounds = { title: [1, 120], description: [1, 5000], city: [1, 120], neighbourhood: [1, 120], exactAddress: [1, 300], titleDocumentType: [1, 120] } as const;
   for (const [key, [min, max]] of Object.entries(bounds)) {
     const value = content[key as keyof typeof bounds];
     if (value && (value.length < min || value.length > max))

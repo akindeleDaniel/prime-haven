@@ -65,9 +65,9 @@
 .admin-section-heading { display: flex; gap: 15px; justify-content: space-between; align-items: center; margin-bottom: 17px; }
 .admin-section-heading h2 { margin: 0; }
 .admin-button { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 42px; padding: 11px 16px; border: 1px solid var(--crimson); background: var(--crimson); color: white; font-size: 11px; font-weight: 600; line-height: 1.5; cursor: pointer; transition: background .2s, border-color .2s; }
-.admin-button:hover { background: #8b1028; border-color: #8b1028; }
+.admin-button:hover:not(:disabled) { background: #8b1028; border-color: #8b1028; }
 .admin-button.secondary { background: transparent; border-color: #b8b2a9; color: var(--obsidian); }
-.admin-button.secondary:hover { background: #e9e6df; border-color: #7c736a; }
+.admin-button.secondary:hover:not(:disabled) { background: #e9e6df; border-color: #7c736a; }
 .admin-button:disabled { opacity: .5; cursor: not-allowed; }
 .admin-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; margin-bottom: 24px; }
 .admin-metric { border: 1px solid var(--line); border-top: 2px solid #9f6170; background: #f9f8f4; padding: 20px; }

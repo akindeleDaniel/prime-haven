@@ -23,11 +23,12 @@ function CreateAgent({ onCreated, onCancel }: {
   onCancel: () => void;
 }) {
   const [pending, setPending] = useState(false);
+  const [canCreate, setCanCreate] = useState(false);
   const [error, setError] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending)
+    if (pending || !canCreate)
       return;
     const form = new FormData(event.currentTarget);
     setError("");
@@ -52,7 +53,7 @@ function CreateAgent({ onCreated, onCancel }: {
   return <section className="admin-card admin-create" aria-labelledby="create-agent-title">
     <h2 id="create-agent-title">Create an agent account</h2>
     <p>The agent chooses their password through the invitation. Creation does not activate the account.</p>
-    <form onSubmit={submit} className="admin-form" aria-busy={pending}>
+    <form onSubmit={submit} onInput={event => setCanCreate(event.currentTarget.checkValidity())} className="admin-form" aria-busy={pending}>
       {error && <p className="admin-alert error" role="alert">
         {error}
       </p>}
@@ -82,7 +83,7 @@ function CreateAgent({ onCreated, onCancel }: {
       </div>
       <p className="admin-fine-print">An invitation email is attempted by the existing backend. If delivery is disabled or fails, the account is saved and the result will say it was not sent.</p>
       <div className="admin-actions">
-        <button className="admin-button" disabled={pending} type="submit">
+        <button className="admin-button" disabled={pending || !canCreate} type="submit">
           {pending ? "Creating account…" : "Create account & invite"}
         </button>
         <button className="admin-button secondary" disabled={pending} type="button" onClick={onCancel}>Cancel</button>

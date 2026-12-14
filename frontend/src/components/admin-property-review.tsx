@@ -284,7 +284,7 @@ export function AdminPropertyReview({ id }: {
           </small>}
         </div>
         <div className="admin-actions">
-          <button className="admin-button" type="submit" disabled={pending || blocked || !etag}>Unpublish with reason</button>
+          <button className="admin-button" type="submit" disabled={pending || blocked || !etag || !unpublishReason.trim() || unpublishReason.trim().length > 1000}>Unpublish with reason</button>
           <button className="admin-button secondary" type="button" disabled={pending} onClick={() => setPanel(null)}>Cancel</button>
         </div>
       </form>
@@ -321,7 +321,7 @@ export function AdminPropertyReview({ id }: {
           {eligibleAgents.length === 0 && <small>No other eligible agents are available.</small>}
         </div>
         <div className="admin-actions">
-          <button className="admin-button" type="submit" disabled={pending || blocked || !etag || eligibleAgents.length === 0}>Reassign agent</button>
+          <button className="admin-button" type="submit" disabled={pending || blocked || !etag || !newOwnerId || newOwnerId === property.ownerId}>Reassign agent</button>
           <button className="admin-button secondary" type="button" disabled={pending} onClick={() => setPanel(null)}>Cancel</button>
         </div>
       </form>}
@@ -459,7 +459,7 @@ export function AdminPropertyReview({ id }: {
               </small>}
             </div>
             <div className="admin-actions">
-              <button className="admin-button secondary" type="submit" disabled={pending || blocked || !etag}>Reject & return to Draft</button>
+              <button className="admin-button secondary" type="submit" disabled={pending || blocked || !etag || reason.trim().length < 10 || reason.trim().length > 1000}>Reject & return to Draft</button>
             </div>
           </form>
         </section>}

@@ -22,7 +22,7 @@
 .inquiry-honeypot { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .inquiry-caveat { margin: -5px 0 0; color: #655c55; font-size: 12px; line-height: 1.6; }
 .public-inquiry-form > .detail-primary-link { justify-self: start; min-width: 160px; background: var(--crimson); border-color: var(--crimson); color: white; }
-.public-inquiry-form > .detail-primary-link:disabled { opacity: .65; cursor: wait; }
+.public-inquiry-form > .detail-primary-link:disabled { opacity: .5; cursor: not-allowed; }
 .inquiry-success p { line-height: 1.7; }
 .inquiry-success button { border: 1px solid var(--crimson); background: var(--crimson); color: white; padding: 12px 17px; cursor: pointer; }
 @media (max-width: 600px) { .public-inquiry-dialog-body { padding: 25px 18px; } .inquiry-form-grid { grid-template-columns: 1fr; } }

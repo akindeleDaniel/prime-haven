@@ -73,6 +73,15 @@ export function AgentProfile() {
   } | null>(null);
   const [photoProgress, setPhotoProgress] = useState(0);
   const actionBusy = useRef(false);
+  const profileDirty = !!profile && (
+    name.trim() !== profile.name.trim()
+    || phone.trim() !== profile.phone.trim()
+    || (biography.trim() || null) !== (profile.biography?.trim() || null)
+  );
+  const profileValid = !!name.trim()
+    && name.trim().length <= 120
+    && phonePattern.test(phone.trim())
+    && biography.length <= 1000;
   function accept(data: Profile, tag: string | null) {
     setProfile(data);
     setEtag(tag ?? "");
@@ -168,6 +177,8 @@ export function AgentProfile() {
   }
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!profileDirty || busy || !etag)
+      return;
     if (!name.trim() || !phonePattern.test(phone.trim()) || biography.length > 1000) {
       setFields({
         name: !name.trim() ? "Enter your name." : undefined, phone: !phonePattern.test(phone.trim()) ? "Use international format, for example +2348012345678." : undefined,
@@ -354,7 +365,7 @@ export function AgentProfile() {
           <p className="staff-muted">Account email: {profile.email}
           </p>
           <div className="admin-actions">
-            <button className="admin-button" disabled={busy} type="submit">
+            <button className="admin-button" disabled={busy || !etag || !profileDirty || !profileValid} type="submit">
               {busy ? "Saving…" : "Save profile"}
             </button>
             <button
@@ -397,7 +408,13 @@ export function AgentProfile() {
         {passwordError && <p className="admin-alert error" role="alert">
             {passwordError}
           </p>}
-          <button className="admin-button" disabled={passwordBusy} type="submit">
+          <button
+            className="admin-button"
+            disabled={passwordBusy || !currentPassword || currentPassword === newPassword
+              || Array.from(newPassword).length < 10
+              || new TextEncoder().encode(newPassword).length > 72}
+            type="submit"
+          >
             {passwordBusy ? "Changing…" : "Change password"}
           </button>
         </form>

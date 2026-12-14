@@ -20,6 +20,19 @@ type Settings = {
   etag: string;
 };
 
+type SettingsForm = Pick<Settings, "contactEmail" | "phone" | "whatsappNumber" | "address" | "socialLinks" | "featuredPropertyCount">;
+
+function settingsFingerprint(value: SettingsForm) {
+  return JSON.stringify({
+    contactEmail: value.contactEmail.trim(),
+    phone: value.phone.trim(),
+    whatsappNumber: value.whatsappNumber.trim(),
+    address: value.address.trim(),
+    socialLinks: value.socialLinks.map(link => ({ label: link.label.trim(), url: link.url.trim() })),
+    featuredPropertyCount: value.featuredPropertyCount,
+  });
+}
+
 type Amenity = {
   id: string;
   name: string;
@@ -34,6 +47,34 @@ type AmenityPage = {
 };
 
 const phone = /^\+[1-9]\d{7,14}$/;
+
+function validateSettings(form: SettingsForm) {
+  const errors: Record<string, string> = {};
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contactEmail.trim()))
+    errors.contactEmail = "Enter a valid email address.";
+  if (!phone.test(form.phone.trim()))
+    errors.phone = "Use international format, for example +2348012345678.";
+  if (!phone.test(form.whatsappNumber.trim()))
+    errors.whatsappNumber = "Use international format, for example +2348012345678.";
+  if (!form.address.trim() || form.address.length > 300)
+    errors.address = "Enter an address of 1–300 characters.";
+  if (!Number.isInteger(form.featuredPropertyCount) || form.featuredPropertyCount < 0 || form.featuredPropertyCount > 6)
+    errors.featuredPropertyCount = "Choose a number from 0 to 6.";
+  for (const [index, link] of form.socialLinks.entries()) {
+    if (!link.label.trim() || link.label.length > 40)
+      errors[`socialLinks.${index}.label`] = "Enter a label of 1–40 characters.";
+    try {
+      const url = new URL(link.url.trim());
+      if (!["https:", "http:"].includes(url.protocol) || url.username || url.password)
+        throw new Error();
+    } catch {
+      errors[`socialLinks.${index}.url`] = "Enter a valid public HTTP or HTTPS URL.";
+    }
+  }
+  if (new Set(form.socialLinks.map(item => item.label.trim().toLowerCase())).size !== form.socialLinks.length)
+    errors.socialLinks = "Social link labels must be unique.";
+  return errors;
+}
 
 const settingsMessage = (error: unknown) => error instanceof AdminRequestError && error.status === 412
   ? "This record changed. Reload the latest version before trying again." : requestMessage(error);
@@ -56,6 +97,8 @@ export function AdministrationSettings() {
   const busy = useRef(false);
   const [settingsRevision, setSettingsRevision] = useState(0);
   const [amenityRevision, setAmenityRevision] = useState(0);
+  const settingsDirty = !!settings && settingsFingerprint(form) !== settingsFingerprint(settings);
+  const settingsValid = !Object.keys(validateSettings(form)).length;
   useEffect(() => {
     const controller = new AbortController();
     adminRequest<{
@@ -100,32 +143,9 @@ export function AdministrationSettings() {
   function social(index: number, key: keyof SocialLink, value: string) { updateForm("socialLinks", form.socialLinks.map((item, i) => i === index ? { ...item, [key]: value } : item)); }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!settings || busy.current)
+    if (!settings || busy.current || !settingsDirty)
       return;
-    const errors: Record<string, string> = {};
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contactEmail))
-      errors.contactEmail = "Enter a valid email address.";
-    if (!phone.test(form.phone))
-      errors.phone = "Use international format, for example +2348012345678.";
-    if (!phone.test(form.whatsappNumber))
-      errors.whatsappNumber = "Use international format, for example +2348012345678.";
-    if (!form.address.trim() || form.address.length > 300)
-      errors.address = "Enter an address of 1–300 characters.";
-    if (!Number.isInteger(form.featuredPropertyCount) || form.featuredPropertyCount < 0 || form.featuredPropertyCount > 6)
-      errors.featuredPropertyCount = "Choose a number from 0 to 6.";
-    for (const [index, link] of form.socialLinks.entries()) {
-      if (!link.label.trim() || link.label.length > 40)
-        errors[`socialLinks.${index}.label`] = "Enter a label of 1–40 characters.";
-      try {
-        const url = new URL(link.url);
-        if (!["https:", "http:"].includes(url.protocol) || url.username || url.password)
-          throw new Error();
-      } catch {
-        errors[`socialLinks.${index}.url`] = "Enter a valid public HTTP or HTTPS URL.";
-      }
-    }
-    if (new Set(form.socialLinks.map(item => item.label.trim().toLowerCase())).size !== form.socialLinks.length)
-      errors.socialLinks = "Social link labels must be unique.";
+    const errors = validateSettings(form);
     setFieldErrors(errors);
     if (Object.keys(errors).length)
       return;
@@ -299,7 +319,7 @@ export function AdministrationSettings() {
           >Add social link</button>
           </fieldset>
         <div className="admin-actions">
-            <button className="admin-button" type="submit" disabled={pending}>
+            <button className="admin-button" type="submit" disabled={pending || !settingsDirty || !settingsValid}>
               {pending ? "Saving…" : "Save settings"}
             </button>
             <button className="admin-button secondary" type="button" disabled={pending} onClick={() => setSettingsRevision(value => value + 1)}>Reload latest</button>
@@ -352,7 +372,7 @@ export function AdministrationSettings() {
           maxLength={120}
           onChange={event => setEditingName(event.target.value)}
          />
-                <button className="admin-button" type="submit" disabled={pending || !editingName.trim() || editingName.trim() === item.name}>Save</button>
+                <button className="admin-button" type="submit" disabled={pending || !editingName.trim() || editingName.trim() === item.name.trim()}>Save</button>
                 <button className="admin-button secondary" type="button" onClick={() => setEditing(null)}>Cancel</button>
               </form> : <div className="agent-row-actions">
                 <button

@@ -21,6 +21,7 @@ export function AgentDetails({ id }: {
   const [blocked, setBlocked] = useState(false);
   const [revision, setRevision] = useState(0);
   const [mode, setMode] = useState("NORMAL");
+  const [reason, setReason] = useState("");
   const [action, setAction] = useState<"invitation" | "status" | null>(null);
   const path = `/api/v1/admin/agents/${id}`;
   useEffect(() => {
@@ -44,7 +45,9 @@ export function AgentDetails({ id }: {
     event.preventDefault();
     if (!agent || busy || blocked || !etag)
       return;
-    const reason = String(new FormData(event.currentTarget).get("reason") ?? "").trim();
+    const trimmedReason = reason.trim();
+    if (action === "status" && agent.accountStatus === "ACTIVE" && mode === "EMERGENCY" && !trimmedReason)
+      return;
     setBusy(true);
     setError("");
     setNotice(null);
@@ -60,13 +63,14 @@ export function AgentDetails({ id }: {
         reload();
       } else {
         const activating = agent.accountStatus === "DEACTIVATED";
-        const body = activating ? { accountStatus: "ACTIVE" } : { accountStatus: "DEACTIVATED", mode, ...(mode === "EMERGENCY" ? { reason } : {}) };
+        const body = activating ? { accountStatus: "ACTIVE" } : { accountStatus: "DEACTIVATED", mode, ...(mode === "EMERGENCY" ? { reason: trimmedReason } : {}) };
         const { payload, etag: version } = await adminRequest<{
           data: AgentAccount;
         }>(`${path}/account-status`, { method: "PATCH", body, etag });
         setAgent(payload.data);
         setEtag(version ?? payload.data.etag);
         setAction(null);
+        setReason("");
         setNotice({ text: activating ? "Account reactivated. The agent must sign in again. Previously published listings stay unpublished, and an unfinished invitation must still be accepted." : "Account deactivated. The agent has been signed out, and unused account links no longer work.", warning: false });
       }
     } catch (caught) {
@@ -171,7 +175,7 @@ export function AgentDetails({ id }: {
             className="admin-button secondary"
             type="button"
             disabled={busy || blocked || !etag}
-            onClick={() => { setAction("status"); setMode("NORMAL"); setError(""); }}
+            onClick={() => { setAction("status"); setMode("NORMAL"); setReason(""); setError(""); }}
           >
               {agent.accountStatus === "ACTIVE" ? "Deactivate account" : "Reactivate account"}
             </button>
@@ -193,12 +197,12 @@ export function AgentDetails({ id }: {
                 <p className="admin-alert error">Emergency deactivation signs the agent out, invalidates unused account links, and moves their public listings to Draft. You can reassign properties later. Listings will not be republished automatically.</p>
                 <div className="admin-field">
                   <label htmlFor="deactivation-reason">Emergency reason</label>
-                  <textarea id="deactivation-reason" name="reason" minLength={1} maxLength={1000} required disabled={busy} />
+                  <textarea id="deactivation-reason" name="reason" value={reason} onChange={event => setReason(event.target.value)} minLength={1} maxLength={1000} required disabled={busy} />
                 </div>
               </> : <p>Reassign all of this agent&apos;s properties, including archived listings, before deactivating the account. Deactivation signs the agent out and invalidates unused account links.</p>}
             </>}
             <div className="admin-actions">
-              <button className="admin-button" disabled={busy || blocked} type="submit">
+              <button className="admin-button" disabled={busy || blocked || (action === "status" && agent.accountStatus === "ACTIVE" && mode === "EMERGENCY" && !reason.trim())} type="submit">
                 {busy ? "Saving…" : action === "invitation" ? "Replace & resend invitation" : agent.accountStatus === "ACTIVE" ? "Confirm deactivation" : "Confirm reactivation"}
               </button>
               <button className="admin-button secondary" disabled={busy} type="button" onClick={() => setAction(null)}>Cancel</button>

@@ -1,19 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { validateInquiry, viewingDates, type InquiryField as Field, type InquiryType, type InquiryValues } from "@/lib/public-inquiry-validation";
 
-type InquiryType = "GENERAL" | "VIEWING_REQUEST";
-
-type Field = "name" | "phone" | "email" | "message" | "preferredViewingDate" | "preferredViewingTimeSlot" | "consent";
-
-const empty = { name: "", phone: "", email: "", message: "", preferredViewingDate: "", preferredViewingTimeSlot: "", consent: false, website: "" };
-
-function viewingDates() {
-  const today = new Date(Date.now() + 3600000).toISOString().slice(0, 10);
-  const max = new Date(Date.parse(today) + 60 * 86400000).toISOString().slice(0, 10);
-  const min = new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10);
-  return { min, max };
-}
+const empty: InquiryValues = { name: "", phone: "", email: "", message: "", preferredViewingDate: "", preferredViewingTimeSlot: "", consent: false, website: "" };
 
 export function InquiryForm({ propertyId, type, onTypeChange }: {
   propertyId?: string;
@@ -22,39 +12,31 @@ export function InquiryForm({ propertyId, type, onTypeChange }: {
 }) {
   const [values, setValues] = useState(empty);
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
+  const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const dates = viewingDates();
+  const validation = validateInquiry(values, type, !!propertyId);
+  const valid = !Object.keys(validation).length && !values.website;
+  function feedback(field: Field) {
+    return errors[field] ?? (touched[field] ? validation[field] : undefined);
+  }
   function update<K extends keyof typeof empty>(key: K, value: (typeof empty)[K]) {
     setValues(previous => ({ ...previous, [key]: value }));
     setErrors(previous => ({ ...previous, [key]: undefined }));
+    if (key !== "website")
+      setTouched(previous => ({ ...previous, [key]: true }));
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy.current)
       return;
-    const next: Partial<Record<Field, string>> = {};
-    if (!values.name.trim())
-      next.name = "Enter your name.";
-    if (!values.phone.trim())
-      next.phone = "Enter your phone number.";
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email.trim()))
-      next.email = "Enter a valid email address.";
-    if (values.message.trim().length < 10 || values.message.trim().length > 1000)
-      next.message = "Enter a message of 10–1,000 characters.";
-    if (!values.consent)
-      next.consent = "Consent is required to send your inquiry.";
-    if (type === "VIEWING_REQUEST") {
-      if (!values.preferredViewingDate || values.preferredViewingDate < dates.min || values.preferredViewingDate > dates.max)
-        next.preferredViewingDate = "Choose a date within the next 60 days.";
-      if (!values.preferredViewingTimeSlot)
-        next.preferredViewingTimeSlot = "Choose a preferred time.";
-    }
+    const next = validateInquiry(values, type, !!propertyId);
     setErrors(next);
     setError("");
-    if (Object.keys(next).length)
+    if (Object.keys(next).length || values.website)
       return;
     busy.current = true;
     setPending(true);
@@ -93,7 +75,8 @@ export function InquiryForm({ propertyId, type, onTypeChange }: {
       <p>Thank you. Your message has been saved. A viewing request is not a confirmed appointment; the agent will contact you to agree on a time.</p>
       <button type="button" onClick={() => setSuccess(false)}>Send another inquiry</button>
     </div>;
-  return <form className="public-inquiry-form" onSubmit={event => void submit(event)} noValidate>
+  return <form className="public-inquiry-form" onSubmit={event => void submit(event)} noValidate aria-busy={pending}>
+    <p className="inquiry-caveat">Complete the required fields and consent to enable submission.</p>
     {onTypeChange && <label>Inquiry type<select value={type} onChange={event => onTypeChange(event.target.value as InquiryType)}>
         <option value="GENERAL">General inquiry</option>
         <option value="VIEWING_REQUEST" disabled={!propertyId}>Request a viewing</option>
@@ -105,11 +88,11 @@ export function InquiryForm({ propertyId, type, onTypeChange }: {
         value={values.name}
         maxLength={120}
         required
-        aria-invalid={!!errors.name}
+        aria-invalid={!!feedback("name")}
         onChange={event => update("name", event.target.value)}
        />
-        {errors.name && <small role="alert">
-          {errors.name}
+        {feedback("name") && <small role="alert">
+          {feedback("name")}
         </small>}
       </label>
       <label>Phone *<input
@@ -118,11 +101,11 @@ export function InquiryForm({ propertyId, type, onTypeChange }: {
         value={values.phone}
         maxLength={40}
         required
-        aria-invalid={!!errors.phone}
+        aria-invalid={!!feedback("phone")}
         onChange={event => update("phone", event.target.value)}
        />
-        {errors.phone && <small role="alert">
-          {errors.phone}
+        {feedback("phone") && <small role="alert">
+          {feedback("phone")}
         </small>}
       </label>
       <label>Email *<input
@@ -131,11 +114,11 @@ export function InquiryForm({ propertyId, type, onTypeChange }: {
         value={values.email}
         maxLength={254}
         required
-        aria-invalid={!!errors.email}
+        aria-invalid={!!feedback("email")}
         onChange={event => update("email", event.target.value)}
        />
-        {errors.email && <small role="alert">
-          {errors.email}
+        {feedback("email") && <small role="alert">
+          {feedback("email")}
         </small>}
       </label>
     </div>
@@ -145,11 +128,11 @@ export function InquiryForm({ propertyId, type, onTypeChange }: {
       maxLength={1000}
       required
       rows={5}
-      aria-invalid={!!errors.message}
+      aria-invalid={!!feedback("message")}
       onChange={event => update("message", event.target.value)}
      />
-      {errors.message && <small role="alert">
-        {errors.message}
+      {feedback("message") && <small role="alert">
+        {feedback("message")}
       </small>}
     </label>
     {type === "VIEWING_REQUEST" && <div className="inquiry-form-grid">
@@ -159,17 +142,17 @@ export function InquiryForm({ propertyId, type, onTypeChange }: {
       min={dates.min}
       max={dates.max}
       required
-      aria-invalid={!!errors.preferredViewingDate}
+      aria-invalid={!!feedback("preferredViewingDate")}
       onChange={event => update("preferredViewingDate", event.target.value)}
      />
-        {errors.preferredViewingDate && <small role="alert">
-          {errors.preferredViewingDate}
+        {feedback("preferredViewingDate") && <small role="alert">
+          {feedback("preferredViewingDate")}
         </small>}
       </label>
       <label>Preferred time *<select
         value={values.preferredViewingTimeSlot}
         required
-        aria-invalid={!!errors.preferredViewingTimeSlot}
+        aria-invalid={!!feedback("preferredViewingTimeSlot")}
         onChange={event => update("preferredViewingTimeSlot", event.target.value)}
       >
           <option value="">Choose a time</option>
@@ -177,8 +160,8 @@ export function InquiryForm({ propertyId, type, onTypeChange }: {
           <option value="Afternoon">Afternoon</option>
           <option value="Evening">Evening</option>
         </select>
-        {errors.preferredViewingTimeSlot && <small role="alert">
-          {errors.preferredViewingTimeSlot}
+        {feedback("preferredViewingTimeSlot") && <small role="alert">
+          {feedback("preferredViewingTimeSlot")}
         </small>}
       </label>
     </div>}
@@ -188,20 +171,20 @@ export function InquiryForm({ propertyId, type, onTypeChange }: {
       type="checkbox"
       checked={values.consent}
       required
-      aria-invalid={!!errors.consent}
+      aria-invalid={!!feedback("consent")}
       onChange={event => update("consent", event.target.checked)}
      />
       <span>I consent to Prime Haven using my contact details to respond to this inquiry.</span>
     </label>
-    {errors.consent && <small role="alert">
-      {errors.consent}
+    {feedback("consent") && <small role="alert">
+      {feedback("consent")}
     </small>}
     <label className="inquiry-honeypot" aria-hidden="true">Website<input tabIndex={-1} autoComplete="off" value={values.website} onChange={event => update("website", event.target.value)} />
     </label>
     {error && <p className="inquiry-error" role="alert">
       {error}
     </p>}
-    <button className="detail-primary-link" type="submit" disabled={pending}>
+    <button className="detail-primary-link" type="submit" disabled={pending || !valid}>
       {pending ? "Sending…" : type === "VIEWING_REQUEST" ? "Request a viewing" : "Send inquiry"}
     </button>
   </form>;

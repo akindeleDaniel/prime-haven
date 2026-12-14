@@ -13,8 +13,8 @@ const count = z.number().int().min(0).max(20).nullable();
 const area = z.string().regex(/^\d{1,10}(\.\d{1,2})?$/).refine(value => Number(value) > 0 && Number(value) <= 9999999999.99).nullable();
 
 export const contentSchema = z.strictObject({
-  title: text(10, 120).nullable().optional(),
-  description: text(50, 5000).nullable().optional(),
+  title: text(1, 120).nullable().optional(),
+  description: text(1, 5000).nullable().optional(),
   purpose: z.enum(["FOR_SALE", "FOR_RENT"]).nullable().optional(),
   propertyType: z.enum(["HOUSE", "APARTMENT_FLAT", "DUPLEX", "TERRACE", "LAND", "COMMERCIAL", "OFFICE", "SHOP"]).nullable().optional(),
   priceNaira: z.string().regex(/^[1-9]\d{0,18}$/).refine(value => /^[1-9]\d{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n).nullable().optional(),
@@ -132,5 +132,7 @@ export function missingRequirements(content: Content) {
   else if (content.propertyType)
     required.push("floorAreaSqm", "parkingSpaces");
   return [...required.filter(field => content[field] == null).map(field => ({ path: `content.${field}`, code: "REQUIRED", message: "This field is required before submission." })),
+  ...(content.title && content.title.length < 10 ? [{ path: "content.title", code: "MIN_LENGTH", message: "Use at least 10 characters before submission." }] : []),
+  ...(content.description && content.description.length < 50 ? [{ path: "content.description", code: "MIN_LENGTH", message: "Use at least 50 characters before submission." }] : []),
   { path: "gallery", code: "MIN_IMAGES", message: "At least three images and one cover are required before submission." }];
 }

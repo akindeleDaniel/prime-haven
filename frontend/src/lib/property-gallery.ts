@@ -1,5 +1,5 @@
 import { agentRequest, AgentRequestError } from "./agent-client";
-import { applicableFields, draftPayload, validateDraft, type DraftValues, type PrivateImage } from "./agent-properties";
+import { applicableFields, draftPayload, hasMeaningfulDraftContent, validateDraft, type DraftValues, type PrivateImage } from "./agent-properties";
 
 export const MAX_IMAGE_BYTES = 5_000_000;
 
@@ -120,6 +120,12 @@ export function galleryErrors(items: GalleryItem[], complete = false): Record<st
   return errors;
 }
 
+export function draftActionReady(values: DraftValues, items: GalleryItem[], isNewForm: boolean): boolean {
+  if (isNewForm && !hasMeaningfulDraftContent(values) && !galleryInput(items).length)
+    return false;
+  return !Object.keys(validateDraft(values)).length && !Object.keys(galleryErrors(items)).length;
+}
+
 export function moveImage(items: GalleryItem[], index: number, direction: -1 | 1): GalleryItem[] {
   const next = [...items], destination = index + direction;
   if (index < 0 || index >= items.length || destination < 0 || destination >= items.length)
@@ -142,6 +148,10 @@ export function submissionErrors(values: DraftValues, items: GalleryItem[]): Rec
   for (const key of required)
     if (content[key] == null)
       errors[key] = "Complete this field before submitting for review.";
+  if (content.title && content.title.length < 10)
+    errors.title = "Use at least 10 characters before submitting for review.";
+  if (content.description && content.description.length < 50)
+    errors.description = "Use at least 50 characters before submitting for review.";
   if (content.purpose === "FOR_RENT" && !content.rentPeriod)
     errors.rentPeriod = "Choose a rental period.";
   for (const key of applicableFields(values.propertyType)) {

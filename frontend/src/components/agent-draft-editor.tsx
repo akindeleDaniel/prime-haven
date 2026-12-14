@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { agentRequest, agentError, AgentRequestError, loadAmenities } from "@/lib/agent-client";
-import { applicableFields, changePropertyType, draftFromProperty, draftPayload, emptyDraft, propertyTypes, states, statuses, validateDraft, type Amenity, type DraftValues, type PrivateProperty } from "@/lib/agent-properties";
+import { applicableFields, changePropertyType, draftFingerprint, draftFromProperty, draftPayload, emptyDraft, hasMeaningfulDraftContent, propertyTypes, states, statuses, validateDraft, type Amenity, type DraftValues, type PrivateProperty } from "@/lib/agent-properties";
 import { useUnsavedDraft } from "./agent-shell";
 import { ArchLoader } from "./arch-loader";
 import { PropertyGalleryEditor } from "./property-gallery-editor";
-import { fromGallery, galleryErrors, galleryInput, readiness, submissionErrors, type GalleryItem } from "@/lib/property-gallery";
+import { draftActionReady, fromGallery, galleryErrors, galleryInput, readiness, submissionErrors, type GalleryItem } from "@/lib/property-gallery";
 import { useConfirmation } from "./portal-feedback";
 
 export function AgentDraftEditor({ id, duplicated = false }: {
@@ -79,7 +79,7 @@ function DraftForm({ property, duplicated, reload }: {
   const confirmation = useConfirmation();
   const markDirty = useUnsavedDraft();
   const [values, setValues] = useState<DraftValues>(() => property ? draftFromProperty(property) : { ...emptyDraft, amenityIds: [] });
-  const [savedValues, setSavedValues] = useState(() => JSON.stringify(property ? draftFromProperty(property) : emptyDraft));
+  const [savedValues, setSavedValues] = useState(() => draftFingerprint(property ? draftFromProperty(property) : emptyDraft));
   const [record, setRecord] = useState(property);
   const currentRecord = useRef(property);
   const createPromise = useRef<Promise<string> | null>(null);
@@ -98,14 +98,38 @@ function DraftForm({ property, duplicated, reload }: {
   const [amenityError, setAmenityError] = useState("");
   const [amenityRevision, setAmenityRevision] = useState(0);
   const errorSummary = useRef<HTMLDivElement>(null);
-  const dirty = JSON.stringify(values) !== savedValues || gallery.some(item => item.state !== "ready") || JSON.stringify(galleryInput(gallery)) !== savedGallery;
+  const dirty = draftFingerprint(values) !== savedValues
+    || gallery.some(item => item.state !== "ready")
+    || JSON.stringify(galleryInput(gallery)) !== savedGallery;
+  const meaningful = hasMeaningfulDraftContent(values) || galleryInput(gallery).length > 0;
+  const draftValidation = validateDraft(values);
+  const galleryValidation = galleryErrors(gallery);
+  const draftReady = draftActionReady(values, gallery, property === null);
+  const canSave = dirty && draftReady;
+  const canPreview = record && !dirty
+    ? property !== null || meaningful
+    : dirty && draftReady;
+  const canSubmit = !Object.keys(submissionErrors(values, gallery)).length;
   const saveConfirmed = Boolean(saved && !pending && !uploadBusy && !dirty);
   const saveStatus = pending ? action === "submit" ? "Submitting for review…" : "Saving draft…"
     : uploadBusy ? "Uploading images…" : dirty ? "Unsaved changes" : saved || (record ? "No unsaved changes" : "New private draft");
-  const saveHint = uploadBusy ? "Wait for image verification before submitting."
-    : saveConfirmed ? "Your changes are saved. You can continue editing."
-      : publicEdit ? "Complete changes are saved together when you submit for administrator review."
-        : "Preview saves your current draft first. Submission sends the full listing for review.";
+  let saveHint = "Preview saves your current draft first. Submission sends the full listing for review.";
+  if (publicEdit)
+    saveHint = "Complete changes are saved together when you submit for administrator review.";
+  if (saveConfirmed)
+    saveHint = "Your changes are saved. You can continue editing.";
+  if (!dirty)
+    saveHint = "Make a change to enable saving. Saved drafts can still be previewed and submitted when complete.";
+  if (!canSubmit)
+    saveHint = "Drafts can be incomplete. Complete the review checklist, including a title of at least 10 characters and description of at least 50, to submit.";
+  if (!draftReady && meaningful)
+    saveHint = Object.values({ ...draftValidation, ...galleryValidation })[0] ?? "Complete the draft fields and gallery before saving or previewing.";
+  if (!property && !meaningful)
+    saveHint = "Add a valid property detail, amenity or verified image to enable Save and Preview. Checkbox changes alone do not count.";
+  if (uploadBusy)
+    saveHint = "Wait for image verification before saving or previewing.";
+  if (blocked)
+    saveHint = "Load the latest version to resolve the conflict. Your unsaved entries remain here.";
   useEffect(() => { markDirty(dirty); return () => markDirty(false); }, [dirty, markDirty]);
   useEffect(() => {
     const controller = new AbortController();
@@ -177,7 +201,14 @@ function DraftForm({ property, duplicated, reload }: {
   async function runAction(mode: "save" | "preview" | "submit") {
     if (saving.current || blocked || uploadBusy || (publicEdit && mode !== "submit"))
       return;
-    const validation = mode === "submit" ? submissionErrors(values, gallery) : validateDraft(values);
+    if ((mode === "save" && !canSave) || (mode === "preview" && !canPreview)
+      || (mode === "submit" && (!canSubmit || (publicEdit && !dirty))))
+      return;
+    if (mode === "preview" && record && !dirty) {
+      router.push(`/agent/properties/${record.id}/preview`);
+      return;
+    }
+    const validation = mode === "submit" ? submissionErrors(values, gallery) : { ...draftValidation, ...galleryValidation };
     setSaved("");
     setError("");
     setErrors(validation);
@@ -200,7 +231,7 @@ function DraftForm({ property, duplicated, reload }: {
           data: PrivateProperty;
         }>(`/api/v1/agent/properties/${id}/submissions`, { method: "POST", body: { ...draftPayload(values), gallery: galleryInput(gallery) }, etag });
         acceptRecord(payload.data, nextEtag);
-        setSavedValues(JSON.stringify(values));
+        setSavedValues(draftFingerprint(values));
         setSavedGallery(JSON.stringify(galleryInput(gallery)));
         markDirty(false);
         setSubmitted(true);
@@ -213,13 +244,7 @@ function DraftForm({ property, duplicated, reload }: {
       const next = acceptRecord(payload.data, nextEtag);
       const normalized = draftFromProperty(next);
       setValues(normalized);
-      setSavedValues(JSON.stringify(normalized));
-      const galleryValidation = galleryErrors(gallery);
-      if (Object.keys(galleryValidation).length) {
-        setErrors(galleryValidation);
-        setError("Property details saved. Finish, retry or remove unfinished images and complete their captions before saving the gallery or previewing.");
-        return;
-      }
+      setSavedValues(draftFingerprint(normalized));
       if (JSON.stringify(galleryInput(gallery)) !== savedGallery) {
         const response = await agentRequest<{
           data: PrivateProperty;
@@ -324,13 +349,13 @@ function DraftForm({ property, duplicated, reload }: {
           <p className="admin-eyebrow">01 · THE ESSENTIALS</p>
           <h2 id="draft-basics">Property details</h2>
           <div className="agent-form-grid">
-          <DraftField {...fieldProps} name="title" label="Title" maxLength={120} hint="10–120 characters when provided." wide />
+          <DraftField {...fieldProps} name="title" label="Title" maxLength={120} hint="Up to 120 characters for a draft; at least 10 before submission." wide />
           <DraftField
             {...fieldProps}
             name="description"
             label="Description"
             maxLength={5000}
-            hint="50–5,000 characters when provided. Use plain text."
+            hint="Up to 5,000 characters for a draft; at least 50 before submission. Use plain text."
             multiline
             wide
            />
@@ -476,15 +501,15 @@ function DraftForm({ property, duplicated, reload }: {
         </div>
         <div className="agent-row-actions">
           {!publicEdit && <>
-            <button className="admin-button secondary" type="submit" disabled={pending || blocked || uploadBusy}>Save as draft</button>
+            <button className="admin-button secondary" type="submit" disabled={pending || blocked || uploadBusy || !canSave}>Save as draft</button>
             <button
         className="admin-button secondary"
         type="button"
-        disabled={pending || blocked || uploadBusy}
+        disabled={pending || blocked || uploadBusy || !canPreview}
         onClick={() => void runAction("preview")}
       >Preview property</button>
           </>}
-          <button className="admin-button" type="button" disabled={pending || blocked || uploadBusy} onClick={() => void runAction("submit")}>
+          <button className="admin-button" type="button" disabled={pending || blocked || uploadBusy || !canSubmit || (publicEdit && !dirty)} onClick={() => void runAction("submit")}>
             {pending && action === "submit" && <ArchLoader label="Submitting listing" />}
             {publicEdit ? "Submit changes for review" : property?.rejectionReason ? "Resubmit for review" : "Submit for review"}
           </button>

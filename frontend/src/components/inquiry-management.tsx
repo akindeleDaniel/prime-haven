@@ -350,7 +350,7 @@ export function InquiryManagement({ role, query }: {
           {!detail.anonymizedAt && detail.name !== null && <form onSubmit={event => void addNote(event)}>
             <label className="admin-field">Add a private note<textarea value={noteBody} maxLength={2000} rows={3} onChange={event => setNoteBody(event.target.value)} />
             </label>
-            <button className="admin-button" type="submit" disabled={pending || !noteBody.trim()}>Save note</button>
+            <button className="admin-button" type="submit" disabled={pending || !noteBody.trim() || noteBody.trim().length > 2000}>Save note</button>
           </form>}
         </div>
         {admin && <div className="inquiry-notifications">
