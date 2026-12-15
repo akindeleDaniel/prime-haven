@@ -241,6 +241,13 @@ select:disabled { opacity: .6; cursor: not-allowed; }
 .properties-results .card-meta span + span { padding-left: 0; border-left: 0; }
 .properties-results .verified-label { margin-left: 0; }
 .status-badge { display: inline-flex; align-items: center; padding: 4px 7px; background: var(--crimson); color: white; font-size: 9px; line-height: 1.2; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
+.info-badge { display: inline-flex; align-items: center; width: fit-content; max-width: 100%; padding: 4px 8px; border: 1px solid transparent; border-radius: 2px; background: #f5e8eb; color: var(--crimson); font-size: 10px; font-weight: 700; line-height: 1.35; letter-spacing: .02em; text-transform: none; white-space: nowrap; cursor: default; }
+.info-badge--verified { background: #eaf0e8; color: #365239; border-color: #c7d6c7; }
+.info-badge--featured { background: #f5e8eb; color: var(--crimson); border-color: #e1bdc4; }
+.info-badge--offer { background: #f5eedf; color: #684a15; border-color: #dfca9f; }
+.info-badge--negotiable { background: #f5e8eb; color: var(--crimson); }
+.status-badge.info-badge--verified::before { content: "✓"; font-size: 12px; }
+.card-featured.info-badge--featured, .card-offer.info-badge--offer { padding: 5px 8px; font-size: 9px; font-weight: 700; letter-spacing: .03em; text-transform: none; }
 .listing-pagination { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 42px; padding-top: 22px; border-top: 1px solid var(--line); }
 .listing-pagination > a, .listing-pagination > span { min-width: 70px; color: var(--crimson); font-size: 12px; font-weight: 700; }
 .listing-pagination > span[aria-disabled="true"] { color: #77746e; }

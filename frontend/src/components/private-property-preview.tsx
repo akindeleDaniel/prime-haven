@@ -107,7 +107,7 @@ export function PrivatePropertyPreview({ id }: {
       <strong className="private-preview-price">
         {propertyPrice(content)}
       </strong>
-      {content.negotiable && <span className="admin-badge">Negotiable</span>}
+      {content.negotiable && <span className="admin-badge info-badge--negotiable">Negotiable</span>}
     </header>
     {gallery.length ? <div className="private-preview-gallery">
       {gallery.map(image => <figure key={image.id} className={image.isCover ? "is-cover" : ""}>

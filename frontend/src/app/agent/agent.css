@@ -28,7 +28,11 @@
 .agent-property-copy h2 { overflow-wrap: anywhere; margin-bottom: 8px; line-height: 1.5; }
 .agent-property-copy > p { font-size: 11px; line-height: 1.8; color: #655d55; overflow-wrap: anywhere; margin: 8px 0 0; }
 .agent-property-copy .agent-property-price { font-size: 15px; font-weight: 600; color: var(--obsidian); }
-.agent-property-price small { display: inline-block; margin-left: 10px; font-size: 10px; font-weight: 400; color: #655d55; }
+.agent-property-price .info-badge { margin-left: 10px; vertical-align: middle; }
+.agent-inventory-empty h2 { margin: 0 0 8px; color: var(--obsidian); font-size: 18px; line-height: 1.35; }
+.agent-inventory-empty p { margin: 0; }
+.agent-inventory-empty-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+@media (max-width: 640px) { .agent-inventory-empty-actions .admin-button { width: min(100%, 240px); justify-content: center; } }
 .agent-property-controls { display: flex; flex-direction: column; align-items: flex-end; gap: 18px; flex: 0 1 680px; min-width: 0; }
 .agent-property-controls .agent-row-actions { justify-content: flex-end; gap: 8px; }
 .agent-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

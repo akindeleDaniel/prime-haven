@@ -69,21 +69,20 @@ export function AdminOverview() {
     </div>
     <div className="admin-overview-columns">
       <section className="admin-card">
-        <p className="admin-eyebrow">AVAILABLE NOW</p>
+        <p className="admin-eyebrow">TEAM MANAGEMENT</p>
         <h2>Manage your team</h2>
         <p>Create agent accounts, review activation, resend invitations and manage account access.</p>
         <Link className="admin-button" href="/admin/agents">Open agent management <span aria-hidden="true">↗</span>
         </Link>
       </section>
-      <section className="admin-card">
-        <p className="admin-eyebrow">AVAILABLE NOW</p>
+      <section className="admin-card admin-overview-properties">
+        <p className="admin-eyebrow">PROPERTY MANAGEMENT</p>
         <h2>Properties & reviews</h2>
         <p>Browse agency listings and decide on complete submissions awaiting review.</p>
         <div className="admin-actions">
           <Link className="admin-button" href="/admin/review-queue">Open review queue</Link>
           <Link className="admin-button secondary" href="/admin/properties">All properties</Link>
         </div>
-        <p className="admin-fine-print">Inquiries, settings and audit browsing remain later frontend work. Counts above are loaded independently and may change between requests.</p>
       </section>
     </div>
   </>;

@@ -208,14 +208,14 @@ export function AdminPropertyReview({ id }: {
           {[content.neighbourhood, content.city, content.state].filter(Boolean).join(", ") || "Location not set"}
         </p>
       </div>
-      <span className={`admin-badge${property.status === "PUBLISHED" ? " positive" : ""}`}>
+      <span className={`admin-badge${property.status === "PUBLISHED" ? " positive" : property.status === "UNDER_OFFER" ? " info-badge--offer" : ""}`}>
         {adminStatuses[property.status]}
       </span>
     </div>
     <div className="admin-property-toolbar">
       <div className="admin-badges">
         {property.verified && <span className="admin-badge positive">Verified</span>}
-        {property.featured && <span className="admin-badge positive">Featured</span>}
+        {property.featured && <span className="admin-badge info-badge--featured">Featured</span>}
       </div>
       <details className="admin-property-actions" onKeyDown={event => {
       if (event.key === "Escape") {
@@ -335,7 +335,7 @@ export function AdminPropertyReview({ id }: {
           <h2>Property details</h2>
           <p className="admin-property-price">
             {propertyPrice(content)}
-            {content.negotiable && <span className="admin-badge">Negotiable</span>}
+            {content.negotiable && <span className="admin-badge info-badge--negotiable">Negotiable</span>}
           </p>
           <p className="admin-property-description">
             {content.description || "No description supplied."}

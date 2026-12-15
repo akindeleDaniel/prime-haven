@@ -129,8 +129,8 @@ function PropertyCard({ property, index }: {
         <span className="card-kind">{property.purpose === "FOR_RENT" ? "For rent" : "For sale"}</span>
       </Link>
       <FavouriteButton id={property.id} title={property.title} />
-      {property.featured && <span className="card-featured">Featured</span>}
-      {property.status === "UNDER_OFFER" && <span className="card-offer">Under offer</span>}
+      {property.featured && <span className="card-featured info-badge info-badge--featured">Featured</span>}
+      {property.status === "UNDER_OFFER" && <span className="card-offer info-badge info-badge--offer">Under offer</span>}
     </div>
     <div className="card-body">
       <div className="card-price">{price}<span>{term}</span></div>
@@ -185,7 +185,7 @@ export function PropertyGridSkeleton() {
 export function StatusBadge({ label, tone = "verified" }: {
   label: string;
   tone?: "verified" | "neutral";
-}) { return <span className={`status-badge status-${tone}`}>{label}</span>; }
+}) { return <span className={`status-badge status-${tone}${tone === "verified" ? " info-badge info-badge--verified" : ""}`}>{label}</span>; }
 
 export function SiteFooter() {
   return <footer className="site-footer" id="contact">

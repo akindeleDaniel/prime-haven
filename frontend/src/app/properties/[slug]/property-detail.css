@@ -8,8 +8,7 @@
 .detail-heading h1, .detail-state h1 { font: 400 clamp(3.2rem, 6vw, 6.4rem)/.96 var(--font-serif); letter-spacing: -.05em; margin: 8px 0 13px; max-width: 1000px; }
 .detail-location { color: #5d5a55; font-size: 14px; margin: 0; }
 .detail-badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
-.detail-badges span { background: var(--crimson); color: white; padding: 6px 9px; font-size: 10px; text-transform: uppercase; letter-spacing: .07em; }
-.detail-badges span:nth-child(n+2) { background: #e6e1d9; color: var(--obsidian); }
+.detail-badges .info-badge { padding: 5px 8px; }
 .detail-action-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 8px; }
 .detail-action-controls .favourite-button { position: static; flex: 0 0 auto; }
 .detail-share, .detail-primary-link { border: 1px solid var(--obsidian); padding: 13px 17px; background: transparent; color: var(--obsidian); cursor: pointer; font-size: 12px; font-weight: 700; }
@@ -19,6 +18,7 @@
 .detail-topline .eyebrow { margin: 0 0 7px; }
 .detail-topline strong { display: inline-block; font-size: clamp(1.8rem, 3vw, 2.8rem); line-height: 1.25; letter-spacing: -.04em; overflow-wrap: anywhere; }
 .detail-topline span { display: inline-block; color: var(--crimson); font-size: 11px; margin-left: 12px; }
+.detail-topline .info-badge { display: inline-flex; margin-left: 12px; vertical-align: middle; }
 .detail-topline ul { display: flex; flex-wrap: wrap; gap: 10px; list-style: none; margin: 0; padding: 0 0 5px; }
 .detail-topline li { border-left: 1px solid var(--line); padding-left: 10px; font-size: 12px; white-space: nowrap; }
 .detail-topline li { display: inline-flex; align-items: center; gap: 5px; }

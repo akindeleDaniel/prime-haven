@@ -192,10 +192,10 @@ export default async function PropertyDetailPage({ params }: Props) {
           <p className="detail-location">⌖ {location}
           </p>
           <div className="detail-badges">
-            {property.status === "UNDER_OFFER" && <span>Under offer</span>}
-            {property.verified && <span>Verified</span>}
-            {property.featured && <span>Featured</span>}
-            {property.negotiable && <span>Negotiable</span>}
+            {property.status === "UNDER_OFFER" && <span className="info-badge info-badge--offer">Under offer</span>}
+            {property.verified && <span className="info-badge info-badge--verified">Verified</span>}
+            {property.featured && <span className="info-badge info-badge--featured">Featured</span>}
+            {property.negotiable && <span className="info-badge info-badge--negotiable">Negotiable</span>}
           </div>
         </div>
         <PublicActions id={property.id} slug={property.slug} title={property.title} />
@@ -206,7 +206,7 @@ export default async function PropertyDetailPage({ params }: Props) {
           <strong>
             {listingPrice(property)}
           </strong>
-          {property.negotiable && <span>Negotiable</span>}
+          {property.negotiable && <span className="info-badge info-badge--negotiable">Negotiable</span>}
         </div>
         <ul aria-label="Key property facts">
           {propertyAttributes(property).slice(0, 4).map(attribute => <li key={attribute.key}>

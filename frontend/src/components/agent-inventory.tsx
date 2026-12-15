@@ -23,6 +23,8 @@ export function AgentInventory({ query }: {
   const actionPending = useRef(false);
   const [revision, setRevision] = useState(0);
   const params = new URLSearchParams(query);
+  const hasActiveFilters = Boolean(params.get("status") || params.get("rejectedOnly") === "true"
+    || (params.get("sort") && params.get("sort") !== "updated_desc"));
   useEffect(() => {
     const controller = new AbortController();
     queueMicrotask(() => {
@@ -144,15 +146,23 @@ export function AgentInventory({ query }: {
           </span>
           <button className="admin-text-link" type="button" onClick={reload}>Refresh</button>
         </div>
-        {!result.data.length ? <div className="admin-state">
+        {!result.data.length ? <div className="admin-state agent-inventory-empty">
           <h2>
-            {result.pagination.total ? "No properties on this page" : "No matching properties"}
+            {result.pagination.total ? "No properties on this page"
+              : hasActiveFilters ? "No properties match these filters" : "No properties yet"}
           </h2>
-          <p>Create a private draft or adjust your filters.</p>
-          <Link className="admin-button" href="/agent/properties/new">Create property</Link>
-          {result.pagination.page > 1 && <p>
-            <Link className="admin-text-link" href={pageHref(1)}>Return to the first page</Link>
-          </p>}
+          <p>{result.pagination.total ? "Return to the first page to see your properties."
+            : hasActiveFilters ? "Try different criteria or clear the filters to see all your properties."
+              : "Create a private draft to start your portfolio."}</p>
+          <div className="agent-inventory-empty-actions">
+            {result.pagination.page > 1 && result.pagination.total > 0
+              ? <Link className="admin-button secondary" href={pageHref(1)}>Return to first page</Link>
+              : hasActiveFilters
+                ? <Link className="admin-button secondary" href="/agent/properties">Clear filters</Link>
+                : <Link className="admin-button" href="/agent/properties/new">Create property</Link>}
+            {result.pagination.page > 1 && result.pagination.total > 0 && hasActiveFilters
+              && <Link className="admin-button secondary" href="/agent/properties">Clear filters</Link>}
+          </div>
         </div> : <ul className="agent-property-list">
           {result.data.map(property => <li key={property.id} className="agent-property-row">
             <div className="agent-property-copy">
@@ -167,7 +177,7 @@ export function AgentInventory({ query }: {
               </p>
               <p className="agent-property-price">
                 {propertyPrice(property.content)}
-                {property.content.negotiable && <small>Negotiable</small>}
+                {property.content.negotiable && <span className="info-badge info-badge--negotiable">Negotiable</span>}
               </p>
               {property.rejectionReason && <p className="agent-rejection">Returned with feedback: {property.rejectionReason}
               </p>}

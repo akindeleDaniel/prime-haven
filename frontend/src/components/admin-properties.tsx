@@ -182,10 +182,10 @@ export function AdminProperties({ query, reviewQueue = false }: {
                   {propertyPrice(property.content)}
                 </td>
                 <td>
-                  <span className={`admin-badge${property.status === "PUBLISHED" ? " positive" : ""}`}>
+                  <span className={`admin-badge${property.status === "PUBLISHED" ? " positive" : property.status === "UNDER_OFFER" ? " info-badge--offer" : ""}`}>
                     {adminStatuses[property.status]}
                   </span>
-                  {property.featured && <span className="admin-badge positive">Featured</span>}
+                  {property.featured && <span className="admin-badge info-badge--featured">Featured</span>}
                 </td>
                 <td>
                   <div className="admin-property-dates">
