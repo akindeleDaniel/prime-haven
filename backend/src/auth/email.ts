@@ -72,8 +72,11 @@ export class ResendInvitationMailer implements InvitationMailer {
   }): Promise<void> {
     const content = renderEmail({
       eyebrow: "Account security", title: "Your verification code",
-      paragraphs: [`Hello ${message.recipientName},`, `Your Prime Haven verification code is ${message.code}.`,
-        "It expires in five minutes. If you did not request it, you can ignore this email."], footer: "Concept project: listings are fictional"
+      paragraphs: [`Hello ${message.recipientName},`,
+        "This code expires in five minutes.",
+        "Never share this code. If you did not request it, ignore this email."],
+      verificationCode: message.code,
+      footer: "Concept project: listings are fictional"
     });
     await sendTransactionalEmail({
       recipientEmail: message.recipientEmail, recipientName: message.recipientName,
