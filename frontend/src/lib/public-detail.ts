@@ -43,6 +43,7 @@ export type PublicListing = {
   amenities: {
     id: string;
     name: string;
+    iconKey: string | null;
   }[];
   agent: {
     name: string;

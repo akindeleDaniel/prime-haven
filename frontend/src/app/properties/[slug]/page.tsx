@@ -8,8 +8,10 @@ import { cache } from "react";
 import { PropertyGrid, SiteFooter, SiteHeader } from "@/components/site";
 import { PropertyViewCounter, PublicActions, PublicGallery } from "@/components/public-property-interactions";
 import { PropertyInquiryDialog } from "@/components/public-inquiry";
+import { amenityIconKey, OutlineIcon } from "@/components/property-icons";
+import { propertyAttributes } from "@/lib/property-attributes";
 import { fetchDiscovery } from "@/lib/server/discovery";
-import { formatArea, isPublicListing, listingDescription, listingPrice, socialCoverUrl, whatsappHref, type PublicDetail, type PublicListing } from "@/lib/public-detail";
+import { isPublicListing, listingDescription, listingPrice, socialCoverUrl, whatsappHref, type PublicDetail, type PublicListing } from "@/lib/public-detail";
 import "./property-detail.css";
 import "@/components/public-inquiry.css";
 
@@ -99,25 +101,24 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 function Facts({ property }: {
   property: PublicListing;
 }) {
-  const facts: [
-    string,
-    string | number | null | undefined
-  ][] = [
-      ["Property type", property.propertyType.toLowerCase().replaceAll("_", " ")],
-      ["Purpose", property.purpose === "FOR_RENT" ? "For rent" : "For sale"],
-      ["Bedrooms", property.bedrooms], ["Bathrooms", property.bathrooms], ["Toilets", property.toilets],
-      ["Furnishing", property.furnishing?.toLowerCase().replaceAll("_", " ")], ["Parking spaces", property.parkingSpaces],
-      ["Floor area", property.floorAreaSqm ? formatArea(property.floorAreaSqm) : null],
-      ["Plot size", property.plotSizeSqm ? formatArea(property.plotSizeSqm) : null], ["Title document", property.titleDocumentType],
-    ];
+  const facts = [
+    ["Property type", property.propertyType.toLowerCase().replaceAll("_", " ")],
+    ["Purpose", property.purpose === "FOR_RENT" ? "For rent" : "For sale"],
+    ["Furnishing", property.furnishing?.toLowerCase().replaceAll("_", " ")],
+    ["Title document", property.propertyType === "LAND" ? property.titleDocumentType : null],
+  ].filter(([, value]) => value !== null && value !== undefined);
   return <dl className="detail-facts">
-    {facts.filter(([, value]) => value !== null && value !== undefined).map(([label, value]) => <div key={label}>
+    {facts.map(([label, value]) => <div key={label}>
       <dt>
         {label}
       </dt>
       <dd>
         {value}
       </dd>
+    </div>)}
+    {propertyAttributes(property).map(attribute => <div key={attribute.key}>
+      <dt><OutlineIcon name={attribute.key} />{attribute.label}</dt>
+      <dd>{attribute.value}</dd>
     </div>)}
   </dl>;
 }
@@ -208,15 +209,9 @@ export default async function PropertyDetailPage({ params }: Props) {
           {property.negotiable && <span>Negotiable</span>}
         </div>
         <ul aria-label="Key property facts">
-          {property.bedrooms != null && <li>
-            {property.bedrooms} beds</li>}
-          {property.bathrooms != null && <li>
-            {property.bathrooms} baths</li>}
-          {property.floorAreaSqm && <li>
-            {formatArea(property.floorAreaSqm)}
-          </li>}
-          {property.plotSizeSqm && <li>
-            {formatArea(property.plotSizeSqm)} plot</li>}
+          {propertyAttributes(property).slice(0, 4).map(attribute => <li key={attribute.key}>
+            <OutlineIcon name={attribute.key} />{attribute.value} {attribute.short}
+          </li>)}
         </ul>
       </div>
     <PublicGallery images={property.images} title={property.title} />
@@ -239,7 +234,7 @@ export default async function PropertyDetailPage({ params }: Props) {
             <h2>Amenities</h2>
             {property.amenities.length ? <ul className="detail-amenities">
               {property.amenities.map(amenity => <li key={amenity.id}>
-                {amenity.name}
+                <OutlineIcon name={amenityIconKey(amenity.iconKey)} />{amenity.name}
               </li>)}
             </ul> : <p>No amenities listed.</p>}
           </section>

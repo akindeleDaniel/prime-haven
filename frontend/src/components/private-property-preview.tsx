@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { agentRequest, agentError } from "@/lib/agent-client";
 import { propertyPrice, propertyTypes, statuses, type PropertyContent, type PropertyStatus } from "@/lib/agent-properties";
 import { ArchLoader } from "./arch-loader";
+import { amenityIconKey, OutlineIcon } from "./property-icons";
+import { propertyAttributes } from "@/lib/property-attributes";
 
 type Preview = {
   status: PropertyStatus;
@@ -24,6 +26,7 @@ type Preview = {
   amenities: {
     id: string;
     name: string;
+    iconKey: string | null;
   }[];
   agent: {
     name: string;
@@ -69,12 +72,14 @@ export function PrivatePropertyPreview({ id }: {
       <p>Loading private preview…</p>
     </section>;
   const content = data.content;
+  const attributes = propertyAttributes(content);
   const gallery = [...data.gallery].sort((left, right) => Number(right.isCover) - Number(left.isCover) || left.position - right.position);
   const facts = [
     ["Property type", content.propertyType ? propertyTypes[content.propertyType] : null], ["Purpose", content.purpose === "FOR_SALE" ? "For sale" : content.purpose === "FOR_RENT" ? "For rent" : null],
     ["Rental period", content.rentPeriod?.toLowerCase().replaceAll("_", " ") ?? null],
-    ["Bedrooms", content.bedrooms], ["Bathrooms", content.bathrooms], ["Toilets", content.toilets], ["Parking spaces", content.parkingSpaces],
-    ["Furnishing", content.furnishing?.toLowerCase().replaceAll("_", " ")], ["Floor area", content.floorAreaSqm ? `${content.floorAreaSqm} m²` : null], ["Plot size", content.plotSizeSqm ? `${content.plotSizeSqm} m²` : null], ["Title-document type", content.titleDocumentType],
+    ["Furnishing", content.furnishing?.toLowerCase().replaceAll("_", " ")],
+    ["Title-document type", content.propertyType === "LAND" ? content.titleDocumentType : null],
+    ...attributes.map(attribute => [attribute.label, attribute.value]),
   ].filter(([, value]) => value !== null && value !== undefined);
   return <div className="private-property-preview">
     <div className="private-preview-notice">
@@ -137,7 +142,7 @@ export function PrivatePropertyPreview({ id }: {
           {facts.length ? <dl className="private-preview-facts">
             {facts.map(([label, value]) => <div key={label}>
               <dt>
-                {label}
+                {attributes.find(attribute => attribute.label === label)?.key && <OutlineIcon name={attributes.find(attribute => attribute.label === label)!.key} />}{label}
               </dt>
               <dd>
                 {value}
@@ -149,7 +154,7 @@ export function PrivatePropertyPreview({ id }: {
           <h2>Amenities</h2>
           {data.amenities.length ? <ul className="private-preview-amenities">
             {data.amenities.map(amenity => <li key={amenity.id}>
-              {amenity.name}
+              <OutlineIcon name={amenityIconKey(amenity.iconKey)} />{amenity.name}
             </li>)}
           </ul> : <p>No amenities selected.</p>}
         </section>

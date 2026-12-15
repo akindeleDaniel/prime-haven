@@ -51,6 +51,8 @@
 .agent-error-summary ul { padding-left: 20px; margin: 12px 0 0; }
 .agent-error-summary .admin-button { margin-top: 15px; }
 .agent-amenity-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.agent-amenity-grid .agent-check > span { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.agent-amenity-grid .agent-check svg, .private-preview-facts dt svg, .private-preview-amenities svg { width: 17px; height: 17px; flex: 0 0 17px; color: var(--crimson); }
 .agent-later-note { border-left: 2px solid #9f6170; padding: 6px 20px; margin: 25px 0; font-size: 12px; color: #655d55; }
 .agent-later-note strong { color: var(--obsidian); display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .agent-later-note p { line-height: 1.8; margin-bottom: 4px; }
@@ -119,8 +121,10 @@
 .private-preview-description { white-space: pre-wrap; }
 .private-preview-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .private-preview-facts dt, .private-preview-section small { color: #655d55; font-size: 10px; line-height: 1.7; }
+.private-preview-facts dt { display: flex; align-items: center; gap: 6px; }
 .private-preview-facts dd { margin: 7px 0 0; font-size: 12px; text-transform: capitalize; overflow-wrap: anywhere; }
 .private-preview-amenities { display: flex; flex-wrap: wrap; gap: 12px 28px; padding-left: 18px; font-size: 12px; line-height: 1.8; }
+.private-preview-amenities li { display: inline-flex; align-items: center; gap: 7px; }
 .private-preview-concept { border-top: 1px solid var(--line); padding-top: 20px; font-size: 10px; color: #655d55; }
 @media (max-width: 1050px) { .private-preview-columns { grid-template-columns: minmax(0, 1fr); gap: 20px; } }
 @media (max-width: 740px) { .property-gallery-grid, .property-readiness ul { grid-template-columns: minmax(0, 1fr); } .property-readiness { padding: 20px; } .agent-save-bar.property-action-bar { padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); gap: 12px; } .property-action-bar .agent-row-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; } .property-action-bar .agent-row-actions > .admin-button:last-child { grid-column: 1 / -1; } .private-preview-gallery { grid-template-columns: minmax(0, 1fr); } }

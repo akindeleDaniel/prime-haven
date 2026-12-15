@@ -43,6 +43,7 @@ export type FieldError = {
 export type Amenity = {
   id: string;
   name: string;
+  iconKey: string | null;
   isActive: boolean;
 };
 

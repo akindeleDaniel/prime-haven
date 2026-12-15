@@ -3,6 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { PropertyGrid, SiteFooter, SiteHeader } from "@/components/site";
 import { AutoFilterForm } from "@/components/auto-filter-form";
+import { amenityIconKey, OutlineIcon } from "@/components/property-icons";
 import { fetchDiscovery } from "@/lib/server/discovery";
 
 export const metadata: Metadata = {
@@ -39,6 +40,7 @@ type SearchResult = {
 type Amenity = {
   id: string;
   name: string;
+  iconKey: string | null;
   isActive: boolean;
 };
 
@@ -245,7 +247,7 @@ function SearchFilters({ query, amenities, amenitiesUnavailable }: {
             {amenities.map(amenity => <label key={amenity.id}>
               <input type="checkbox" name="amenityId" value={amenity.id} defaultChecked={checkedIds.includes(amenity.id)} />
               <span>
-                {amenity.name}
+                <OutlineIcon name={amenityIconKey(amenity.iconKey)} />{amenity.name}
               </span>
             </label>)}
           </div>

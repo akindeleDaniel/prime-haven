@@ -49,7 +49,7 @@ export function propertyProjection(row: Row) {
       width: image.asset.width, height: image.asset.height, position: image.position, isCover: image.isCover, caption: image.caption, altText: image.altText
     })),
     amenityIds: row.amenities.map(item => item.amenityId),
-    amenities: row.amenities.map(({ amenity }) => ({ id: amenity.id, name: amenity.name, isActive: amenity.isActive })),
+    amenities: row.amenities.map(({ amenity }) => ({ id: amenity.id, name: amenity.name, iconKey: amenity.iconKey, isActive: amenity.isActive })),
     slug: row.slug, publishedAt: row.publishedAt, submittedAt: row.submittedAt, archivedAt: row.archivedAt,
     rejectionReason: row.rejectionReason, verified: row.verified, verifiedById: row.verifiedById, verifiedAt: row.verifiedAt,
     featured: row.featured, featuredAt: row.featuredAt, viewCount: row.views?.viewCount.toString() ?? "0", createdAt: row.createdAt, updatedAt: row.updatedAt,
@@ -372,7 +372,7 @@ export class PropertyService {
       return {
         status: row.status, isPreview: true, content: contentOf(row), reference: row.reference,
         gallery: row.images.map(image => ({ id: image.id, url: image.asset.deliveryUrl, width: image.asset.width, height: image.asset.height, position: image.position, isCover: image.isCover, caption: image.caption, altText: image.altText })),
-        amenities: row.amenities.map(({ amenity }) => ({ id: amenity.id, name: amenity.name })), agent: owner, conceptNotice: "Concept project: listings are fictional"
+        amenities: row.amenities.map(({ amenity }) => ({ id: amenity.id, name: amenity.name, iconKey: amenity.iconKey })), agent: owner, conceptNotice: "Concept project: listings are fictional"
       };
     }, options);
   }

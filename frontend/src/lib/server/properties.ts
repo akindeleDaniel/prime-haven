@@ -31,8 +31,8 @@ export function project(value: unknown) {
   const content = Object.fromEntries(contentKeys.map(key => [key, (value.content as Record<string, unknown>)[key]]));
   if (Object.values(content).some(item => item !== null && !["string", "number", "boolean"].includes(typeof item)))
     return null;
-  const amenities = value.amenities.map(item => object(item) && typeof item.id === "string" && typeof item.name === "string" && typeof item.isActive === "boolean"
-    ? { id: item.id, name: item.name, isActive: item.isActive } : null);
+  const amenities = value.amenities.map(item => object(item) && typeof item.id === "string" && typeof item.name === "string" && (item.iconKey === null || typeof item.iconKey === "string") && typeof item.isActive === "boolean"
+    ? { id: item.id, name: item.name, iconKey: item.iconKey, isActive: item.isActive } : null);
   const missingRequirements = value.missingRequirements.map(item => object(item) && ["path", "code", "message"].every(key => typeof item[key] === "string")
     ? { path: item.path, code: item.code, message: item.message } : null);
   if (amenities.includes(null) || missingRequirements.includes(null))

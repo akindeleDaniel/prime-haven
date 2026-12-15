@@ -4,6 +4,8 @@ import { cloudinaryDelivery, cloudinarySrcSet } from "@/lib/cloudinary-delivery"
 import { FavouriteButton } from "./favourite-button";
 import { AutoFilterForm } from "./auto-filter-form";
 import { CollectionLink } from "./collection-link";
+import { OutlineIcon } from "./property-icons";
+import { propertyAttributes } from "@/lib/property-attributes";
 
 type Property = {
   id: string;
@@ -135,10 +137,9 @@ function PropertyCard({ property, index }: {
       <h3><Link href={`/properties/${property.slug}`}>{property.title}</Link></h3>
       <p className="card-location"><span aria-hidden="true">⌖</span> {property.neighbourhood}, {location}</p>
       <div className="card-meta"><span>{property.propertyType.toLowerCase().replaceAll("_", " ")}</span>
-        {property.bedrooms != null && <span>{property.bedrooms} bed</span>}{property.bathrooms != null && <span>{property.bathrooms} bath</span>}
-        {property.toilets != null && <span>{property.toilets} {property.toilets === 1 ? "toilet" : "toilets"}</span>}
-        {property.parkingSpaces != null && <span>{property.parkingSpaces} parking</span>}
-        {property.floorAreaSqm && <span>{property.floorAreaSqm} m²</span>}{property.plotSizeSqm && <span>{property.plotSizeSqm} m² plot</span>}
+        {propertyAttributes(property).slice(0, 3).map(attribute => <span className="card-attribute" key={attribute.key}>
+          <OutlineIcon name={attribute.key} />{attribute.value} {attribute.short}
+        </span>)}
         {property.verified && <span className="verified-label"><StatusBadge label="Verified" /></span>}
       </div>
     </div>

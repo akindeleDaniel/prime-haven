@@ -1,4 +1,5 @@
 import type { PrismaClient } from "../generated/prisma/client.js";
+import { initialAmenityIcons } from "./amenity-icons.js";
 
 /** Original FRS catalogue. Existing names, including inactive ones, remain untouched. */
 export const initialAmenities = [
@@ -26,7 +27,7 @@ export async function initializeAmenities(db: PrismaClient) {
         preserved.push(name);
         continue;
       }
-      const row = await tx.amenity.create({ data: { name } });
+      const row = await tx.amenity.create({ data: { name, iconKey: initialAmenityIcons[name] } });
       await tx.auditLog.create({ data: { action: "AMENITY_CREATED", subjectType: "AMENITY", subjectReference: row.id, summary: "Initial FRS amenity created." } });
       created.push(name);
     }

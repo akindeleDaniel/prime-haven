@@ -49,7 +49,7 @@ function project(operation: Operation, input: unknown) {
       throw new Error("Invalid pagination");
     return {
       data: array(data, operation === "search" ? 12 : 50, operation === "search" ? card : operation === "amenities"
-        ? item => fields(item, ["id", "name", "isActive"]) : item => fields(item, ["slug", "updatedAt"])), pagination
+        ? item => fields(item, ["id", "name", "iconKey", "isActive"]) : item => fields(item, ["slug", "updatedAt"])), pagination
     };
   }
   if (operation === "similar")
@@ -73,7 +73,7 @@ function project(operation: Operation, input: unknown) {
   return {
     data: {
       ...card(data), ...fields(data, ["description", "viewCount", "conceptNotice"], ["exactAddress", "titleDocumentType"]),
-      images: array(data.images, 15, image), amenities: array(data.amenities, 200, item => fields(item, ["id", "name"])),
+      images: array(data.images, 15, image), amenities: array(data.amenities, 200, item => fields(item, ["id", "name", "iconKey"])),
       agent: fields(data.agent, ["name", "phone", "photoUrl", "biography"])
     }
   };

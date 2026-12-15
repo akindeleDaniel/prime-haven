@@ -101,7 +101,7 @@ Signing checks current owner/admin, <=10-minute expiry, properties folder and ty
 
 ### 2.8 Amenity / PropertyAmenity
 
-Amenity: id UUID, name unique text, isActive boolean, createdAt/updatedAt. PropertyAmenity: propertyId/amenityId UUID composite PK, Property CASCADE, Amenity RESTRICT. Select active options; deactivation preserves referenced labels/associations. Avoid changing referenced meaning: deactivate/recreate where needed, not version history. No Settings FK. All-selected-amenity search uses the join.
+Amenity: id UUID, name unique text, nullable iconKey text constrained to supported outline-icon keys, isActive boolean, createdAt/updatedAt. PropertyAmenity: propertyId/amenityId UUID composite PK, Property CASCADE, Amenity RESTRICT. Select active options; deactivation preserves referenced labels/associations. Avoid changing referenced meaning: deactivate/recreate where needed, not version history. No Settings FK. All-selected-amenity search uses the join. Additive migration `20261215010000_amenity_icon_key` sets icons only for existing standard names and leaves custom records, relationships and versions untouched. Initializer assigns defaults only when creating missing standard options; it never restores an icon that an administrator removed.
 
 ### 2.9 Inquiry
 
@@ -249,6 +249,8 @@ Restore into isolation; replay deletion/anonymisation references, run due cleanu
 PH-DATA-001 later implements reviewed models/forward migrations after PH-DESIGN-001 through 004 acceptance and PH-SETUP-003 verification. Check actual migration history; never rewrite applied empty migration. Review generated SQL for nullable Drafts, enums/FKs/referential actions/checks/partial indexes/inverse relation names; back up before risk and keep deployment recoverable. No schema/migration changes here.
 
 Separate least-privileged runtime from schema-owner/migration tooling. Runtime cannot DDL or casually update/delete audit and is not table owner. Narrow authorized maintenance handles retention; shadow-database/migration privileges do not belong to web credentials. No bespoke image-counter column grants/security-definer functions. Validate role/pooling/connection/provider capabilities and low-cost limits before deployment; no assumed feature availability/purchase.
+
+For `20261215010000_amenity_icon_key`, existing table-level Amenity SELECT/INSERT/UPDATE privileges cover the new nullable column. If an installation uses column-level grants instead, grant only the needed iconKey read/write access to its runtime role before deploying code that selects or updates the field. No new table, role or elevated runtime permission is required.
 
 ## 8. Planned verification and readiness
 

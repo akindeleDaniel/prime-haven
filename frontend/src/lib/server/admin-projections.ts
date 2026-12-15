@@ -19,7 +19,7 @@ export function adminProjection(value: unknown, kind: "agents" | "settings" | "a
     return agentProjection(value);
   if (!object(value))
     return null;
-  const keys = kind === "settings" ? ["contactEmail", "administratorNotificationEmail", "phone", "whatsappNumber", "address", "updatedAt", "updatedById", "etag"] : kind === "amenities" ? ["id", "name", "isActive", "updatedAt", "etag"] : ["id", "actorId", "action", "subjectType", "subjectReference", "summary", "createdAt"];
+  const keys = kind === "settings" ? ["contactEmail", "administratorNotificationEmail", "phone", "whatsappNumber", "address", "updatedAt", "updatedById", "etag"] : kind === "amenities" ? ["id", "name", "iconKey", "isActive", "updatedAt", "etag"] : ["id", "actorId", "action", "subjectType", "subjectReference", "summary", "createdAt"];
   if (keys.some(key => !["string", "boolean"].includes(typeof value[key]) && value[key] !== null))
     return null;
   const result = pick(value, keys);

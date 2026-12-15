@@ -7,6 +7,7 @@ import { agentRequest, agentError, AgentRequestError, loadAmenities } from "@/li
 import { applicableFields, changePropertyType, draftFingerprint, draftFromProperty, draftPayload, emptyDraft, hasMeaningfulDraftContent, propertyTypes, states, statuses, validateDraft, type Amenity, type DraftValues, type PrivateProperty } from "@/lib/agent-properties";
 import { useUnsavedDraft } from "./agent-shell";
 import { ArchLoader } from "./arch-loader";
+import { amenityIconKey, OutlineIcon } from "./property-icons";
 import { PropertyGalleryEditor } from "./property-gallery-editor";
 import { draftActionReady, fromGallery, galleryErrors, galleryInput, readiness, submissionErrors, type GalleryItem } from "@/lib/property-gallery";
 import { useConfirmation } from "./portal-feedback";
@@ -471,7 +472,7 @@ function DraftForm({ property, duplicated, reload }: {
             onChange={event => update("amenityIds", event.target.checked ? [...values.amenityIds, amenity.id] : values.amenityIds.filter(id => id !== amenity.id))}
            />
               <span>
-                {amenity.name}
+                <OutlineIcon name={amenityIconKey(amenity.iconKey)} />{amenity.name}
                 {!amenity.isActive && <small>Inactive · may be retained or removed</small>}
               </span>
             </label>)}

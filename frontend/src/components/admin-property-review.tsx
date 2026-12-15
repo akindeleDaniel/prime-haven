@@ -8,6 +8,8 @@ import { adminStatuses, propertyDate, type AdminProperty } from "@/lib/admin-pro
 import { propertyPrice, propertyTypes } from "@/lib/agent-properties";
 import { ArchLoader } from "./arch-loader";
 import { ToastNotice, useConfirmation } from "./portal-feedback";
+import { amenityIconKey, OutlineIcon } from "./property-icons";
+import { propertyAttributes } from "@/lib/property-attributes";
 
 export function AdminPropertyReview({ id }: {
   id: string;
@@ -177,6 +179,7 @@ export function AdminPropertyReview({ id }: {
       <p>Loading property…</p>
     </section>;
   const content = property.content;
+  const attributes = propertyAttributes(content);
   const facts: [
     string,
     string | number | null
@@ -184,10 +187,9 @@ export function AdminPropertyReview({ id }: {
       ["Property type", content.propertyType ? propertyTypes[content.propertyType] : null],
       ["Purpose", content.purpose === "FOR_SALE" ? "For sale" : content.purpose === "FOR_RENT" ? "For rent" : null],
       ["Rental period", content.rentPeriod?.toLowerCase().replaceAll("_", " ") ?? null],
-      ["Bedrooms", content.bedrooms], ["Bathrooms", content.bathrooms], ["Toilets", content.toilets],
-      ["Furnishing", content.furnishing?.toLowerCase().replaceAll("_", " ") ?? null], ["Parking spaces", content.parkingSpaces],
-      ["Floor area", content.floorAreaSqm ? `${content.floorAreaSqm} m²` : null],
-      ["Plot size", content.plotSizeSqm ? `${content.plotSizeSqm} m²` : null], ["Title-document type", content.titleDocumentType],
+      ["Furnishing", content.furnishing?.toLowerCase().replaceAll("_", " ") ?? null],
+      ["Title-document type", content.propertyType === "LAND" ? content.titleDocumentType : null],
+      ...attributes.map(attribute => [attribute.label, attribute.value] as [string, string]),
     ];
   const gallery = [...property.gallery].sort((a, b) => Number(b.isCover) - Number(a.isCover) || a.position - b.position);
   return <div className="admin-property-review">
@@ -341,7 +343,7 @@ export function AdminPropertyReview({ id }: {
           <dl className="admin-property-facts">
             {facts.filter(([, value]) => value !== null).map(([label, value]) => <div key={label}>
               <dt>
-                {label}
+                {attributes.find(attribute => attribute.label === label)?.key && <OutlineIcon name={attributes.find(attribute => attribute.label === label)!.key} />}{label}
               </dt>
               <dd>
                 {value}
@@ -374,7 +376,7 @@ export function AdminPropertyReview({ id }: {
           <h2>Amenities</h2>
           {property.amenities.length ? <ul className="admin-property-amenities">
             {property.amenities.map(item => <li key={item.id}>
-              {item.name}
+              <OutlineIcon name={amenityIconKey(item.iconKey)} />{item.name}
             </li>)}
           </ul> : <p>No amenities selected.</p>}
         </section>

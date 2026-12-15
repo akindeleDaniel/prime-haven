@@ -33,7 +33,7 @@ function project(value: unknown, operation: "dashboard" | "preview") {
     status: value.status, isPreview: true, reference: fields(value, ["reference"]).reference, conceptNotice: value.conceptNotice,
     content: fields(value.content, contentKeys), agent: fields(value.agent, ["name", "phone", "photoUrl", "biography"]),
     gallery: value.gallery.map(image => fields(image, ["id", "url", "width", "height", "position", "isCover", "caption", "altText"])),
-    amenities: value.amenities.map(amenity => fields(amenity, ["id", "name"]))
+    amenities: value.amenities.map(amenity => fields(amenity, ["id", "name", "iconKey"]))
   };
 }
 

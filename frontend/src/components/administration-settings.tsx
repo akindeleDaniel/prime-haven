@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { adminRequest, AdminRequestError, requestMessage, type Pagination } from "@/lib/admin-client";
 import { ToastNotice, useConfirmation } from "./portal-feedback";
+import { amenityIconKey, OutlineIcon } from "./property-icons";
+import { AmenityIconPicker } from "./amenity-icon-picker";
 
 type SocialLink = {
   label: string;
@@ -40,6 +42,7 @@ function settingsFingerprint(value: SettingsForm | Settings) {
 type Amenity = {
   id: string;
   name: string;
+  iconKey: string | null;
   isActive: boolean;
   updatedAt: string;
   etag: string;
@@ -102,8 +105,10 @@ export function AdministrationSettings() {
   const [amenityFilter, setAmenityFilter] = useState("all");
   const [amenityPage, setAmenityPage] = useState(1);
   const [newAmenity, setNewAmenity] = useState("");
+  const [newIconKey, setNewIconKey] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
+  const [editingIconKey, setEditingIconKey] = useState("");
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
@@ -190,8 +195,9 @@ export function AdministrationSettings() {
     setPending(true);
     setAmenityError("");
     try {
-      await adminRequest("/api/v1/admin/amenities", { method: "POST", body: { name } });
+      await adminRequest("/api/v1/admin/amenities", { method: "POST", body: { name, iconKey: newIconKey || null } });
       setNewAmenity("");
+      setNewIconKey("");
       setNotice("Amenity added.");
       setAmenityRevision(value => value + 1);
     } catch (caught) {
@@ -203,6 +209,7 @@ export function AdministrationSettings() {
   }
   async function changeAmenity(item: Amenity, body: {
     name?: string;
+    iconKey?: string | null;
     isActive?: boolean;
   }) {
     if (busy.current)
@@ -359,6 +366,7 @@ export function AdministrationSettings() {
             <label htmlFor="new-amenity">New amenity</label>
             <input id="new-amenity" value={newAmenity} maxLength={120} onChange={event => setNewAmenity(event.target.value)} />
           </div>
+          <AmenityIconPicker label="Icon (optional)" value={newIconKey} onChange={setNewIconKey} disabled={pending} />
           <button className="admin-button" disabled={pending || !newAmenity.trim()} type="submit">Add</button>
         </form>
         <div className="admin-field">
@@ -380,7 +388,7 @@ export function AdministrationSettings() {
           <ul className="staff-amenity-list">
             {amenityResult.data.map(item => <li key={item.id}>
               <div>
-                <strong>
+                <strong className="staff-amenity-name"><OutlineIcon name={amenityIconKey(item.iconKey)} />
                   {item.name}
                 </strong>
                 <small>
@@ -388,8 +396,12 @@ export function AdministrationSettings() {
                 </small>
               </div>
               {editing === item.id ? <form onSubmit={event => {
-          event.preventDefault(); if (editingName.trim() && editingName.trim() !== item.name)
-            void changeAmenity(item, { name: editingName.trim() });
+          event.preventDefault();
+          const name = editingName.trim();
+          const nameChanged = name !== item.name.trim();
+          const iconChanged = editingIconKey !== (item.iconKey ?? "");
+          if (name && (nameChanged || iconChanged))
+            void changeAmenity(item, { ...(nameChanged ? { name } : {}), ...(iconChanged ? { iconKey: editingIconKey || null } : {}) });
         }}>
                 <input
           aria-label={`New name for ${item.name}`}
@@ -397,15 +409,16 @@ export function AdministrationSettings() {
           maxLength={120}
           onChange={event => setEditingName(event.target.value)}
          />
-                <button className="admin-button" type="submit" disabled={pending || !editingName.trim() || editingName.trim() === item.name.trim()}>Save</button>
+                <AmenityIconPicker label={`Icon for ${item.name}`} value={editingIconKey} onChange={setEditingIconKey} disabled={pending} />
+                <button className="admin-button" type="submit" disabled={pending || !editingName.trim() || (editingName.trim() === item.name.trim() && editingIconKey === (item.iconKey ?? ""))}>Save</button>
                 <button className="admin-button secondary" type="button" onClick={() => setEditing(null)}>Cancel</button>
               </form> : <div className="agent-row-actions">
                 <button
           className="admin-button secondary"
           type="button"
           disabled={pending}
-          onClick={() => { setEditing(item.id); setEditingName(item.name); }}
-        >Rename</button>
+          onClick={() => { setEditing(item.id); setEditingName(item.name); setEditingIconKey(item.iconKey ?? ""); }}
+        >Edit</button>
                 <button
           className="admin-button secondary"
           type="button"

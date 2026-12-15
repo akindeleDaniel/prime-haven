@@ -14,7 +14,7 @@ const options = { maxWait: 15000, timeout: 15000 };
 
 const missing = () => new ApiError(404, "NOT_FOUND", "Resource not found.");
 
-export const amenityProjection = (row: Amenity) => ({ id: row.id, name: row.name, isActive: row.isActive, updatedAt: row.updatedAt, etag: resourceEtag("amenity", [row.id, row.version]) });
+export const amenityProjection = (row: Amenity) => ({ id: row.id, name: row.name, iconKey: row.iconKey, isActive: row.isActive, updatedAt: row.updatedAt, etag: resourceEtag("amenity", [row.id, row.version]) });
 
 const nameConflict = (error: unknown): never => {
   if (error && typeof error === "object" && "code" in error && error.code === "P2002")

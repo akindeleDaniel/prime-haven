@@ -159,6 +159,8 @@ Prisma ORM is approved for database access, and Prisma Migrate is the approved s
 
 Search requirements include filters, all-selected-amenity matching, keyword search and stable pagination. Evaluate PostgreSQL full-text search and trigram support as appropriate. Index based on actual query plans and workload, not by blindly copying the original MongoDB-style index terminology.
 
+**15 December 2026, Task 07G.1:** Amenity icons use nullable, server-validated fixed keys and a client-side outline SVG registry. No uploaded markup or icon dependency is accepted. An additive nullable column and bounded standard-name backfill are compatible with the preceding application; deploy the migration before code that selects `iconKey`. Property attribute presentation uses the existing property-type rules so residential counts are omitted for Land and Commercial/Office/Shop.
+
 Performance must be measured end-to-end:
 - Vercel → Express latency.
 - Express → Neon PostgreSQL latency, including pooled connection establishment and scale-to-zero wake-up.

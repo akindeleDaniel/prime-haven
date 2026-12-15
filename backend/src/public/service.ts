@@ -23,7 +23,7 @@ const cardSelect = {
 const detailSelect = {
   ...cardSelect, description: true, titleDocumentType: true, exactAddress: true, showExactAddress: true,
   images: { select: imageSelect, orderBy: { position: "asc" }, take: 15 },
-  amenities: { select: { amenity: { select: { id: true, name: true } } }, orderBy: { amenityId: "asc" } },
+  amenities: { select: { amenity: { select: { id: true, name: true, iconKey: true } } }, orderBy: { amenityId: "asc" } },
   owner: { select: { name: true, phone: true, photoUrl: true, biography: true } },
   views: { select: { viewCount: true } },
 } as const satisfies Prisma.PropertySelect;
@@ -155,7 +155,7 @@ export class PublicDiscoveryService {
     const where: Prisma.AmenityWhereInput = { OR: [{ isActive: true }, { properties: { some: { property: publicVisibility() } } }] };
     return this.db.$transaction(async (tx) => {
       const data = await tx.amenity.findMany({
-        where, select: { id: true, name: true, isActive: true },
+        where, select: { id: true, name: true, iconKey: true, isActive: true },
         orderBy: [{ name: "asc" }, { id: "asc" }], take: pageSize, skip: (page - 1) * pageSize
       });
       const total = await tx.amenity.count({ where });

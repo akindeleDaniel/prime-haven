@@ -4,6 +4,7 @@ import { parseInput } from "../auth/validation.js";
 import { settingsSchema } from "../public/validation.js";
 import { administratorNotificationEmailSchema } from "./notification-email.js";
 import { pageSchema, queryValues } from "../inquiries/validation.js";
+import { amenityIconKeys } from "./amenity-icons.js";
 
 export const nonEmptyPatch = (value: object) => Object.keys(value).length > 0;
 
@@ -26,7 +27,7 @@ export const settingsPatch = settingsSchema.partial().extend({
   administratorNotificationEmail: administratorNotificationEmailSchema.optional(),
 }).refine(nonEmptyPatch);
 
-export const amenityCreate = z.strictObject({ name: text(1, 120) });
+export const amenityCreate = z.strictObject({ name: text(1, 120), iconKey: z.enum(amenityIconKeys).nullable().optional() });
 
 export const amenityPatch = amenityCreate.partial().extend({ isActive: z.boolean().optional() }).refine(nonEmptyPatch);
 
