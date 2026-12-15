@@ -6,7 +6,7 @@ import { forwardResourceVersionRequest, forwardResourceVersionResponse } from ".
 
 type Resource = "agents" | "settings" | "amenities" | "audit-logs";
 
-export async function handleAdmin(request: NextRequest, resource: Resource, id?: string, accountStatus = false) {
+export async function handleAdmin(request: NextRequest, resource: Resource, id?: string, accountStatus = false, deletionPreview = false) {
   let config: ReturnType<typeof configuration>;
   try {
     config = configuration();
@@ -44,7 +44,7 @@ export async function handleAdmin(request: NextRequest, resource: Resource, id?:
       return failure(error instanceof RangeError ? 413 : 400, error instanceof RangeError ? "PAYLOAD_TOO_LARGE" : "INVALID_REQUEST", "Invalid request body.");
     }
   }
-  const path = `/api/v1/admin/${resource}${id ? `/${id}` : ""}${accountStatus ? "/account-status" : ""}${list ? request.nextUrl.search : ""}`;
+  const path = `/api/v1/admin/${resource}${id ? `/${id}` : ""}${accountStatus ? "/account-status" : ""}${deletionPreview ? "/deletion-preview" : ""}${list ? request.nextUrl.search : ""}`;
   let upstream: Response;
   try {
     upstream = await fetch(config.api + path, { method: request.method, headers, body, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000) });
@@ -73,6 +73,18 @@ export async function handleAdmin(request: NextRequest, resource: Resource, id?:
     if (data.includes(null) || Object.values(pagination).some(value => typeof value !== "number" || !Number.isSafeInteger(value)))
       return failure(502, "UPSTREAM_ERROR", "Invalid administration response.");
     payload = { data, pagination };
+  } else if (resource === "amenities" && deletionPreview) {
+    const data = adminProjection(json.data, resource);
+    const source = json.data as Record<string, unknown> | null;
+    if (!data || !source || !Number.isSafeInteger(source.propertyCount) || !Number.isSafeInteger(source.publishedCount) ||
+      Number(source.propertyCount) < 0 || Number(source.publishedCount) < 0 || Number(source.publishedCount) > Number(source.propertyCount))
+      return failure(502, "UPSTREAM_ERROR", "Invalid administration response.");
+    payload = { data: { ...data, propertyCount: source.propertyCount, publishedCount: source.publishedCount } };
+  } else if (resource === "amenities" && request.method === "DELETE") {
+    const source = json.data;
+    if (!object(source) || typeof source.id !== "string" || !Number.isSafeInteger(source.propertyCount) || !Number.isSafeInteger(source.publishedCount))
+      return failure(502, "UPSTREAM_ERROR", "Invalid administration response.");
+    payload = { data: { id: source.id, propertyCount: source.propertyCount, publishedCount: source.publishedCount } };
   } else {
     const data = adminProjection(json.data, resource);
     if (!data)

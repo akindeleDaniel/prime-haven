@@ -94,6 +94,55 @@ function validateSettings(form: SettingsForm) {
 const settingsMessage = (error: unknown) => error instanceof AdminRequestError && error.status === 412
   ? "This record changed. Reload the latest version before trying again." : requestMessage(error);
 
+function AmenityActionMenu({ item, pending, onEdit, onToggle, onDelete }: {
+  item: Amenity;
+  pending: boolean;
+  onEdit: () => void;
+  onToggle: () => void;
+  onDelete: () => void;
+}) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open)
+      return;
+    function closeOutside(event: PointerEvent) {
+      if (!menu.current?.contains(event.target as Node))
+        menu.current?.removeAttribute("open");
+    }
+    function closeEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        menu.current?.removeAttribute("open");
+        menu.current?.querySelector("summary")?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("keydown", closeEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("keydown", closeEscape);
+    };
+  }, [open]);
+
+  function act(action: () => void) {
+    menu.current?.removeAttribute("open");
+    action();
+  }
+
+  return <details className="staff-amenity-actions" ref={menu} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary aria-label={`Actions for ${item.name}`} onClick={event => { if (pending) event.preventDefault(); }}>
+      <span aria-hidden="true">⋯</span>
+    </summary>
+    <div className="staff-amenity-action-menu">
+      <button type="button" disabled={pending} onClick={() => act(onEdit)}>Edit</button>
+      <button type="button" disabled={pending} onClick={() => act(onToggle)}>{item.isActive ? "Deactivate" : "Reactivate"}</button>
+      <button type="button" disabled={pending} onClick={() => act(onDelete)}>Delete</button>
+    </div>
+  </details>;
+}
+
 export function AdministrationSettings() {
   const confirmation = useConfirmation();
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -106,6 +155,7 @@ export function AdministrationSettings() {
   const [amenityPage, setAmenityPage] = useState(1);
   const [newAmenity, setNewAmenity] = useState("");
   const [newIconKey, setNewIconKey] = useState("");
+  const [activeTab, setActiveTab] = useState<"settings" | "amenities">("settings");
   const [editing, setEditing] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
   const [editingIconKey, setEditingIconKey] = useState("");
@@ -231,6 +281,37 @@ export function AdministrationSettings() {
       setPending(false);
     }
   }
+  async function deleteAmenity(item: Amenity) {
+    if (busy.current)
+      return;
+    busy.current = true;
+    setPending(true);
+    setAmenityError("");
+    try {
+      const { payload } = await adminRequest<{ data: Amenity & { propertyCount: number; publishedCount: number } }>(
+        `/api/v1/admin/amenities/${item.id}/deletion-preview`
+      );
+      const counts = payload.data;
+      const confirmed = await confirmation.ask(
+        `Delete ${item.name}?`,
+        `This permanently removes the amenity from ${counts.propertyCount} ${counts.propertyCount === 1 ? "property" : "properties"}, including ${counts.publishedCount} published ${counts.publishedCount === 1 ? "listing" : "listings"}. Properties and their publication status will remain. This cannot be undone.`,
+        "Delete amenity"
+      );
+      if (!confirmed)
+        return;
+      await adminRequest(`/api/v1/admin/amenities/${item.id}`, {
+        method: "DELETE", body: { propertyCount: counts.propertyCount, publishedCount: counts.publishedCount }, etag: counts.etag
+      });
+      setEditing(null);
+      setNotice("Amenity deleted. Associated properties were preserved.");
+      setAmenityRevision(value => value + 1);
+    } catch (caught) {
+      setAmenityError(settingsMessage(caught));
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
+  }
   return <>
     {confirmation.element}
     <ToastNotice message={notice} onDismiss={() => setNotice("")} />
@@ -241,8 +322,19 @@ export function AdministrationSettings() {
         <p>Manage homepage featured properties, agency contact details and amenities.</p>
       </div>
     </div>
+    <div className="staff-settings-tabs" role="tablist" aria-label="Administrator settings sections" onKeyDown={event => {
+      const next = event.key === "ArrowRight" || event.key === "End" ? "amenities" : event.key === "ArrowLeft" || event.key === "Home" ? "settings" : null;
+      if (next) {
+        event.preventDefault();
+        setActiveTab(next);
+        document.getElementById(`staff-tab-${next}`)?.focus();
+      }
+    }}>
+      <button id="staff-tab-settings" type="button" role="tab" aria-controls="staff-panel-settings" aria-selected={activeTab === "settings"} tabIndex={activeTab === "settings" ? 0 : -1} onClick={() => setActiveTab("settings")}>Website settings</button>
+      <button id="staff-tab-amenities" type="button" role="tab" aria-controls="staff-panel-amenities" aria-selected={activeTab === "amenities"} tabIndex={activeTab === "amenities" ? 0 : -1} onClick={() => setActiveTab("amenities")}>Amenities</button>
+    </div>
     <div className="staff-settings-grid">
-      <section className="admin-card">
+      <section id="staff-panel-settings" className="admin-card staff-settings-panel" role="tabpanel" aria-labelledby="staff-tab-settings" data-mobile-active={activeTab === "settings"}>
         <h2>Website settings</h2>
         <p>Public contact details appear on the Contact page. The administrator notification address stays private. The featured count controls how many selected properties appear on the homepage. Branding and the concept notice are fixed.</p>
       {settingsError && <p className="admin-alert error" role="alert">
@@ -343,14 +435,14 @@ export function AdministrationSettings() {
           onClick={() => updateForm("socialLinks", form.socialLinks.filter((_, i) => i !== index))}
         >Remove</button>
             </div>)}
-          <button
+          <div className="staff-social-add-row"><button
             className="admin-button secondary"
             type="button"
             disabled={pending || form.socialLinks.length >= 10}
             onClick={() => updateForm("socialLinks", [...form.socialLinks, { label: "", url: "" }])}
-          >Add social link</button>
+          >Add social link</button></div>
           </fieldset>
-        <div className="admin-actions">
+        <div className="admin-actions staff-settings-actions">
             <button className="admin-button" type="submit" disabled={pending || !settingsDirty || !settingsValid}>
               {pending ? "Saving…" : "Save settings"}
             </button>
@@ -358,7 +450,7 @@ export function AdministrationSettings() {
           </div>
         </form>}
     </section>
-      <section className="admin-card">
+      <section id="staff-panel-amenities" className="admin-card staff-settings-panel" role="tabpanel" aria-labelledby="staff-tab-amenities" data-mobile-active={activeTab === "amenities"}>
         <h2>Amenities</h2>
         <p>Inactive amenities remain attached to existing properties. Reactivation restores the existing entry.</p>
         <form className="staff-amenity-create" onSubmit={event => void createAmenity(event)}>
@@ -387,47 +479,31 @@ export function AdministrationSettings() {
         </div> : !amenityResult ? <p role="status">Loading amenities…</p> : amenityResult.data.length ? <>
           <ul className="staff-amenity-list">
             {amenityResult.data.map(item => <li key={item.id}>
-              <div>
-                <strong className="staff-amenity-name"><OutlineIcon name={amenityIconKey(item.iconKey)} />
-                  {item.name}
-                </strong>
-                <small>
-                  {item.isActive ? "Active" : "Inactive"}
-                </small>
-              </div>
               {editing === item.id ? <form onSubmit={event => {
-          event.preventDefault();
-          const name = editingName.trim();
-          const nameChanged = name !== item.name.trim();
-          const iconChanged = editingIconKey !== (item.iconKey ?? "");
-          if (name && (nameChanged || iconChanged))
-            void changeAmenity(item, { ...(nameChanged ? { name } : {}), ...(iconChanged ? { iconKey: editingIconKey || null } : {}) });
-        }}>
-                <input
-          aria-label={`New name for ${item.name}`}
-          value={editingName}
-          maxLength={120}
-          onChange={event => setEditingName(event.target.value)}
-         />
+                event.preventDefault();
+                const name = editingName.trim();
+                const nameChanged = name !== item.name.trim();
+                const iconChanged = editingIconKey !== (item.iconKey ?? "");
+                if (name && (nameChanged || iconChanged))
+                  void changeAmenity(item, { ...(nameChanged ? { name } : {}), ...(iconChanged ? { iconKey: editingIconKey || null } : {}) });
+              }}>
+                <input aria-label={`New name for ${item.name}`} value={editingName} maxLength={120} onChange={event => setEditingName(event.target.value)} />
                 <AmenityIconPicker label={`Icon for ${item.name}`} value={editingIconKey} onChange={setEditingIconKey} disabled={pending} />
                 <button className="admin-button" type="submit" disabled={pending || !editingName.trim() || (editingName.trim() === item.name.trim() && editingIconKey === (item.iconKey ?? ""))}>Save</button>
-                <button className="admin-button secondary" type="button" onClick={() => setEditing(null)}>Cancel</button>
-              </form> : <div className="agent-row-actions">
-                <button
-          className="admin-button secondary"
-          type="button"
-          disabled={pending}
-          onClick={() => { setEditing(item.id); setEditingName(item.name); setEditingIconKey(item.iconKey ?? ""); }}
-        >Edit</button>
-                <button
-          className="admin-button secondary"
-          type="button"
-          disabled={pending}
-          onClick={() => void changeAmenity(item, { isActive: !item.isActive })}
-        >
-                  {item.isActive ? "Deactivate" : "Reactivate"}
-                </button>
-              </div>}
+                <button className="admin-button secondary" type="button" disabled={pending} onClick={() => setEditing(null)}>Cancel</button>
+              </form> : <>
+                <div className="staff-amenity-identity">
+                  <strong className="staff-amenity-name"><OutlineIcon name={amenityIconKey(item.iconKey)} /><span>{item.name}</span></strong>
+                  <small>{item.isActive ? "Active" : "Inactive"}</small>
+                </div>
+                <AmenityActionMenu
+                  item={item}
+                  pending={pending}
+                  onEdit={() => { setEditing(item.id); setEditingName(item.name); setEditingIconKey(item.iconKey ?? ""); }}
+                  onToggle={() => void changeAmenity(item, { isActive: !item.isActive })}
+                  onDelete={() => void deleteAmenity(item)}
+                />
+              </>}
             </li>)}
           </ul>
           <nav className="admin-pagination" aria-label="Amenity pages">

@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient, Amenity } from "../generated/prisma/client.js";
+import { Prisma, type PrismaClient, type Amenity } from "../generated/prisma/client.js";
 import { revokeUserSessions, type CurrentUser } from "../auth/service.js";
 import { staff } from "../auth/authorization.js";
 import { agentInclude, agentProjection } from "../auth/agents.js";
@@ -6,7 +6,7 @@ import { parseInput } from "../auth/validation.js";
 import { ApiError } from "../http/errors.js";
 import { parseId } from "../properties/validation.js";
 import { featuredLock, lockUsers, pagination, precondition, resourceEtag } from "./common.js";
-import { accountSchema, amenityCreate, amenityPatch, parseAgentQuery, parseAmenityQuery, parseAuditQuery, settingsPatch } from "./validation.js";
+import { accountSchema, amenityCreate, amenityDeletion, amenityPatch, parseAgentQuery, parseAmenityQuery, parseAuditQuery, settingsPatch } from "./validation.js";
 import { settingsProjection } from "./settings.js";
 import { settingsSchema } from "../public/validation.js";
 
@@ -15,6 +15,24 @@ const options = { maxWait: 15000, timeout: 15000 };
 const missing = () => new ApiError(404, "NOT_FOUND", "Resource not found.");
 
 export const amenityProjection = (row: Amenity) => ({ id: row.id, name: row.name, iconKey: row.iconKey, isActive: row.isActive, updatedAt: row.updatedAt, etag: resourceEtag("amenity", [row.id, row.version]) });
+
+const publishedCount = (rows: { property: { status: string } }[]) => rows.filter(row => ["PUBLISHED", "UNDER_OFFER"].includes(row.property.status)).length;
+
+async function lockedAmenityAssociations(tx: Prisma.TransactionClient, id: string) {
+  // Property writers lock the Property before taking an Amenity share lock. Keep that order here.
+  const initial = await tx.propertyAmenity.findMany({ where: { amenityId: id }, select: { propertyId: true }, orderBy: { propertyId: "asc" } });
+  if (initial.length) {
+    const ids = initial.map(row => Prisma.sql`${row.propertyId}::uuid`);
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM "Property" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`);
+  }
+  await tx.$queryRaw`SELECT id FROM "Amenity" WHERE id = ${id}::uuid FOR UPDATE`;
+  const current = await tx.propertyAmenity.findMany({
+    where: { amenityId: id }, select: { propertyId: true, property: { select: { status: true } } }, orderBy: { propertyId: "asc" }
+  });
+  if (current.length !== initial.length || current.some((row, index) => row.propertyId !== initial[index]?.propertyId))
+    throw new ApiError(409, "AMENITY_ASSOCIATIONS_CHANGED", "Affected properties changed. Reload the amenity and try again.");
+  return current;
+}
 
 const nameConflict = (error: unknown): never => {
   if (error && typeof error === "object" && "code" in error && error.code === "P2002")
@@ -172,13 +190,27 @@ export class AdministrationService {
     }
   }
 
+  async amenityDeletionPreview(actor: CurrentUser, token: string, inputId: unknown) {
+    const id = parseId(inputId);
+    return this.db.$transaction(async (tx) => {
+      await staff(tx, actor, token, this.clock, true);
+      const row = await tx.amenity.findUnique({ where: { id } });
+      if (!row)
+        throw missing();
+      const associations = await tx.propertyAmenity.findMany({
+        where: { amenityId: id }, select: { property: { select: { status: true } } }
+      });
+      return { ...amenityProjection(row), propertyCount: associations.length, publishedCount: publishedCount(associations) };
+    }, options);
+  }
+
   async updateAmenity(actor: CurrentUser, token: string, inputId: unknown, input: unknown, ifMatch?: string) {
     const id = parseId(inputId), data = parseInput(amenityPatch, input);
     try {
       return await this.db.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(706004::bigint)`;
         await staff(tx, actor, token, this.clock, true);
-        await tx.$queryRaw`SELECT id FROM "Amenity" WHERE id = ${id}::uuid FOR UPDATE`;
+        const associations = await lockedAmenityAssociations(tx, id);
         const row = await tx.amenity.findUnique({ where: { id } });
         if (!row)
           throw missing();
@@ -186,12 +218,39 @@ export class AdministrationService {
         if (data.name && await tx.amenity.count({ where: { id: { not: id }, name: { equals: data.name, mode: "insensitive" } } }))
           throw new ApiError(409, "NAME_IN_USE", "An amenity with this name already exists.");
         const updated = await tx.amenity.update({ where: { id }, data: { ...data, version: { increment: 1 } } });
+        if ((data.name !== undefined && data.name !== row.name || data.iconKey !== undefined && data.iconKey !== row.iconKey) && associations.length)
+          await tx.property.updateMany({ where: { id: { in: associations.map(item => item.propertyId) } }, data: { version: { increment: 1 } } });
         await tx.auditLog.create({ data: { actorId: actor.id, action: "AMENITY_UPDATED", subjectType: "AMENITY", subjectReference: id, summary: `Amenity updated: ${Object.keys(data).sort().join(", ")}.` } });
         return amenityProjection(updated);
       }, options);
     } catch (error) {
       return nameConflict(error);
     }
+  }
+
+  async deleteAmenity(actor: CurrentUser, token: string, inputId: unknown, input: unknown, ifMatch?: string) {
+    const id = parseId(inputId), expected = parseInput(amenityDeletion, input);
+    return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(706004::bigint)`;
+      await staff(tx, actor, token, this.clock, true);
+      const associations = await lockedAmenityAssociations(tx, id);
+      const row = await tx.amenity.findUnique({ where: { id } });
+      if (!row)
+        throw missing();
+      precondition(amenityProjection(row).etag, ifMatch);
+      const counts = { propertyCount: associations.length, publishedCount: publishedCount(associations) };
+      if (counts.propertyCount !== expected.propertyCount || counts.publishedCount !== expected.publishedCount)
+        throw new ApiError(409, "AMENITY_ASSOCIATIONS_CHANGED", "Affected property counts changed. Review the latest counts before deleting.");
+      await tx.propertyAmenity.deleteMany({ where: { amenityId: id } });
+      if (associations.length)
+        await tx.property.updateMany({ where: { id: { in: associations.map(item => item.propertyId) } }, data: { version: { increment: 1 } } });
+      await tx.auditLog.create({ data: {
+        actorId: actor.id, action: "AMENITY_DELETED", subjectType: "AMENITY", subjectReference: id,
+        summary: `Amenity permanently deleted; removed from ${counts.propertyCount} properties, including ${counts.publishedCount} published listings.`
+      } });
+      await tx.amenity.delete({ where: { id } });
+      return { id, ...counts };
+    }, options);
   }
 
   async auditLogs(actor: CurrentUser, token: string, params: URLSearchParams) {

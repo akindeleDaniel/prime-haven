@@ -57,7 +57,7 @@ export function agentQuery(input: Record<string, string | string[] | undefined>)
 }
 
 export async function adminRequest<T>(path: string, options?: {
-  method: "POST" | "PATCH";
+  method: "POST" | "PATCH" | "DELETE";
   body: object;
   etag?: string;
 }, signal?: AbortSignal): Promise<{

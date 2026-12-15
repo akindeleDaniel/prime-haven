@@ -66,7 +66,7 @@ export function AccountSecurity({ role }: {
       <p role="status">
         {security.enabled ? "Email verification is on." : "Email verification is off."}
       </p>
-      {role === "ADMINISTRATOR" ? <p>Administrator verification is controlled for the whole application. It cannot be changed from this account.</p> : <>
+      {role === "ADMINISTRATOR" ? <p>Administrator email verification is mandatory for production and is controlled by server configuration. This account cannot turn it off. The status above reflects the current environment.</p> : <>
         <p>When enabled, every new sign in requires a code sent to your account email. Changing this setting requires your password and an email code, then signs out all sessions.</p>
         <form className="admin-form staff-form" onSubmit={event => void change(event)}>
           <div className="admin-field">

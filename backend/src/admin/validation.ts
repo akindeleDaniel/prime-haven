@@ -31,6 +31,11 @@ export const amenityCreate = z.strictObject({ name: text(1, 120), iconKey: z.enu
 
 export const amenityPatch = amenityCreate.partial().extend({ isActive: z.boolean().optional() }).refine(nonEmptyPatch);
 
+export const amenityDeletion = z.strictObject({
+  propertyCount: z.number().int().nonnegative(),
+  publishedCount: z.number().int().nonnegative(),
+});
+
 const agentQuery = pageSchema.extend({ accountStatus: z.enum(["ACTIVE", "DEACTIVATED"]).optional(), activated: z.enum(["true", "false"]).optional(), sort: z.enum(["created_desc", "name_asc"]).default("created_desc") });
 
 const amenityQuery = pageSchema.extend({ isActive: z.enum(["true", "false"]).optional() });

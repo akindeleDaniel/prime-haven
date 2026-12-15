@@ -135,6 +135,43 @@ test("amenities enforce concurrent case-insensitive uniqueness, stale writes and
   assert.equal((await service.updateAmenity(...args(admin), amenity.id, { name: "Swimming Pool", isActive: true }, inactive.etag)).name, "Swimming Pool");
 });
 
+test("amenity deletion preserves properties, advances versions and audits affected listings", async () => {
+  const unused = await service.createAmenity(...args(admin), { name: `Unused ${randomUUID()}` });
+  const emptyPreview = await service.amenityDeletionPreview(...args(admin), unused.id);
+  assert.equal(emptyPreview.propertyCount, 0);
+  await service.deleteAmenity(...args(admin), unused.id, { propertyCount: 0, publishedCount: 0 }, emptyPreview.etag);
+  assert.equal(await db.amenity.findUnique({ where: { id: unused.id } }), null);
+
+  const amenity = await service.createAmenity(...args(admin), { name: `Cinema ${randomUUID()}`, iconKey: "home" });
+  const draft = await properties.create(...args(agent), { amenityIds: [amenity.id] });
+  const published = await listing(agent, true);
+  await db.propertyAmenity.create({ data: { propertyId: published.id, amenityId: amenity.id } });
+  const publishedBefore = await properties.adminRead(...args(admin), published.id);
+  const changed = await service.updateAmenity(...args(admin), amenity.id, { name: "Private cinema", iconKey: "service" }, amenity.etag);
+  const draftAfterRename = await properties.read(...args(agent), draft.id);
+  assert.equal(draftAfterRename.amenities[0]?.name, "Private cinema");
+  assert.equal(draftAfterRename.amenities[0]?.iconKey, "service");
+  assert.notEqual(draftAfterRename.etag, draft.etag);
+  assert.notEqual((await properties.adminRead(...args(admin), published.id)).etag, publishedBefore.etag);
+  const publicDetail = await new PublicDiscoveryService(db).detail(published.slug!);
+  assert("amenities" in publicDetail && publicDetail.amenities.some(item => item.name === "Private cinema" && item.iconKey === "service"));
+
+  const preview = await service.amenityDeletionPreview(...args(admin), amenity.id);
+  assert.deepEqual([preview.propertyCount, preview.publishedCount], [2, 1]);
+  await assert.rejects(service.deleteAmenity(...args(agent), amenity.id, { propertyCount: 2, publishedCount: 1 }, preview.etag), denied(403));
+  await assert.rejects(service.deleteAmenity(...args(admin), amenity.id, { propertyCount: 1, publishedCount: 1 }, preview.etag), denied(409));
+  const deleted = await service.deleteAmenity(...args(admin), amenity.id, { propertyCount: 2, publishedCount: 1 }, changed.etag);
+  assert.deepEqual([deleted.propertyCount, deleted.publishedCount], [2, 1]);
+  assert.equal(await db.propertyAmenity.count({ where: { amenityId: amenity.id } }), 0);
+  assert.equal((await db.property.findUniqueOrThrow({ where: { id: published.id } })).status, "PUBLISHED");
+  assert.notEqual((await properties.read(...args(agent), draft.id)).etag, draftAfterRename.etag);
+  await assert.rejects(properties.edit(...args(agent), draft.id, { amenityIds: [amenity.id] }, draftAfterRename.etag), denied(412));
+  const latest = await properties.read(...args(agent), draft.id);
+  await assert.rejects(properties.edit(...args(agent), draft.id, { amenityIds: [amenity.id] }, latest.etag), denied(422));
+  assert.equal((await new PublicDiscoveryService(db).detail(published.slug!)).amenities.length, 0);
+  assert.equal(await db.auditLog.count({ where: { action: "AMENITY_DELETED", subjectReference: amenity.id } }), 1);
+});
+
 test("initial FRS amenities are repeatable and preserve inactive names and associations", async () => {
   const before = await db.amenity.findMany({ select: { name: true } });
   const existing = await db.amenity.create({ data: { name: "  WATER SUPPLY  " } });

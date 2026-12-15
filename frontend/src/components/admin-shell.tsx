@@ -14,7 +14,7 @@ const navigation = [
   { label: "Review queue", href: "/admin/review-queue", symbol: "04" },
   { label: "Inquiries", href: "/admin/inquiries", symbol: "05" },
   { label: "Settings", href: "/admin/settings", symbol: "06" },
-  { label: "Account security", href: "/admin/security", symbol: "08" },
+  { label: "My account", href: "/admin/account", symbol: "08" },
   { label: "Audit logs", href: "/admin/audit-logs", symbol: "07" },
 ];
 

@@ -45,6 +45,19 @@ export function administrationRouter(auth: AuthService, service: AdministrationS
     setResourceVersion(res, data.etag);
     res.json({ data });
   });
+  router.get("/admin/amenities/:id/deletion-preview", async (req, res) => {
+    if (query(req.originalUrl).size)
+      throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
+    const data = await service.amenityDeletionPreview(currentUser(req), bearer(req)!, req.params.id);
+    setResourceVersion(res, data.etag);
+    res.json({ data });
+  });
+  router.delete("/admin/amenities/:id", async (req, res) => {
+    if (query(req.originalUrl).size)
+      throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
+    const data = await service.deleteAmenity(currentUser(req), bearer(req)!, req.params.id, req.body, resourceVersionFromRequest(req));
+    res.json({ data });
+  });
   router.get("/admin/audit-logs", async (req, res) => { res.json(await service.auditLogs(currentUser(req), bearer(req)!, query(req.originalUrl))); });
   return router;
 }
