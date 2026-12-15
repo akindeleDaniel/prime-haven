@@ -8,6 +8,7 @@ import { lifecycleActions, propertyPrice, propertyTypes, statuses, type Inventor
 import { ArchLoader } from "./arch-loader";
 import { ToastNotice, useConfirmation } from "./portal-feedback";
 import { AutoFilterForm } from "./auto-filter-form";
+import { notifyError, notifySuccess } from "@/lib/action-notifications";
 
 export function AgentInventory({ query }: {
   query: string;
@@ -54,9 +55,11 @@ export function AgentInventory({ query }: {
       const { payload } = await agentRequest<{
         data: PrivateProperty;
       }>(`/api/v1/agent/properties/${property.id}/duplicates`, { method: "POST", body: {} });
+      notifySuccess("A private draft was created from the property.", "Property duplicated");
       router.push(`/agent/properties/${payload.data.id}?duplicated=1`);
     } catch (caught) {
       setActionError(agentError(caught));
+      notifyError("Could not confirm duplication. Check My properties before trying again.", "Duplication unconfirmed");
       actionPending.current = false;
       setDuplicating(null);
     }
@@ -78,6 +81,7 @@ export function AgentInventory({ query }: {
       window.dispatchEvent(new Event("agent-properties-changed"));
       reload();
     } catch (caught) {
+      notifyError("Could not confirm the status change. Refresh the inventory before retrying.", "Status update unconfirmed");
       setActionError(caught instanceof AgentRequestError && [409, 412, 428].includes(caught.status)
         ? `${agentError(caught)} Refresh the inventory before trying again.`
         : agentError(caught));

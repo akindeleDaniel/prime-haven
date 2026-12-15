@@ -10,6 +10,7 @@ import { ArchLoader } from "./arch-loader";
 import { ToastNotice, useConfirmation } from "./portal-feedback";
 import { amenityIconKey, OutlineIcon } from "./property-icons";
 import { propertyAttributes } from "@/lib/property-attributes";
+import { notifyError } from "@/lib/action-notifications";
 
 export function AdminPropertyReview({ id }: {
   id: string;
@@ -91,6 +92,7 @@ export function AdminPropertyReview({ id }: {
         setUnpublishReason("");
     } catch (caught) {
       const stale = caught instanceof AdminRequestError && [412, 428].includes(caught.status);
+      notifyError("Could not confirm the property action. Load the latest details before retrying.", "Property action unconfirmed");
       setActionError(stale ? "This property changed. Load the latest version before continuing." : requestMessage(caught));
       if (stale)
         setBlocked(true);
@@ -153,6 +155,7 @@ export function AdminPropertyReview({ id }: {
       setReason("");
       setNotice(status === "PUBLISHED" ? "Property approved and published." : "Property returned to the agent as a draft with your feedback.");
     } catch (caught) {
+      notifyError("Could not confirm the review decision. Load the latest details before retrying.", "Review action unconfirmed");
       setActionError(caught instanceof AdminRequestError && [409, 412, 428].includes(caught.status)
         ? "This property changed or is no longer awaiting review. Load the latest version before deciding again."
         : requestMessage(caught));
@@ -251,9 +254,6 @@ export function AdminPropertyReview({ id }: {
         </div>
       </details>
     </div>
-    {notice && <p className="admin-alert">
-      <Link href="/admin/review-queue">Return to review queue</Link>
-    </p>}
     {actionError && <div className="admin-alert error" role="alert">
       <p>
         {actionError}

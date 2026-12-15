@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { adminRequest, AdminRequestError, deliveryMessage, requestMessage, type AgentAccount, type Pagination, type Delivery } from "@/lib/admin-client";
 import { AutoFilterForm } from "./auto-filter-form";
+import { notifyError, notifySuccess, notifyWarning } from "@/lib/action-notifications";
 
 export function AgentBadges({ agent }: {
   agent: AgentAccount;
@@ -19,7 +20,7 @@ export function AgentBadges({ agent }: {
 }
 
 function CreateAgent({ onCreated, onCancel }: {
-  onCreated: (agent: AgentAccount, delivery: Delivery) => void;
+  onCreated: (delivery: Delivery) => void;
   onCancel: () => void;
 }) {
   const [pending, setPending] = useState(false);
@@ -41,9 +42,10 @@ function CreateAgent({ onCreated, onCancel }: {
           invitationDelivery: Delivery;
         };
       }>("/api/v1/admin/agents", { method: "POST", body: { name: String(form.get("name")).trim(), email: String(form.get("email")).trim(), phone: String(form.get("phone")).trim() } });
-      onCreated(payload.data.agent, payload.data.invitationDelivery);
+      onCreated(payload.data.invitationDelivery);
     } catch (caught) {
       setError(requestMessage(caught));
+      notifyError("Could not confirm account creation. Check the agent list before trying again.", "Agent creation unconfirmed");
       if (caught instanceof AdminRequestError)
         setFields(Object.fromEntries(caught.fields.map(field => [field.path, field.message])));
     } finally {
@@ -101,10 +103,6 @@ export function AgentList({ query }: {
   } | null>(null);
   const [error, setError] = useState("");
   const [create, setCreate] = useState(false);
-  const [notice, setNotice] = useState<{
-    agent: AgentAccount;
-    delivery: Delivery;
-  } | null>(null);
   const [revision, setRevision] = useState(0);
   const params = new URLSearchParams(query);
   useEffect(() => {
@@ -146,12 +144,17 @@ export function AgentList({ query }: {
         {create ? "× Close form" : "+ Create agent"}
       </button>
     </div>
-    {notice && <div className={`admin-alert${notice.delivery === "SENT" ? "" : " warning"}`} role={notice.delivery === "SENT" ? "status" : "alert"}>
-      <strong>Account created for {notice.agent.name}.</strong> {deliveryMessage(notice.delivery)} <Link href={`/admin/agents/${notice.agent.id}`}>View agent details →</Link>
-    </div>}
     <div id="create-agent-panel" className={`admin-create-panel${create ? " is-open" : ""}`} aria-hidden={!create} inert={!create}>
       <div className="admin-create-panel-inner">
-        <CreateAgent onCancel={() => setCreate(false)} onCreated={(agent, delivery) => { setNotice({ agent, delivery }); setCreate(false); reload(); }} />
+        <CreateAgent onCancel={() => setCreate(false)} onCreated={delivery => {
+          const message = `Agent account created. ${deliveryMessage(delivery)}`;
+          if (delivery === "SENT")
+            notifySuccess(message, "Agent account created");
+          else
+            notifyWarning(message, "Invitation needs attention");
+          setCreate(false);
+          reload();
+        }} />
       </div>
     </div>
     <section className="admin-card admin-roster" aria-label="Agent roster">

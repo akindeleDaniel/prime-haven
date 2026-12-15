@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { notifyError, queueNotificationForRedirect } from "@/lib/action-notifications";
 
 export function AdminPasswordChange() {
   const [currentPassword, setCurrentPassword] = useState("");
@@ -25,13 +26,16 @@ export function AdminPasswordChange() {
       if (!response.ok) {
         const payload = await response.json().catch(() => null);
         setError(payload?.error?.message ?? "Password change failed. Try again.");
+        notifyError("The password change was rejected. Review the form before retrying.", "Password change failed");
         return;
       }
       setCurrentPassword("");
       setNewPassword("");
+      queueNotificationForRedirect("Your password was changed. Sign in with the new password.");
       window.location.replace("/staff/sign-in?reason=password-changed");
     } catch {
       setError("Check your connection and try again.");
+      notifyError("Could not confirm the password change. Check sign-in before retrying.", "Password change unconfirmed");
     } finally {
       setPending(false);
     }

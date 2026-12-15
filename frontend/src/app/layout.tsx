@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
+import { ActionNotificationViewport } from "@/components/action-notification-viewport";
 
 const display = localFont({ src: "./fonts/cormorant-garamond-latin.woff2", variable: "--font-display", weight: "400 700", display: "swap" });
 
@@ -33,6 +34,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (<html lang="en" className={`h-full antialiased ${display.variable} ${body.variable}`}>
     <body className="min-h-full flex flex-col">
       {children}
+      <ActionNotificationViewport />
     </body>
   </html>);
 }

@@ -11,6 +11,7 @@ import { amenityIconKey, OutlineIcon } from "./property-icons";
 import { PropertyGalleryEditor } from "./property-gallery-editor";
 import { draftActionReady, fromGallery, galleryErrors, galleryInput, readiness, submissionErrors, type GalleryItem } from "@/lib/property-gallery";
 import { useConfirmation } from "./portal-feedback";
+import { notifyError, notifySuccess } from "@/lib/action-notifications";
 
 export function AgentDraftEditor({ id, duplicated = false }: {
   id?: string;
@@ -193,6 +194,7 @@ function DraftForm({ property, duplicated, reload }: {
   }
   function showError(caught: unknown) {
     setError(agentError(caught));
+    notifyError("The property action did not complete. Review the editor message before trying again.", "Property action failed");
     if (caught instanceof AgentRequestError) {
       setErrors(Object.fromEntries(caught.fields.map(field => [field.path.replace(/^content\./, ""), field.message])));
       if ([404, 409, 412, 428].includes(caught.status))
@@ -236,6 +238,7 @@ function DraftForm({ property, duplicated, reload }: {
         setSavedGallery(JSON.stringify(galleryInput(gallery)));
         markDirty(false);
         setSubmitted(true);
+        notifySuccess("The property is pending administrator review.", "Submitted for review");
         window.dispatchEvent(new Event("agent-properties-changed"));
         return;
       }
@@ -256,6 +259,7 @@ function DraftForm({ property, duplicated, reload }: {
       }
       markDirty(false);
       setSaved(`Draft saved at ${new Date().toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lagos" })}.`);
+      notifySuccess(mode === "preview" ? "Private draft saved. Opening its preview." : "Private draft saved.", "Property saved");
       window.dispatchEvent(new Event("agent-properties-changed"));
       if (mode === "preview")
         router.push(`/agent/properties/${id}/preview`);

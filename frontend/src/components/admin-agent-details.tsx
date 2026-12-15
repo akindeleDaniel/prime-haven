@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { adminRequest, AdminRequestError, deliveryMessage, requestMessage, type AgentAccount, type Delivery } from "@/lib/admin-client";
 import { AgentBadges } from "./admin-agents";
+import { notifyError, notifySuccess, notifyWarning } from "@/lib/action-notifications";
 
 export function AgentDetails({ id }: {
   id: string;
@@ -13,10 +14,6 @@ export function AgentDetails({ id }: {
   const [agent, setAgent] = useState<AgentAccount | null>(null);
   const [etag, setEtag] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState<{
-    text: string;
-    warning: boolean;
-  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -50,7 +47,6 @@ export function AgentDetails({ id }: {
       return;
     setBusy(true);
     setError("");
-    setNotice(null);
     try {
       if (action === "invitation") {
         const { payload } = await adminRequest<{
@@ -58,7 +54,10 @@ export function AgentDetails({ id }: {
             delivery: Delivery;
           };
         }>(`${path}/invitations`, { method: "POST", body: {}, etag });
-        setNotice({ text: deliveryMessage(payload.data.delivery), warning: payload.data.delivery !== "SENT" });
+        if (payload.data.delivery === "SENT")
+          notifySuccess(deliveryMessage(payload.data.delivery), "Invitation accepted by provider");
+        else
+          notifyWarning(deliveryMessage(payload.data.delivery), "Invitation needs attention");
         // A successful replacement advances the account version; re-read before another action.
         reload();
       } else {
@@ -71,11 +70,12 @@ export function AgentDetails({ id }: {
         setEtag(version ?? payload.data.etag);
         setAction(null);
         setReason("");
-        setNotice({ text: activating ? "Account reactivated. The agent must sign in again. Previously published listings stay unpublished, and an unfinished invitation must still be accepted." : "Account deactivated. The agent has been signed out, and unused account links no longer work.", warning: false });
+        notifySuccess(activating ? "Account reactivated. The agent must sign in again. Previously published listings stay unpublished, and an unfinished invitation must still be accepted." : "Account deactivated. The agent has been signed out, and unused account links no longer work.", "Agent account updated");
       }
     } catch (caught) {
       const validation = caught instanceof AdminRequestError && caught.fields.length ? ` ${caught.fields.map(field => field.message).join(" ")}` : "";
       setError(requestMessage(caught) + validation);
+      notifyError("Could not confirm the account action. Reload latest details before retrying.", "Agent action unconfirmed");
       if (!(caught instanceof AdminRequestError) || caught.status === 412 || caught.status >= 500 || caught.status === 0)
         setBlocked(true);
     } finally {
@@ -84,9 +84,6 @@ export function AgentDetails({ id }: {
   }
   return <>
     <Link className="admin-back-link" href="/admin/agents">← Back to agents</Link>
-    {notice && <p className={`admin-alert${notice.warning ? " warning" : ""}`} role={notice.warning ? "alert" : "status"}>
-      {notice.text}
-    </p>}
     {error && <div className="admin-alert error" role="alert">
       <p>
         {error}

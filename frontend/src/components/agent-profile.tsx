@@ -7,6 +7,7 @@ import { ImageEditor } from "./image-editor";
 import { imageFileError, safeImageFileName, sendImageBytes, type SignedUpload } from "@/lib/property-gallery";
 import { cloudinaryDelivery } from "@/lib/cloudinary-delivery";
 import { resourceVersionFromResponse } from "@/lib/resource-version";
+import { notifyError, queueNotificationForRedirect } from "@/lib/action-notifications";
 
 type Profile = {
   id: string;
@@ -170,6 +171,7 @@ export function AgentProfile() {
       setNotice(success);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The connection was interrupted.");
+      notifyError("Could not confirm the profile change. Reload latest details before retrying.", "Profile update unconfirmed");
     } finally {
       actionBusy.current = false;
       setBusy(false);
@@ -249,6 +251,7 @@ export function AgentProfile() {
     } catch (caught) {
       setPendingPhoto({ file, assetId });
       setError(caught instanceof Error ? caught.message : "Upload failed. Your current photo is unchanged.");
+      notifyError("Could not confirm the photo update. Reload the profile before retrying.", "Photo update unconfirmed");
     } finally {
       actionBusy.current = false;
       setBusy(false);
@@ -278,9 +281,11 @@ export function AgentProfile() {
         throw new Error((await responseError(response)).message);
       setCurrentPassword("");
       setNewPassword("");
+      queueNotificationForRedirect("Your password was changed. Sign in with the new password.");
       window.location.replace("/staff/sign-in?reason=password-changed");
     } catch (caught) {
       setPasswordError(caught instanceof Error ? caught.message : "Password change failed.");
+      notifyError("Could not confirm the password change. Check the message below before retrying.", "Password change unconfirmed");
       setPasswordBusy(false);
     }
   }

@@ -270,8 +270,6 @@ button.admin-text-link:disabled { color: #77736d; cursor: not-allowed; }
 .portal-confirm h2 { font: 500 30px/1.1 var(--font-serif); margin: 12px 0; }
 .portal-confirm-body > p:not(.admin-eyebrow) { font-size: 12px; line-height: 1.8; }
 .portal-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
-.portal-confirm :focus-visible, .portal-toast :focus-visible { outline: 2px solid var(--crimson); outline-offset: 3px; }
-.portal-toast { position: fixed; z-index: 30; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 16px; max-width: min(420px, calc(100vw - 32px)); padding: 15px 18px; background: var(--obsidian); color: var(--pearl); border-left: 3px solid var(--crimson); box-shadow: 0 8px 30px rgba(22, 22, 22, .2); font-size: 12px; line-height: 1.6; }
-.portal-toast button { border: 0; background: transparent; color: inherit; font-size: 20px; cursor: pointer; }
-@media (max-width: 740px) { .portal-toast { left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: none; } .portal-confirm-actions > button { flex: 1; } }
+.portal-confirm :focus-visible { outline: 2px solid var(--crimson); outline-offset: 3px; }
+@media (max-width: 740px) { .portal-confirm-actions > button { flex: 1; } }
 @media (prefers-reduced-motion: reduce) { .portal-confirm[open] { animation: none; } }

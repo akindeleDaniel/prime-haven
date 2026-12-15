@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useConfirmation, ToastNotice } from "./portal-feedback";
+import { notifyError } from "@/lib/action-notifications";
 import { ArchLoader } from "./arch-loader";
 import { inquiryActions, inquiryDetailHref, inquiryError, inquiryRequest, inquiryStatuses, InquiryRequestError, type Inquiry, type InquiryPage, type Note, type Notification } from "@/lib/inquiries";
 import { AutoFilterForm } from "./auto-filter-form";
@@ -186,6 +187,7 @@ export function InquiryManagement({ role, query, id, returnHref }: {
       refresh();
     } catch (caught) {
       setDetailError(`${inquiryError(caught)} Refresh the inquiry before trying again.`);
+      notifyError("Could not confirm the inquiry status. Refresh details before retrying.", "Inquiry update unconfirmed");
     } finally {
       busy.current = false;
       setPending(false);
@@ -205,6 +207,7 @@ export function InquiryManagement({ role, query, id, returnHref }: {
       refresh();
     } catch (caught) {
       setDetailError(inquiryError(caught));
+      notifyError("Could not confirm the private note. Refresh notes before retrying.", "Note save unconfirmed");
     } finally {
       busy.current = false;
       setPending(false);

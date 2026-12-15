@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { notifySuccess } from "@/lib/action-notifications";
 
 type Question = {
   title: string;
@@ -66,15 +67,8 @@ export function ToastNotice({ message, onDismiss }: {
   useEffect(() => {
     if (!message)
       return;
-    const timer = window.setTimeout(onDismiss, 6000);
-    return () => window.clearTimeout(timer);
+    notifySuccess(message);
+    onDismiss();
   }, [message, onDismiss]);
-  if (!message)
-    return null;
-  return <div className="portal-toast" role="status">
-    <span>
-      {message}
-    </span>
-    <button type="button" onClick={onDismiss} aria-label="Dismiss notification">×</button>
-  </div>;
+  return null;
 }

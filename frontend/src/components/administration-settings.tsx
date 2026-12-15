@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { adminRequest, AdminRequestError, requestMessage, type Pagination } from "@/lib/admin-client";
 import { ToastNotice, useConfirmation } from "./portal-feedback";
+import { notifyError } from "@/lib/action-notifications";
 import { amenityIconKey, OutlineIcon } from "./property-icons";
 import { AmenityIconPicker } from "./amenity-icon-picker";
 
@@ -229,6 +230,7 @@ export function AdministrationSettings() {
       setNotice("Settings saved. The administrator notification address is private.");
     } catch (caught) {
       setSettingsError(settingsMessage(caught));
+      notifyError("Could not confirm the settings update. Reload the latest settings before retrying.", "Settings update unconfirmed");
       if (caught instanceof AdminRequestError)
         setFieldErrors(Object.fromEntries(caught.fields.map(item => [item.path, item.message])));
     } finally {
@@ -252,6 +254,7 @@ export function AdministrationSettings() {
       setAmenityRevision(value => value + 1);
     } catch (caught) {
       setAmenityError(settingsMessage(caught));
+      notifyError("Could not confirm amenity creation. Check the list before trying again.", "Amenity creation unconfirmed");
     } finally {
       busy.current = false;
       setPending(false);
@@ -276,6 +279,7 @@ export function AdministrationSettings() {
       setAmenityRevision(value => value + 1);
     } catch (caught) {
       setAmenityError(settingsMessage(caught));
+      notifyError("Could not confirm the amenity update. Reload the list before retrying.", "Amenity update unconfirmed");
     } finally {
       busy.current = false;
       setPending(false);
@@ -307,6 +311,7 @@ export function AdministrationSettings() {
       setAmenityRevision(value => value + 1);
     } catch (caught) {
       setAmenityError(settingsMessage(caught));
+      notifyError("Could not confirm deletion. Reload the amenity list before retrying.", "Amenity deletion unconfirmed");
     } finally {
       busy.current = false;
       setPending(false);
