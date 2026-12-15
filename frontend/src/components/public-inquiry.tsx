@@ -1,14 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
-import { validateInquiry, viewingDates, type InquiryField as Field, type InquiryType, type InquiryValues } from "@/lib/public-inquiry-validation";
+import { inquiryConfirmation, validateInquiry, viewingDates, type InquiryField as Field, type InquiryType, type InquiryValues } from "@/lib/public-inquiry-validation";
 
 const empty: InquiryValues = { name: "", phone: "", email: "", message: "", preferredViewingDate: "", preferredViewingTimeSlot: "", consent: false, website: "" };
 
-export function InquiryForm({ propertyId, type, onTypeChange }: {
+export function InquiryForm({ propertyId, type, onTypeChange, onSuccess, onDone, onReset }: {
   propertyId?: string;
   type: InquiryType;
   onTypeChange?: (type: InquiryType) => void;
+  onSuccess?: () => void;
+  onDone?: () => void;
+  onReset?: () => void;
 }) {
   const [values, setValues] = useState(empty);
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
@@ -17,8 +20,14 @@ export function InquiryForm({ propertyId, type, onTypeChange }: {
   const [success, setSuccess] = useState(false);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
+  const successHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (success)
+      successHeading.current?.focus();
+  }, [success]);
   const dates = viewingDates();
   const validation = validateInquiry(values, type, !!propertyId);
+  const confirmation = inquiryConfirmation(type, !!propertyId);
   const valid = !Object.keys(validation).length && !values.website;
   function feedback(field: Field) {
     return errors[field] ?? (touched[field] ? validation[field] : undefined);
@@ -61,7 +70,10 @@ export function InquiryForm({ propertyId, type, onTypeChange }: {
         return;
       }
       setSuccess(true);
+      onSuccess?.();
       setValues(empty);
+      setTouched({});
+      setErrors({});
     } catch {
       setError("The connection was interrupted. Please check before sending again.");
     } finally {
@@ -71,9 +83,21 @@ export function InquiryForm({ propertyId, type, onTypeChange }: {
   }
   if (success)
     return <div className="inquiry-success" role="status">
-      <h3>Inquiry received</h3>
-      <p>Thank you. Your message has been saved. A viewing request is not a confirmed appointment; the agent will contact you to agree on a time.</p>
-      <button type="button" onClick={() => setSuccess(false)}>Send another inquiry</button>
+      <svg className="inquiry-success-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <circle cx="24" cy="24" r="21" />
+        <path d="m15 24 6 6 12-13" />
+      </svg>
+      <h3 id="inquiry-success-title" ref={successHeading} tabIndex={-1}>
+        {confirmation.heading}
+      </h3>
+      <p>{confirmation.message}</p>
+      {confirmation.caveat && <p className="inquiry-success-caveat">{confirmation.caveat}</p>}
+      <button type="button" onClick={onDone ?? (() => {
+        setSuccess(false);
+        onReset?.();
+      })}>
+        {onDone ? "Done" : "Send another inquiry"}
+      </button>
     </div>;
   return <form className="public-inquiry-form" onSubmit={event => void submit(event)} noValidate aria-busy={pending}>
     <p className="inquiry-caveat">Complete the required fields and consent to enable submission.</p>
@@ -190,6 +214,19 @@ export function InquiryForm({ propertyId, type, onTypeChange }: {
   </form>;
 }
 
+export function ContactInquiryPanel() {
+  const [completed, setCompleted] = useState(false);
+
+  return <section className="contact-form-panel" aria-labelledby={completed ? "inquiry-success-title" : "contact-form-title"}>
+    {!completed && <>
+      <p className="eyebrow">General inquiry</p>
+      <h2 id="contact-form-title">Send us a message</h2>
+      <p className="contact-form-intro">Tell us what you’d like to know. Fields marked * are required.</p>
+    </>}
+    <InquiryForm type="GENERAL" onSuccess={() => setCompleted(true)} onReset={() => setCompleted(false)} />
+  </section>;
+}
+
 function usePropertyInquiryActions() {
   const [type, setType] = useState<InquiryType>("GENERAL");
   const [open, setOpen] = useState(false);
@@ -210,25 +247,31 @@ export function PropertyInquiryDialog({ propertyId, title }: {
   title: string;
 }) {
   const { type, open, setOpen, setType, dialog, openerRef } = usePropertyInquiryActions();
-  function show(next: InquiryType, event: MouseEvent<HTMLButtonElement>) { openerRef.current = event.currentTarget; setType(next); setOpen(true); }
+  const [completed, setCompleted] = useState(false);
+  function show(next: InquiryType, event: MouseEvent<HTMLButtonElement>) {
+    openerRef.current = event.currentTarget;
+    setCompleted(false);
+    setType(next);
+    setOpen(true);
+  }
   return <>
     <div className="detail-inquiry-actions">
       <button type="button" className="detail-primary-link" onClick={event => show("GENERAL", event)}>Make an inquiry</button>
       <button type="button" className="detail-secondary-link" onClick={event => show("VIEWING_REQUEST", event)}>Request a viewing</button>
     </div>
-    <dialog ref={dialog} className="public-inquiry-dialog" aria-labelledby="inquiry-dialog-title" onCancel={event => { event.preventDefault(); setOpen(false); }} onClick={event => {
+    <dialog ref={dialog} className="public-inquiry-dialog" aria-labelledby={completed ? "inquiry-success-title" : "inquiry-dialog-title"} onCancel={event => { event.preventDefault(); setOpen(false); }} onClick={event => {
       if (event.target === event.currentTarget)
         setOpen(false);
     }}>
       {open && <div className="public-inquiry-dialog-body">
         <button type="button" className="inquiry-close" aria-label="Close inquiry form" onClick={() => setOpen(false)}>×</button>
-        <p className="eyebrow">
+        {!completed && <><p className="eyebrow">
           {title}
         </p>
         <h2 id="inquiry-dialog-title">
           {type === "VIEWING_REQUEST" ? "Request a viewing" : "Make an inquiry"}
-        </h2>
-        <InquiryForm propertyId={propertyId} type={type} onTypeChange={setType} />
+        </h2></>}
+        <InquiryForm propertyId={propertyId} type={type} onTypeChange={setType} onSuccess={() => setCompleted(true)} onDone={() => setOpen(false)} />
       </div>}
     </dialog>
   </>;

@@ -10,7 +10,7 @@
 .public-inquiry-form { display: grid; gap: 16px; }
 .public-inquiry-form label { display: grid; gap: 7px; font-size: 12px; font-weight: 700; }
 .public-inquiry-form input:not([type=checkbox]), .public-inquiry-form textarea, .public-inquiry-form select { width: 100%; border: 1px solid #bdb8b0; background: #fff; color: var(--obsidian); padding: 11px 12px; border-radius: 0; font-size: 14px; }
-.public-inquiry-form select { appearance: none; padding-right: 44px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%23161616' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 16px center; background-size: 16px 16px; }
+.public-inquiry-form select { appearance: none; padding-right: 40px; background-image: var(--select-chevron); background-repeat: no-repeat; background-position: right 12px center; background-size: 16px 16px; }
 @media (forced-colors: active) { .public-inquiry-form select { appearance: auto; background-image: none; } }
 .public-inquiry-form textarea { resize: vertical; }
 .public-inquiry-form [aria-invalid=true] { border-color: var(--crimson) !important; }
@@ -23,6 +23,11 @@
 .inquiry-caveat { margin: -5px 0 0; color: #655c55; font-size: 12px; line-height: 1.6; }
 .public-inquiry-form > .detail-primary-link { justify-self: start; min-width: 160px; background: var(--crimson); border-color: var(--crimson); color: white; }
 .public-inquiry-form > .detail-primary-link:disabled { opacity: .5; cursor: not-allowed; }
-.inquiry-success p { line-height: 1.7; }
-.inquiry-success button { border: 1px solid var(--crimson); background: var(--crimson); color: white; padding: 12px 17px; cursor: pointer; }
+.inquiry-success { padding: 18px 0 6px; }
+.inquiry-success h3:focus { outline: none; }
+.inquiry-success h3:focus-visible { outline: 2px solid var(--crimson); outline-offset: 5px; }
+.inquiry-success-icon { width: 36px; height: 36px; margin-bottom: 15px; stroke: var(--crimson); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.inquiry-success p { max-width: 48ch; line-height: 1.7; }
+.inquiry-success-caveat { color: #655c55; font-size: 12px; }
+.inquiry-success button { min-height: 44px; margin-top: 10px; border: 1px solid var(--crimson); background: var(--crimson); color: white; padding: 12px 17px; cursor: pointer; }
 @media (max-width: 600px) { .public-inquiry-dialog-body { padding: 25px 18px; } .inquiry-form-grid { grid-template-columns: 1fr; } }

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { SiteFooter, SiteHeader } from "@/components/site";
-import { InquiryForm } from "@/components/public-inquiry";
+import { ContactInquiryPanel } from "@/components/public-inquiry";
 import { fetchDiscovery } from "@/lib/server/discovery";
 import { contactPhoneNumber, emailHref, phoneHref } from "@/lib/public-contact";
 import "@/components/public-inquiry.css";
@@ -86,12 +86,7 @@ export default async function ContactPage() {
       </address>}
       <p className="contact-notice">Concept project: listings are fictional</p>
     </section>
-    <section className="contact-form-panel" aria-labelledby="contact-form-title">
-        <p className="eyebrow">General inquiry</p>
-        <h2 id="contact-form-title">Send us a message</h2>
-        <p className="contact-form-intro">Tell us what you’d like to know. Fields marked * are required.</p>
-        <InquiryForm type="GENERAL" />
-      </section>
+    <ContactInquiryPanel />
   </main>
     <SiteFooter />
   </>;

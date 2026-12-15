@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { draftFingerprint, emptyDraft, hasMeaningfulDraftContent, validateDraft } from "../src/lib/agent-properties";
 import { draftActionReady, submissionErrors, type GalleryItem } from "../src/lib/property-gallery";
-import { validateInquiry, type InquiryValues } from "../src/lib/public-inquiry-validation";
+import { inquiryConfirmation, validateInquiry, type InquiryValues } from "../src/lib/public-inquiry-validation";
 
 const now = new Date("2026-12-14T12:00:00.000Z");
 const complete: InquiryValues = {
@@ -25,6 +25,18 @@ test("public inquiry eligibility follows consent, phone and viewing preferences"
   assert.ok(validateInquiry({ ...complete, preferredViewingDate: "2027-02-14" }, "VIEWING_REQUEST", true, now).preferredViewingDate);
   assert.ok(validateInquiry({ ...complete, preferredViewingTimeSlot: "" }, "VIEWING_REQUEST", true, now).preferredViewingTimeSlot);
   assert.ok(validateInquiry(complete, "VIEWING_REQUEST", false, now).preferredViewingDate);
+});
+
+test("inquiry confirmations match the request and reserve the appointment caveat for viewings", () => {
+  const contact = inquiryConfirmation("GENERAL", false);
+  const property = inquiryConfirmation("GENERAL", true);
+  const viewing = inquiryConfirmation("VIEWING_REQUEST", true);
+  assert.equal(contact.caveat, null);
+  assert.equal(property.caveat, null);
+  assert.match(contact.message, /team/);
+  assert.match(property.message, /agent/);
+  assert.match(viewing.heading, /Viewing request/);
+  assert.match(viewing.caveat ?? "", /not a confirmed appointment/);
 });
 
 test("draft comparison ignores formatting and amenity order but detects meaningful edits", () => {

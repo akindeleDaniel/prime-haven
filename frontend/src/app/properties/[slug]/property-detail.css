@@ -1,7 +1,9 @@
 .property-detail-page { padding: 32px var(--space-page) 70px; }
-.detail-breadcrumb { display: flex; gap: 10px; align-items: center; min-width: 0; color: #6a6863; font-size: 12px; margin-bottom: 25px; }
-.detail-breadcrumb a { text-decoration: underline; text-underline-offset: 4px; }
-.detail-breadcrumb [aria-current] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.detail-breadcrumb { display: flex; gap: 9px; align-items: center; min-width: 0; color: #6a6863; font-size: 12px; margin-bottom: 25px; }
+.detail-breadcrumb a { flex: 0 0 auto; text-decoration: none; }
+.detail-breadcrumb a:hover, .detail-breadcrumb a:focus-visible { color: var(--crimson); text-decoration: underline; text-underline-offset: 4px; }
+.detail-breadcrumb .breadcrumb-chevron { flex: 0 0 auto; color: #a9a29a; font-size: 18px; line-height: 1; }
+.detail-breadcrumb [aria-current] { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--obsidian); font-weight: 600; }
 .detail-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 22px; margin-bottom: 22px; }
 .detail-heading h1, .detail-state h1 { font: 400 clamp(3.2rem, 6vw, 6.4rem)/.96 var(--font-serif); letter-spacing: -.05em; margin: 8px 0 13px; max-width: 1000px; }
 .detail-location { color: #5d5a55; font-size: 14px; margin: 0; }

@@ -13,6 +13,22 @@ export type InquiryValues = {
 
 export type InquiryField = Exclude<keyof InquiryValues, "website">;
 
+export function inquiryConfirmation(type: InquiryType, hasProperty: boolean) {
+  if (type === "VIEWING_REQUEST")
+    return {
+      heading: "Viewing request received",
+      message: "Thank you. Your request has been saved. The agent will contact you to discuss a suitable time.",
+      caveat: "A viewing request is not a confirmed appointment.",
+    };
+  return {
+    heading: "Inquiry received",
+    message: hasProperty
+      ? "Thank you. Your inquiry has been saved. The agent can follow up using the details you provided."
+      : "Thank you. Your message has been saved. Our team can follow up using the details you provided.",
+    caveat: null,
+  };
+}
+
 export function viewingDates(now = new Date()) {
   const today = new Date(now.getTime() + 3600000).toISOString().slice(0, 10);
   return {

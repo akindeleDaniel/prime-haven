@@ -173,9 +173,9 @@ export default async function PropertyDetailPage({ params }: Props) {
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structured).replace(/</g, "\\u003c") }} />
     <nav className="detail-breadcrumb" aria-label="Breadcrumb">
         <Link href="/">Home</Link>
-        <span aria-hidden="true">/</span>
+        <span className="breadcrumb-chevron" aria-hidden="true">›</span>
         <Link href="/properties">Properties</Link>
-        <span aria-hidden="true">/</span>
+        <span className="breadcrumb-chevron" aria-hidden="true">›</span>
         <span aria-current="page">
           {property.title}
         </span>
