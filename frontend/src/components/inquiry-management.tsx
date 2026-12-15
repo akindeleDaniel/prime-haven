@@ -243,6 +243,7 @@ export function InquiryManagement({ role, query, id, returnHref }: {
     {!id && <section className="admin-card admin-roster" aria-label="Inquiry inventory">
       <AutoFilterForm
       className="admin-filters"
+      mobileFilters
       action={base}
       query={query}
       clearClassName="admin-text-link"

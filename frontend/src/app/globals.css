@@ -175,11 +175,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .properties-layout { display: grid; grid-template-columns: minmax(220px, 270px) minmax(0, 1fr); gap: clamp(2rem, 4vw, 4.5rem); padding-top: 43px; align-items: start; }
 .properties-sidebar { position: sticky; top: 22px; }
 .listing-filters { border-top: 2px solid var(--obsidian); }
-.listing-filters > summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 17px 0; color: var(--obsidian); font-size: 14px; font-weight: 800; }
-.listing-filters > summary::-webkit-details-marker { display: none; }
-.filter-summary-mark { color: var(--crimson); font-size: 22px; line-height: 1; transition: transform .2s ease; }
-.listing-filters[open] .filter-summary-mark { transform: rotate(45deg); }
+.listing-filters .auto-filter-toggle { display: none; }
 .filter-content { display: grid; gap: 17px; padding: 0 0 19px; }
+.listing-filter-heading { margin: 0; padding: 17px 0 0; color: var(--obsidian); font: 800 14px/1.4 var(--font-sans); }
+.filter-content > .filter-reset { justify-self: start; min-height: 44px; padding: 10px 0; border: 0; background: transparent; cursor: pointer; }
 .filter-field, .filter-price { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 7px; }
 .filter-field > span, .filter-price legend, .amenity-filter legend { color: #4e4c47; font-size: 10px; font-weight: 800; letter-spacing: .09em; line-height: 1.4; text-transform: uppercase; }
 .filter-field input, .filter-field select, .filter-price input { width: 100%; min-width: 0; height: 43px; border: 1px solid rgba(22,22,22,.24); border-radius: 0; background: transparent; color: var(--obsidian); padding: 0 10px; font-size: 13px; }
@@ -192,7 +191,7 @@ select:disabled { opacity: .6; cursor: not-allowed; }
 .filter-price { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .filter-price legend { grid-column: 1 / -1; }
 .filter-price input { padding: 0 8px; }
-.verified-filter, .amenity-filter label { display: flex; align-items: flex-start; gap: 9px; color: #33312d; font-size: 12px; line-height: 1.45; }
+.verified-filter, .amenity-filter label { display: flex; align-items: center; gap: 9px; min-height: 44px; color: #33312d; font-size: 12px; line-height: 1.45; }
 .verified-filter input, .amenity-filter input { width: 16px; height: 16px; margin: 0; accent-color: var(--crimson); flex: 0 0 auto; }
 .amenity-filter { min-width: 0; margin: 0; padding: 13px 0 0; border: 0; border-top: 1px solid var(--line); }
 .amenity-filter legend { padding: 0 0 10px; }
@@ -294,12 +293,18 @@ select:disabled { opacity: .6; cursor: not-allowed; }
   .properties-layout { display: flex; flex-direction: column; gap: 28px; padding-top: 24px; }
   .properties-sidebar { position: static; width: 100%; }
   .listing-filters { border-top-width: 1px; border-bottom: 1px solid var(--line); }
-  .listing-filters > summary { min-height: 54px; padding: 13px 0; }
+  .listing-filters .auto-filter-toggle { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 54px; padding: 13px 0; border: 0; background: transparent; color: var(--obsidian); font-size: 14px; font-weight: 800; text-align: left; cursor: pointer; }
+  .listing-filters .auto-filter-toggle:focus-visible { outline: 2px solid var(--crimson); outline-offset: 3px; }
+  .listing-filters .auto-filter-count { display: grid; place-items: center; min-width: 23px; height: 23px; padding: 0 5px; border-radius: 50%; background: var(--crimson); color: white; font: 700 11px/1 var(--font-sans); }
+  .listing-filters .auto-filter-chevron { width: 8px; height: 8px; margin: -4px 3px 0 auto; border-right: 1.5px solid var(--crimson); border-bottom: 1.5px solid var(--crimson); transform: rotate(45deg); }
+  .listing-filters .auto-filter-toggle[aria-expanded='true'] .auto-filter-chevron { margin-top: 4px; transform: rotate(225deg); }
+  .listing-filters .filter-content[data-expanded='false'] { display: none; }
+  .listing-filter-heading { display: none; }
   .filter-content { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 13px 10px; padding-bottom: 17px; }
   .filter-field > span, .filter-price legend, .amenity-filter legend { font-size: 9px; }
   .filter-field input, .filter-field select, .filter-price input { font-size: 12px; }
   .filter-price { gap: 6px; }
-  .verified-filter, .amenity-filter, .filter-actions { grid-column: 1 / -1; }
+  .verified-filter, .amenity-filter, .filter-content > .filter-reset { grid-column: 1 / -1; }
   .amenity-filter > div { max-height: 170px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filter-actions { padding-top: 2px; }
   .filter-apply { min-height: 44px; }

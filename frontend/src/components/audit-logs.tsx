@@ -63,6 +63,7 @@ export function AuditLogs({ query, filters }: {
     <section className="admin-card admin-roster">
       <AutoFilterForm
       className="admin-filters"
+      mobileFilters
       action="/admin/audit-logs"
       query={query}
       clearClassName="admin-text-link"
@@ -129,7 +130,7 @@ export function AuditLogs({ query, filters }: {
       </div> : <>
         <p className="admin-table-summary">
           {result.pagination.total.toLocaleString("en-NG")} records</p>
-        <div className="admin-table-scroll">
+        <div className="admin-table-scroll audit-desktop-table">
           <table className="admin-table">
             <thead>
               <tr>
@@ -165,6 +166,22 @@ export function AuditLogs({ query, filters }: {
               </tr>)}
             </tbody>
           </table>
+        </div>
+        <div className="audit-mobile-list" aria-label="Audit records">
+          {result.data.map(item => <details className="audit-mobile-card" key={item.id}>
+            <summary>
+              <span className="audit-mobile-title">{label(item.action)}</span>
+              <time dateTime={item.createdAt}>{date(item.createdAt)}</time>
+              <span className="audit-mobile-subject">{label(item.subjectType)}{item.subjectReference && <> · {item.subjectReference}</>}</span>
+              <span className="audit-mobile-expand" aria-hidden="true" />
+            </summary>
+            <dl>
+              <div><dt>Actor</dt><dd className="audit-mobile-identifier">{item.actorId ?? "System"}</dd></div>
+              <div><dt>Subject</dt><dd>{label(item.subjectType)}</dd></div>
+              <div><dt>Subject reference</dt><dd className="audit-mobile-identifier">{item.subjectReference ?? "—"}</dd></div>
+              <div><dt>Summary</dt><dd>{item.summary}</dd></div>
+            </dl>
+          </details>)}
         </div>
         <nav className="admin-pagination" aria-label="Audit log pages">
           <span>Page {result.pagination.page} of {Math.max(1, result.pagination.totalPages)}

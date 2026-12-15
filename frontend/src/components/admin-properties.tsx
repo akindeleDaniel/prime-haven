@@ -70,6 +70,7 @@ export function AdminProperties({ query, reviewQueue = false }: {
     <section className="admin-card admin-roster" aria-label={reviewQueue ? "Pending property reviews" : "Property inventory"}>
       {!reviewQueue && <AutoFilterForm
         className="admin-filters"
+        mobileFilters
         action={base}
         query={query}
         clearClassName="admin-text-link"

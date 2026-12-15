@@ -305,7 +305,8 @@ export function AgentProfile() {
           {profile.photoUrl ? <Image src={cloudinaryDelivery(profile.photoUrl, 192)} alt="Current profile" width={96} height={96} unoptimized /> : <span className="staff-profile-avatar" aria-label="No profile photo">
             {profile.name.slice(0, 1)}
           </span>}
-          <div>
+          <div className="staff-profile-photo-details">
+            <div className="staff-profile-photo-actions">
             <label className="admin-button secondary staff-file-button">Choose photo<input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={event => {
             const file = event.target.files?.[0]; const validation = file && imageFileError(file); if (validation)
               setError(validation);
@@ -314,6 +315,7 @@ export function AgentProfile() {
           }} />
             </label>
             {profile.photoUrl && <button className="admin-button secondary" type="button" disabled={busy} onClick={() => void removePhoto()}>Remove photo</button>}
+            </div>
             <small>JPEG, PNG or WebP, up to 5 MB. Review the crop before uploading.</small>
           </div>
         </div>

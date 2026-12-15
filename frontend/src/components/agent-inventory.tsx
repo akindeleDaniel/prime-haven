@@ -104,6 +104,7 @@ export function AgentInventory({ query }: {
     <section className="admin-card admin-roster" aria-label="Property inventory">
       <AutoFilterForm
       className="admin-filters"
+      mobileFilters
       action="/agent/properties"
       query={query}
       clearClassName="admin-text-link"

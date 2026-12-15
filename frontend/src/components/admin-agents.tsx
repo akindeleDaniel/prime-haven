@@ -157,6 +157,7 @@ export function AgentList({ query }: {
     <section className="admin-card admin-roster" aria-label="Agent roster">
       <AutoFilterForm
         className="admin-filters"
+        mobileFilters
         action="/admin/agents"
         query={query}
         clearClassName="admin-text-link"

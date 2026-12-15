@@ -7,8 +7,9 @@
 .staff-profile-photo > img, .staff-profile-avatar { width: 96px; height: 96px; flex: 0 0 96px; object-fit: cover; border-radius: 50%; }
 .staff-profile-avatar { display: grid; place-items: center; border: 1px solid #d3c5ca; background: #e7dce0; color: var(--crimson); font: 400 3rem/1 var(--font-serif); }
 .staff-profile-photo + .admin-form { margin-top: 0; }
-.staff-profile-photo > div { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-.staff-profile-photo small { flex-basis: 100%; color: #655d55; font-size: 10px; }
+.staff-profile-photo-details { display: grid; gap: 10px; }
+.staff-profile-photo-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.staff-profile-photo small { color: #655d55; font-size: 10px; line-height: 1.5; }
 .staff-file-button { position: relative; cursor: pointer; }
 .staff-file-button:focus-within { outline: 2px solid var(--crimson); outline-offset: 3px; }
 .staff-file-button input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
@@ -27,3 +28,9 @@
 .staff-identifier { overflow-wrap: anywhere; max-width: 180px; }
 @media (max-width: 1100px) { .staff-settings-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { .staff-social-row { grid-template-columns: minmax(0, 1fr); } .staff-amenity-list li { align-items: flex-start; flex-direction: column; } .staff-amenity-create { align-items: stretch; flex-direction: column; } }
+@media (max-width: 740px) {
+  .staff-profile-photo { flex-direction: column; align-items: center; gap: 12px; margin: 16px 0 20px; }
+  .staff-profile-photo-details { width: 100%; justify-items: center; text-align: center; }
+  .staff-profile-photo-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 320px; }
+  .staff-profile-photo-actions > * { min-width: 0; width: 100%; padding-inline: 8px; white-space: nowrap; }
+}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 
 type Props = {
   action: string;
@@ -12,6 +12,8 @@ type Props = {
   submitAction?: string;
   clearClassName?: string;
   clearLabel?: string;
+  mobileFilters?: boolean;
+  filterContentClassName?: string;
 };
 
 function controls(form: HTMLFormElement) {
@@ -34,9 +36,9 @@ function sync(form: HTMLFormElement, search: string) {
   }
 }
 
-function active(form: HTMLFormElement) {
-  return controls(form).some(control => control instanceof HTMLInputElement && control.type === "checkbox"
-    ? control.checked : control.value.trim() !== defaultValue(control));
+function activeCount(form: HTMLFormElement) {
+  return controls(form).filter(control => control instanceof HTMLInputElement && control.type === "checkbox"
+    ? control.checked : control.value.trim() !== defaultValue(control)).length;
 }
 
 function criteria(form: HTMLFormElement, params: URLSearchParams) {
@@ -47,12 +49,14 @@ function criteria(form: HTMLFormElement, params: URLSearchParams) {
   });
 }
 
-export function AutoFilterForm({ action, className, children, id, query, submitAction, clearClassName, clearLabel = "Clear" }: Props) {
+export function AutoFilterForm({ action, className, children, id, query, submitAction, clearClassName, clearLabel = "Clear", mobileFilters = false, filterContentClassName = "" }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const currentSearch = searchParams.toString();
   const [pending, startTransition] = useTransition();
-  const [hasActive, setHasActive] = useState(false);
+  const [count, setCount] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+  const panelId = useId();
   const form = useRef<HTMLFormElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastRequested = useRef("");
@@ -70,7 +74,7 @@ export function AutoFilterForm({ action, className, children, id, query, submitA
     if (pending && lastRequested.current && url !== lastRequested.current)
       return;
     sync(form.current, currentSearch);
-    setHasActive(active(form.current));
+    setCount(activeCount(form.current));
     lastRequested.current = "";
   }, [currentSearch, query, pending]);
 
@@ -79,7 +83,7 @@ export function AutoFilterForm({ action, className, children, id, query, submitA
       lastRequested.current = "";
       if (form.current) {
         sync(form.current, window.location.search);
-        setHasActive(active(form.current));
+        setCount(activeCount(form.current));
       }
     };
     window.addEventListener("popstate", onPopState);
@@ -113,7 +117,7 @@ export function AutoFilterForm({ action, className, children, id, query, submitA
     const target = event.target;
     if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement))
       return;
-    setHasActive(active(event.currentTarget));
+    setCount(activeCount(event.currentTarget));
     if (timer.current)
       clearTimeout(timer.current);
     if (target instanceof HTMLInputElement && ["text", "search", "number"].includes(target.type))
@@ -125,7 +129,7 @@ export function AutoFilterForm({ action, className, children, id, query, submitA
     const target = event.target;
     if (!(target instanceof HTMLInputElement) || !["text", "search", "number"].includes(target.type))
       return;
-    setHasActive(active(event.currentTarget));
+    setCount(activeCount(event.currentTarget));
     if (timer.current)
       clearTimeout(timer.current);
     const element = event.currentTarget;
@@ -133,12 +137,12 @@ export function AutoFilterForm({ action, className, children, id, query, submitA
   }
 
   function clear() {
-    if (!form.current || !hasActive)
+    if (!form.current || count === 0)
       return;
     if (timer.current)
       clearTimeout(timer.current);
     sync(form.current, "");
-    setHasActive(false);
+    setCount(0);
     if (!lastRequested.current && criteria(form.current, new URLSearchParams(window.location.search)))
       return;
     lastRequested.current = action;
@@ -161,8 +165,20 @@ export function AutoFilterForm({ action, className, children, id, query, submitA
       navigate(event.currentTarget, submitAction);
     }}
   >
-    {children}
-    {clearClassName && <button className={clearClassName} type="button" disabled={!hasActive} onClick={clear}>{clearLabel}</button>}
+    {mobileFilters && <button
+      className="auto-filter-toggle"
+      type="button"
+      aria-expanded={expanded}
+      aria-controls={panelId}
+      onClick={() => setExpanded(value => !value)}
+    >Filters{count > 0 && <span className="auto-filter-count" aria-label={`${count} active filters`}>{count}</span>}<span className="auto-filter-chevron" aria-hidden="true" /></button>}
+    {mobileFilters ? <div id={panelId} className={`auto-filter-fields ${filterContentClassName}`} data-expanded={expanded}>
+      {children}
+      {clearClassName && <button className={clearClassName} type="button" disabled={count === 0} onClick={clear}>{clearLabel}</button>}
+    </div> : <>
+      {children}
+      {clearClassName && <button className={clearClassName} type="button" disabled={count === 0} onClick={clear}>{clearLabel}</button>}
+    </>}
     {pending && <span className="auto-filter-progress" role="status">Updating results…</span>}
   </form>;
 }

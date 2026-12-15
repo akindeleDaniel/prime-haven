@@ -145,15 +145,19 @@ function SearchFilters({ query, amenities, amenitiesUnavailable }: {
 }) {
   const value = (key: string) => query.get(key) ?? "";
   const checkedIds = query.getAll("amenityId");
-  return <AutoFilterForm action="/properties" query={query.toString()} className="listing-filter-form" id="property-filters">
+  return <AutoFilterForm
+    action="/properties"
+    query={query.toString()}
+    className="listing-filter-form listing-filters"
+    id="property-filters"
+    mobileFilters
+    filterContentClassName="filter-content"
+    clearClassName="filter-reset"
+    clearLabel="Clear all"
+  >
     <input type="hidden" name="page" value="1" />
     <input type="hidden" name="pageSize" value="12" />
-    <details className="listing-filters" open>
-      <summary>
-        <span>Refine your search</span>
-        <span className="filter-summary-mark" aria-hidden="true">+</span>
-      </summary>
-      <div className="filter-content">
+        <h2 className="listing-filter-heading">Refine your search</h2>
         <label className="filter-field">
           <span>Keyword</span>
           <input type="search" name="q" maxLength={120} defaultValue={value("q")} placeholder="Title, area or detail" />
@@ -255,13 +259,6 @@ function SearchFilters({ query, amenities, amenitiesUnavailable }: {
             <option value="price_desc">Price: high to low</option>
           </select>
         </label>
-        <div className="filter-actions">
-          {Array.from(query.entries()).some(([key, value]) => !["page", "pageSize"].includes(key) && !(key === "sort" && value === "newest"))
-            ? <Link className="filter-reset" href="/properties">Clear all</Link>
-            : <button className="filter-reset" type="button" disabled>Clear all</button>}
-        </div>
-      </div>
-    </details>
   </AutoFilterForm>;
 }
 
