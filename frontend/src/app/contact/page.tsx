@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { SiteFooter, SiteHeader } from "@/components/site";
 import { InquiryForm } from "@/components/public-inquiry";
 import { fetchDiscovery } from "@/lib/server/discovery";
+import { contactPhoneNumber, emailHref, phoneHref } from "@/lib/public-contact";
 import "@/components/public-inquiry.css";
 import "./contact.css";
 
@@ -30,9 +31,9 @@ export default async function ContactPage() {
         data: Settings;
       }).data;
   } catch { /* The inquiry form remains available. */ }
-  const examplePhone = settings && /^\+?2340+$/.test(settings.phone.replace(/[\s()-]/g, ""));
-  const exampleEmail = settings?.contactEmail.endsWith(".example");
-  const exampleWhatsapp = settings && /^\+?2340+$/.test(settings.whatsappNumber.replace(/[\s()-]/g, ""));
+  const callLink = settings && phoneHref(settings.phone);
+  const mailLink = settings && emailHref(settings.contactEmail);
+  const whatsappNumber = settings && contactPhoneNumber(settings.whatsappNumber);
   return <>
     <SiteHeader active="contact" />
     <main id="main-content" className="contact-page">
@@ -53,25 +54,25 @@ export default async function ContactPage() {
           </div>
         <div className="contact-method">
             <span>Phone</span>
-            {examplePhone ? <p>
-              {settings.phone} <small>Example number</small>
-            </p> : <a href={`tel:${settings.phone.replace(/[^+\d]/g, "")}`} aria-label={`Call Prime Haven at ${settings.phone}`}>
+            {!callLink ? <p>
+              {settings.phone} <small>Example number; use the inquiry form instead</small>
+            </p> : <a href={callLink} aria-label={`Call Prime Haven at ${settings.phone}`}>
               {settings.phone} <span aria-hidden="true">↗</span>
             </a>}
           </div>
         <div className="contact-method">
             <span>Email</span>
-            {exampleEmail ? <p>
-              {settings.contactEmail} <small>Example address</small>
-            </p> : <a href={`mailto:${settings.contactEmail}`}>
+            {!mailLink ? <p>
+              {settings.contactEmail} <small>Example address; use the inquiry form instead</small>
+            </p> : <a href={mailLink}>
               {settings.contactEmail} <span aria-hidden="true">↗</span>
             </a>}
           </div>
         <div className="contact-method">
             <span>WhatsApp</span>
-            {exampleWhatsapp ? <p>
-              {settings.whatsappNumber} <small>Example number; messaging unavailable</small>
-            </p> : <a href={`https://wa.me/${settings.whatsappNumber.replace(/\D/g, "")}`} target="_blank" rel="noopener noreferrer">Message the agency <span aria-hidden="true">↗</span>
+            {!whatsappNumber ? <p>
+              {settings.whatsappNumber} <small>Example number; use the inquiry form instead</small>
+            </p> : <a href={`https://wa.me/${whatsappNumber}`} target="_blank" rel="noopener noreferrer">Message the agency <span aria-hidden="true">↗</span>
             </a>}
           </div>
         {settings.socialLinks.length > 0 && <div className="contact-method">

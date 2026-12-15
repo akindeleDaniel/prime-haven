@@ -1,3 +1,5 @@
+import { contactPhoneNumber } from "./public-contact";
+
 export type PublicImage = {
   id: string;
   url: string;
@@ -71,10 +73,9 @@ export function formatArea(value: string) {
 }
 
 export function whatsappHref(phone: string | null | undefined, title: string, url: string) {
-  const digits = phone?.replace(/\D/g, "") ?? "";
-  if (!digits)
+  const number = contactPhoneNumber(phone);
+  if (!number)
     return null;
-  const number = digits.startsWith("0") ? `234${digits.slice(1)}` : digits;
   return `https://wa.me/${number}?text=${encodeURIComponent(`Hello, I am interested in ${title}: ${url}`)}`;
 }
 

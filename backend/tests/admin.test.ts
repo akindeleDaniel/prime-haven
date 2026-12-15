@@ -93,11 +93,24 @@ test("administration requires a live Administrator; agent roster is bounded and 
 test("settings initialization is concurrent, idempotent, fictional and does not overwrite configuration", async () => {
   await assert.rejects(service.settings(...args(admin)), denied(503));
   const results = await Promise.all([initializeFictionalSettings(db, "local"), initializeFictionalSettings(db, "local")]); assert.equal(results.filter(row => row.created).length, 1);
-  const initial = await service.settings(...args(admin)); assert.equal(initial.contactEmail, "hello@primehaven.example"); assert.equal(initial.featuredPropertyCount, 6);
+  const initial = await service.settings(...args(admin)); assert.equal(initial.contactEmail, "hello@primehaven.example"); assert.equal(initial.administratorNotificationEmail, null); assert.equal(initial.featuredPropertyCount, 6);
   const updates = await Promise.allSettled([service.updateSettings(...args(admin), { contactEmail: "agency@example.test" }, initial.etag), service.updateSettings(...args(admin2), { phone: "+2348000000009" }, initial.etag)]);
   assert.equal(updates.filter(row => row.status === "fulfilled").length, 1); assert(updates.some(row => row.status === "rejected" && denied(412)(row.reason)));
   const current = await service.settings(...args(admin)); await initializeFictionalSettings(db, "local"); assert.deepEqual(await service.settings(...args(admin)), current);
-  const configured = await service.updateSettings(...args(admin), { featuredPropertyCount: 3 }, current.etag);
+  for (const address of ["hello@primehaven.example", "operator@example.com", "operator@example.test", "invalid"])
+    await assert.rejects(service.updateSettings(...args(admin), { administratorNotificationEmail: address }, current.etag), denied(422));
+  const privateSettings = await service.updateSettings(...args(admin), { administratorNotificationEmail: "notifications@primehaven.ng" }, current.etag);
+  assert.equal(privateSettings.administratorNotificationEmail, "notifications@primehaven.ng");
+  assert.equal((await request("/admin/settings")).status, 401);
+  assert.equal((await request("/admin/settings", agent)).status, 403);
+  assert.equal((await (await request("/admin/settings", admin)).json()).data.administratorNotificationEmail, "notifications@primehaven.ng");
+  assert.equal((await new PublicDiscoveryService(db).settings()).contactEmail, current.contactEmail);
+  assert(!("administratorNotificationEmail" in await new PublicDiscoveryService(db).settings()));
+  assert(!("administratorNotificationEmail" in (await (await request("/public/settings")).json()).data));
+  const cleared = await service.updateSettings(...args(admin), { administratorNotificationEmail: null }, privateSettings.etag);
+  assert.equal(cleared.administratorNotificationEmail, null);
+  const nextCurrent = cleared;
+  const configured = await service.updateSettings(...args(admin), { featuredPropertyCount: 3 }, nextCurrent.etag);
   assert.equal(configured.featuredPropertyCount, 3);
   assert.equal((await new PublicDiscoveryService(db).settings()).featuredPropertyCount, 3);
   await assert.rejects(service.updateSettings(...args(agent), { featuredPropertyCount: 0 }, configured.etag), denied(403));

@@ -125,8 +125,21 @@ export class AdministrationService {
       if (!row)
         throw new ApiError(503, "SETTINGS_UNAVAILABLE", "Initialize website settings before use.");
       precondition(resourceEtag("settings", row.version), ifMatch);
-      const merged = parseInput(settingsSchema, { contactEmail: row.contactEmail, phone: row.phone, whatsappNumber: row.whatsappNumber, address: row.address, socialLinks: row.socialLinks ?? [], featuredPropertyCount: row.featuredPropertyCount, ...data });
-      const updated = await tx.siteSettings.update({ where: { id: 1 }, data: { ...merged, updatedById: actor.id, version: { increment: 1 } } });
+      const { administratorNotificationEmail, ...publicPatch } = data;
+      const merged = parseInput(settingsSchema, {
+        contactEmail: row.contactEmail, phone: row.phone, whatsappNumber: row.whatsappNumber,
+        address: row.address, socialLinks: row.socialLinks ?? [],
+        featuredPropertyCount: row.featuredPropertyCount, ...publicPatch,
+      });
+      const updated = await tx.siteSettings.update({
+        where: { id: 1 },
+        data: {
+          ...merged,
+          ...(administratorNotificationEmail !== undefined ? { administratorNotificationEmail } : {}),
+          updatedById: actor.id,
+          version: { increment: 1 },
+        },
+      });
       await tx.auditLog.create({ data: { actorId: actor.id, action: "SETTINGS_UPDATED", subjectType: "SETTINGS", subjectReference: "site-settings", summary: `Website settings updated: ${Object.keys(data).sort().join(", ")}.` } });
       return settingsProjection(updated);
     }, options);

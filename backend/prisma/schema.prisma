@@ -328,6 +328,7 @@ model SiteSettings {
   id Int @id @default(1)
   featuredPropertyCount Int @default(6)
   contactEmail String
+  administratorNotificationEmail String?
   phone String
   whatsappNumber String
   address String

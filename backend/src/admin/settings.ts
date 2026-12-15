@@ -10,6 +10,7 @@ export const fictionalSettings = {
 
 export function settingsProjection(row: {
   contactEmail: string;
+  administratorNotificationEmail: string | null;
   phone: string;
   whatsappNumber: string;
   address: string;
@@ -20,7 +21,13 @@ export function settingsProjection(row: {
   version: number;
 }) {
   const data = settingsSchema.parse({ contactEmail: row.contactEmail, phone: row.phone, whatsappNumber: row.whatsappNumber, address: row.address, socialLinks: row.socialLinks ?? [], featuredPropertyCount: row.featuredPropertyCount });
-  return { ...data, updatedAt: row.updatedAt, updatedById: row.updatedById, etag: resourceEtag("settings", row.version) };
+  return {
+    ...data,
+    administratorNotificationEmail: row.administratorNotificationEmail,
+    updatedAt: row.updatedAt,
+    updatedById: row.updatedById,
+    etag: resourceEtag("settings", row.version),
+  };
 }
 
 export type SettingsInitializationSource = "local" | "remote";

@@ -354,7 +354,8 @@ export function InquiryManagement({ role, query }: {
           </form>}
         </div>
         {admin && <div className="inquiry-notifications">
-          <h3>Email delivery status</h3>
+          <h3>Email provider status</h3>
+          <p>Provider acceptance does not confirm delivery to an inbox.</p>
           {notificationError ? <p role="alert">
             {notificationError}
           </p> : notifications === null ? <p>Loading delivery records…</p> : notifications.length ? <ul>
@@ -363,10 +364,10 @@ export function InquiryManagement({ role, query }: {
                 {item.recipientKind.replaceAll("_", " ")}
               </strong>
               <span>
-                {item.status}
+                {item.status === "SENT" ? "Accepted by provider" : item.status}
                 {item.lastErrorCode ? ` · ${item.lastErrorCode}` : ""}
               </span>
-              {item.sentAt && <small>Sent {date(item.sentAt)}
+              {item.sentAt && <small>Provider accepted {date(item.sentAt)}
               </small>}
             </li>)}
           </ul> : <p>No delivery records available.</p>}

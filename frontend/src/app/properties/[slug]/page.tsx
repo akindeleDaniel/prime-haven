@@ -154,7 +154,8 @@ export default async function PropertyDetailPage({ params }: Props) {
   const [similar, agencyWhatsApp] = await Promise.all([getSimilar(slug), getWhatsAppNumber()]);
   const path = `/properties/${property.slug}`;
   const publicUrl = new URL(path, process.env.SITE_URL ?? "http://localhost:3000").toString();
-  const whatsapp = whatsappHref(property.agent.phone || agencyWhatsApp, property.title, publicUrl);
+  const whatsapp = whatsappHref(property.agent.phone, property.title, publicUrl)
+    ?? whatsappHref(agencyWhatsApp, property.title, publicUrl);
   const location = [property.neighbourhood, property.city, property.state].filter(Boolean).join(", ");
   const publishedDate = new Date(property.publishedAt).toLocaleDateString("en-NG", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Lagos" });
   const structured = {
@@ -271,7 +272,8 @@ export default async function PropertyDetailPage({ params }: Props) {
               {property.agent.biography}
             </p>}
       <PropertyInquiryDialog propertyId={property.id} title={property.title} />
-      {whatsapp && <a className="detail-whatsapp" href={whatsapp} target="_blank" rel="noopener noreferrer">WhatsApp instead ↗</a>}
+      {whatsapp ? <a className="detail-whatsapp" href={whatsapp} target="_blank" rel="noopener noreferrer">WhatsApp instead ↗</a>
+        : <p className="detail-agent-note">WhatsApp is unavailable for this example contact. Use the inquiry form to reach the agent.</p>}
       <p className="detail-agent-note">Property reference: {property.reference}
             </p>
           </div>

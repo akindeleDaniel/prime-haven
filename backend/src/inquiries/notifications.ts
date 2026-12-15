@@ -9,6 +9,7 @@ import { type InquiryMailer, type InquiryEmail } from "./email.js";
 import { audit, ensurePrivateWritable, lockInquiry, notificationProjection, staff, transactionOptions } from "./persistence.js";
 import { privacyDue, retrySchema } from "./validation.js";
 import { registerAfterResponse } from "../serverless/after-response.js";
+import { administratorRecipient } from "../admin/notification-email.js";
 
 const RECOVERY_MS = 120000;
 
@@ -73,7 +74,9 @@ export class InquiryNotifications {
         recipientEmail = row.email;
         recipientName = row.name ?? "Visitor";
       } else if (notification.recipientKind === "ADMINISTRATOR")
-        recipientEmail = (await tx.siteSettings.findUnique({ where: { id: 1 }, select: { contactEmail: true } }))?.contactEmail ?? null;
+        recipientEmail = administratorRecipient((await tx.siteSettings.findUnique({
+          where: { id: 1 }, select: { administratorNotificationEmail: true },
+        }))?.administratorNotificationEmail);
       else if (ownerId) {
         const owner = await tx.user.findUnique({ where: { id: ownerId } });
         if (owner?.role === "AGENT" && owner.accountStatus === "ACTIVE" && owner.passwordHash && owner.passwordActivatedAt) {
@@ -117,7 +120,9 @@ export class InquiryNotifications {
       }
       let recipient = scope.row.email;
       if (notification.recipientKind === "ADMINISTRATOR")
-        recipient = (await tx.siteSettings.findUnique({ where: { id: 1 } }))?.contactEmail ?? null;
+        recipient = administratorRecipient((await tx.siteSettings.findUnique({
+          where: { id: 1 }, select: { administratorNotificationEmail: true },
+        }))?.administratorNotificationEmail);
       else if (notification.recipientKind === "OWNING_AGENT") {
         const owner = scope.ownerId ? await tx.user.findUnique({ where: { id: scope.ownerId } }) : null;
         recipient = owner?.role === "AGENT" && owner.accountStatus === "ACTIVE" && owner.passwordActivatedAt && owner.passwordHash ? owner.email : null;
@@ -131,6 +136,7 @@ export class InquiryNotifications {
     }, transactionOptions);
     if (!permitted)
       return;
+    // SENT records provider acceptance only; inbox delivery is not verified here.
     let status: "SENT" | "FAILED" | "UNKNOWN" = "SENT", errorCode: string | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {

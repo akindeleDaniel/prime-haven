@@ -63,7 +63,7 @@ before(async () => {
   propertyId = (await db.property.create({ data: { ownerId: agent.user.id, status: "PUBLISHED", title: "Fictional inquiry test property", description: "A fictional property used to verify local inquiry ownership and delivery workflows.",
     slug: "fictional-inquiry-property", publishedAt: new Date(now), purpose: "FOR_SALE", propertyType: "HOUSE", priceNaira: 1000000n,
     state: "Lagos", city: "Ikeja", neighbourhood: "Test area", exactAddress: "Private fictional address", bedrooms: 3, bathrooms: 2, toilets: 2, parkingSpaces: 1, furnishing: "UNFURNISHED" } })).id;
-  await db.siteSettings.create({ data: { contactEmail: "configured-admin@example.test", phone: "+2348000000002", whatsappNumber: "+2348000000002", address: "Fictional agency" } });
+  await db.siteSettings.create({ data: { contactEmail: "hello@primehaven.example", administratorNotificationEmail: "notifications@primehaven.ng", phone: "+2348000000002", whatsappNumber: "+2348000000002", address: "Fictional agency" } });
   service = new InquiryService(db, key, { sendInquiry: async mail => {
     const row = await db.inquiry.findUniqueOrThrow({ where: { id: mail.inquiry.id }, include: { notifications: true } });
     assert(row.notifications.length >= 2); assert(row.notifications.some(slot => slot.recipientKind === mail.recipientKind && slot.status === "SENDING"));
@@ -111,6 +111,8 @@ test("inquiries persist before all required deliveries and email failure never l
   const checks = persistenceChecks;
   const general = await service.submit(input()); await service.notifications.waitForDeliveries();
   assert.equal(general.status, "NEW"); assert.equal(persistenceChecks - checks, 2);
+  assert(delivered.some(mail => mail.inquiry.id === general.id && mail.recipientKind === "ADMINISTRATOR" && mail.recipientEmail === "notifications@primehaven.ng"));
+  assert(delivered.some(mail => mail.inquiry.id === general.id && mail.recipientKind === "VISITOR" && mail.recipientEmail === "visitor@example.test"));
   const slots = await db.inquiryNotification.findMany({ where: { inquiryId: general.id } }); assert.equal(slots.length, 2); assert(slots.every(slot => slot.status === "SENT"));
   const stored = await db.inquiry.findUniqueOrThrow({ where: { id: general.id } }); assert.equal(stored.phone, "+2348012345678"); assert.equal(stored.email, "visitor@example.test");
   sendBehavior = async () => { throw new Error("Mock outage with sensitive visitor content"); };
@@ -237,7 +239,7 @@ test("privacy-due inquiries redact data and prohibit late notes, status writes a
 test("missing administrator configuration leaves a recoverable slot and Resend bodies are escaped with mocked SDK HTTP", async () => {
   await db.siteSettings.delete({ where: { id: 1 } }); const inquiry = await service.submit(input()); await service.notifications.waitForDeliveries();
   const slot = await db.inquiryNotification.findFirstOrThrow({ where: { inquiryId: inquiry.id, recipientKind: "ADMINISTRATOR" } }); assert.equal(slot.lastErrorCode, "RECIPIENT_UNAVAILABLE");
-  await db.siteSettings.create({ data: { contactEmail: "configured-admin@example.test", phone: "+2348000000002", whatsappNumber: "+2348000000002", address: "Fictional agency" } });
+  await db.siteSettings.create({ data: { contactEmail: "hello@primehaven.example", administratorNotificationEmail: "notifications@primehaven.ng", phone: "+2348000000002", whatsappNumber: "+2348000000002", address: "Fictional agency" } });
   await service.notifications.retry(...actor(admin), inquiry.id, slot.id, {}); await service.notifications.waitForDeliveries();
   const originalFetch = globalThis.fetch, oldToken = process.env.RESEND_API_KEY, oldFrom = process.env.RESEND_FROM_EMAIL, oldEnabled = process.env.EMAIL_ENABLED;
   process.env.EMAIL_ENABLED = "true"; process.env.RESEND_API_KEY = "mock-token"; process.env.RESEND_FROM_EMAIL = "mock@example.test";
@@ -248,6 +250,20 @@ test("missing administrator configuration leaves a recoverable slot and Resend b
   };
   try { await new ResendInquiryMailer().sendInquiry({ recipientEmail: "mock@example.test", recipientName: "Mock", recipientKind: "ADMINISTRATOR", inquiry: { ...(await db.inquiry.findUniqueOrThrow({ where: { id: inquiry.id } })), message: "<script>Fictional test</script>" } }); }
   finally { globalThis.fetch = originalFetch; for (const [name, value] of Object.entries({ EMAIL_ENABLED: oldEnabled, RESEND_API_KEY: oldToken, RESEND_FROM_EMAIL: oldFrom })) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } }
+});
+
+test("missing or invalid private recipient never falls back to the public fictional address", async () => {
+  for (const configured of [null, "hello@primehaven.example"]) {
+    await db.siteSettings.update({ where: { id: 1 }, data: { administratorNotificationEmail: configured } });
+    const inquiry = await service.submit({ ...input(), propertyId });
+    await service.notifications.waitForDeliveries();
+    const slots = await db.inquiryNotification.findMany({ where: { inquiryId: inquiry.id } });
+    assert.equal(slots.find(item => item.recipientKind === "ADMINISTRATOR")?.lastErrorCode, "RECIPIENT_UNAVAILABLE");
+    assert.equal(slots.find(item => item.recipientKind === "VISITOR")?.status, "SENT");
+    assert.equal(slots.find(item => item.recipientKind === "OWNING_AGENT")?.status, "SENT");
+    assert(!delivered.some(mail => mail.inquiry.id === inquiry.id && mail.recipientKind === "ADMINISTRATOR"));
+  }
+  await db.siteSettings.update({ where: { id: 1 }, data: { administratorNotificationEmail: "notifications@primehaven.ng" } });
 });
 
 test("disabled email keeps submitted inquiries and retryable notifications without provider requests", async () => {

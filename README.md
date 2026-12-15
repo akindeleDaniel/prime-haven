@@ -60,7 +60,7 @@ Password recovery/change, property workflows, public discovery, inquiries and th
 4. From an interactive local terminal in `backend`, run `npm run admin:init`. Enter name, email,
    international phone and the hidden password twice. There is no default password/public registration.
    Bootstrap refuses if any Administrator exists, including an inactive one; it never replaces accounts.
-5. From `backend`, run `npm run settings:init` to initialize missing website settings with fictional, non-operational agency contacts. This local-only command preserves existing settings. After initialization, administrators can update approved contact/social fields through the authenticated settings API.
+5. From `backend`, run `npm run settings:init` to initialize missing website settings with fictional, non-operational agency contacts. This local-only command preserves existing settings. After initialization, administrators can update approved contact/social fields and the private administrator notification address through authenticated settings. Initialization leaves the private address empty.
 6. Run `npm run dev` in both apps. Defaults: Next.js `http://localhost:3000`, Express `http://localhost:3001`.
    Explicit `AUTH_ALLOW_LOCAL_HTTP=true` permits only loopback HTTP. Deployed origins require HTTPS.
    If running the backend with `npm start`, run `npm run build` in `backend` after source changes and before restarting. `npm start` loads the ignored `dist` files; restarting alone does not rebuild them.
@@ -181,7 +181,7 @@ administrator audit browsing is implemented. Roadmap acceptance remains separate
 
 ### Inquiry delivery operations
 
-Inquiry storage commits before initial email delivery. Inquiry notifications use the same server-only Resend configuration as account emails; the administrator recipient is the validated SiteSettings.contactEmail. Missing configuration leaves a recoverable failed notification and never discards the inquiry. No contact values are invented or seeded.
+Inquiry storage commits before initial email delivery. Inquiry notifications use the same server-only Resend configuration as account emails; the administrator recipient is the separately validated, private `SiteSettings.administratorNotificationEmail`. The nullable additive migration leaves existing settings intact and does not backfill this address. After an approved migration, an administrator must configure an operational address in Website settings; until then, administrator notifications record `RECIPIENT_UNAVAILABLE` without sending to the fictional public contact address. Visitor and assigned-agent notifications continue independently. Resend acceptance is recorded as `SENT` for compatibility, but it does not prove inbox delivery.
 
 Administrators inspect per-inquiry notifications through the approved API: sends interrupted for over two minutes become UNKNOWN; Pending records older than two minutes can be manually recovered. UNKNOWN retries require explicit acknowledgement of possible duplicate delivery. Retry resolves the current property owner; already dispatched mail cannot be recalled. No automatic retry scheduler is installed.
 

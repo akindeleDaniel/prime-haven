@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AuditAction, AuditSubjectType } from "../generated/prisma/client.js";
 import { parseInput } from "../auth/validation.js";
 import { settingsSchema } from "../public/validation.js";
+import { administratorNotificationEmailSchema } from "./notification-email.js";
 import { pageSchema, queryValues } from "../inquiries/validation.js";
 
 export const nonEmptyPatch = (value: object) => Object.keys(value).length > 0;
@@ -21,7 +22,9 @@ export const ownerSchema = z.strictObject({ ownerId: z.string().uuid() });
 
 export const badgeSchema = z.strictObject({ verified: z.boolean().optional(), featured: z.boolean().optional() }).refine(nonEmptyPatch);
 
-export const settingsPatch = settingsSchema.partial().refine(nonEmptyPatch);
+export const settingsPatch = settingsSchema.partial().extend({
+  administratorNotificationEmail: administratorNotificationEmailSchema.optional(),
+}).refine(nonEmptyPatch);
 
 export const amenityCreate = z.strictObject({ name: text(1, 120) });
 

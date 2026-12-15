@@ -11,6 +11,7 @@ type SocialLink = {
 
 type Settings = {
   contactEmail: string;
+  administratorNotificationEmail: string | null;
   phone: string;
   whatsappNumber: string;
   address: string;
@@ -20,11 +21,14 @@ type Settings = {
   etag: string;
 };
 
-type SettingsForm = Pick<Settings, "contactEmail" | "phone" | "whatsappNumber" | "address" | "socialLinks" | "featuredPropertyCount">;
+type SettingsForm = Pick<Settings, "contactEmail" | "phone" | "whatsappNumber" | "address" | "socialLinks" | "featuredPropertyCount"> & {
+  administratorNotificationEmail: string;
+};
 
-function settingsFingerprint(value: SettingsForm) {
+function settingsFingerprint(value: SettingsForm | Settings) {
   return JSON.stringify({
     contactEmail: value.contactEmail.trim(),
+    administratorNotificationEmail: value.administratorNotificationEmail?.trim().toLowerCase() ?? "",
     phone: value.phone.trim(),
     whatsappNumber: value.whatsappNumber.trim(),
     address: value.address.trim(),
@@ -52,6 +56,14 @@ function validateSettings(form: SettingsForm) {
   const errors: Record<string, string> = {};
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contactEmail.trim()))
     errors.contactEmail = "Enter a valid email address.";
+  const notificationEmail = form.administratorNotificationEmail.trim().toLowerCase();
+  if (notificationEmail) {
+    const domain = notificationEmail.slice(notificationEmail.lastIndexOf("@") + 1);
+    if (notificationEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(notificationEmail))
+      errors.administratorNotificationEmail = "Enter a valid email address or leave this blank to pause administrator notifications.";
+    else if (/(?:^|\.)(?:example|test|invalid|localhost)$/.test(domain) || /^(?:example\.com|example\.net|example\.org)$/.test(domain))
+      errors.administratorNotificationEmail = "Use an operational email address, not a fictional placeholder domain.";
+  }
   if (!phone.test(form.phone.trim()))
     errors.phone = "Use international format, for example +2348012345678.";
   if (!phone.test(form.whatsappNumber.trim()))
@@ -82,7 +94,7 @@ const settingsMessage = (error: unknown) => error instanceof AdminRequestError &
 export function AdministrationSettings() {
   const confirmation = useConfirmation();
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [form, setForm] = useState({ contactEmail: "", phone: "", whatsappNumber: "", address: "", socialLinks: [] as SocialLink[], featuredPropertyCount: 6 });
+  const [form, setForm] = useState<SettingsForm>({ contactEmail: "", administratorNotificationEmail: "", phone: "", whatsappNumber: "", address: "", socialLinks: [], featuredPropertyCount: 6 });
   const [settingsError, setSettingsError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [amenityResult, setAmenityResult] = useState<AmenityPage | null>(null);
@@ -108,7 +120,7 @@ export function AdministrationSettings() {
         return;
       const data = { ...payload.data, etag: etag ?? payload.data.etag };
       setSettings(data);
-      setForm({ contactEmail: data.contactEmail, phone: data.phone, whatsappNumber: data.whatsappNumber, address: data.address, socialLinks: data.socialLinks, featuredPropertyCount: data.featuredPropertyCount });
+      setForm({ contactEmail: data.contactEmail, administratorNotificationEmail: data.administratorNotificationEmail ?? "", phone: data.phone, whatsappNumber: data.whatsappNumber, address: data.address, socialLinks: data.socialLinks, featuredPropertyCount: data.featuredPropertyCount });
       setSettingsError("");
       setFieldErrors({});
     }).catch(caught => {
@@ -155,11 +167,11 @@ export function AdministrationSettings() {
     try {
       const { payload, etag } = await adminRequest<{
         data: Settings;
-      }>("/api/v1/admin/settings", { method: "PATCH", body: { ...form, socialLinks: form.socialLinks.map(item => ({ label: item.label.trim(), url: item.url.trim() })) }, etag: settings.etag });
+      }>("/api/v1/admin/settings", { method: "PATCH", body: { ...form, administratorNotificationEmail: form.administratorNotificationEmail.trim() || null, socialLinks: form.socialLinks.map(item => ({ label: item.label.trim(), url: item.url.trim() })) }, etag: settings.etag });
       const data = { ...payload.data, etag: etag ?? payload.data.etag };
       setSettings(data);
-      setForm({ contactEmail: data.contactEmail, phone: data.phone, whatsappNumber: data.whatsappNumber, address: data.address, socialLinks: data.socialLinks, featuredPropertyCount: data.featuredPropertyCount });
-      setNotice("Settings saved. The homepage and Contact page use the updated values.");
+      setForm({ contactEmail: data.contactEmail, administratorNotificationEmail: data.administratorNotificationEmail ?? "", phone: data.phone, whatsappNumber: data.whatsappNumber, address: data.address, socialLinks: data.socialLinks, featuredPropertyCount: data.featuredPropertyCount });
+      setNotice("Settings saved. The administrator notification address is private.");
     } catch (caught) {
       setSettingsError(settingsMessage(caught));
       if (caught instanceof AdminRequestError)
@@ -225,7 +237,7 @@ export function AdministrationSettings() {
     <div className="staff-settings-grid">
       <section className="admin-card">
         <h2>Website settings</h2>
-        <p>Contact details appear on the public Contact page. The featured count controls how many selected properties appear on the homepage. Branding and the concept notice are fixed.</p>
+        <p>Public contact details appear on the Contact page. The administrator notification address stays private. The featured count controls how many selected properties appear on the homepage. Branding and the concept notice are fixed.</p>
       {settingsError && <p className="admin-alert error" role="alert">
           {settingsError}
         </p>}
@@ -247,6 +259,19 @@ export function AdministrationSettings() {
               {fieldErrors[key]}
             </small>}
           </div>)}
+        <div className="admin-field">
+          <label htmlFor="settings-administratorNotificationEmail">Private administrator notification email</label>
+          <input
+            id="settings-administratorNotificationEmail"
+            type="email"
+            maxLength={254}
+            value={form.administratorNotificationEmail}
+            aria-invalid={!!fieldErrors.administratorNotificationEmail}
+            onChange={event => updateForm("administratorNotificationEmail", event.target.value)}
+          />
+          <small>Only administrators can see this address. Leave blank to pause administrator inquiry emails; the public contact email remains separate.</small>
+          {fieldErrors.administratorNotificationEmail && <small className="admin-field-error">{fieldErrors.administratorNotificationEmail}</small>}
+        </div>
         <div className="admin-field">
             <label htmlFor="settings-address">Agency address</label>
             <textarea

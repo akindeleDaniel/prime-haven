@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { listingDescription, listingPrice, socialCoverUrl, whatsappHref } from "../src/lib/public-detail";
+import { contactPhoneNumber, emailHref, phoneHref } from "../src/lib/public-contact";
 
 test("public price shows the approved rental period and exact large amount", () => {
   assert.equal(listingPrice({ priceNaira: "123456789012345", rentPeriod: "PER_YEAR" }), "₦123,456,789,012,345 / year");
@@ -11,6 +12,17 @@ test("WhatsApp message uses the listing title and public URL", () => {
   const href = whatsappHref("0801 234 5678", "A home & garden", "https://example.test/properties/a-home");
   assert.equal(href, "https://wa.me/2348012345678?text=" + encodeURIComponent("Hello, I am interested in A home & garden: https://example.test/properties/a-home"));
   assert.equal(whatsappHref(null, "Home", "https://example.test"), null);
+  assert.equal(whatsappHref("+2340000000000", "Home", "https://example.test"), null);
+});
+
+test("fictional public contacts have no outgoing action while real contacts retain links", () => {
+  assert.equal(emailHref("hello@primehaven.example"), null);
+  assert.equal(emailHref("hello@example.com"), null);
+  assert.equal(emailHref("agency@primehaven.ng"), "mailto:agency@primehaven.ng");
+  assert.equal(phoneHref("+2340000000000"), null);
+  assert.equal(contactPhoneNumber("+2340000000000"), null);
+  assert.equal(phoneHref("+2348012345678"), "tel:+2348012345678");
+  assert.equal(contactPhoneNumber("+2348012345678"), "2348012345678");
 });
 
 test("listing metadata description is bounded and includes the concept notice", () => {

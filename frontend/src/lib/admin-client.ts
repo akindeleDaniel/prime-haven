@@ -37,7 +37,7 @@ export class AdminRequestError extends Error {
 
 export function deliveryMessage(delivery: Delivery): string {
   if (delivery === "SENT")
-    return "Invitation sent. The activation link is valid for 48 hours.";
+    return "Invitation accepted by the email provider. Inbox delivery is not confirmed; the activation link is valid for 48 hours.";
   if (delivery === "PENDING")
     return "The invitation is ready, but sending has not been confirmed. Check delivery before asking the agent to look for it.";
   return "The agent account was saved, but the invitation email did not go through. Check the email setup, then send a new invitation.";
