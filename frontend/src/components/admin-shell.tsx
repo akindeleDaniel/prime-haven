@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { ArchMark } from "./site";
+import { MobilePortalDrawer, PortalDrawerCloseButton } from "./mobile-portal-drawer";
 import { StaffSignOut } from "./staff-sign-out";
 
 const navigation = [
@@ -66,32 +67,7 @@ export function AdminShell({ name, children }: {
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  const drawer = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = drawer.current;
-    if (!dialog)
-      return;
-    if (!open) {
-      if (dialog.open)
-        dialog.close();
-      return;
-    }
-    dialog.showModal();
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const desktop = window.matchMedia("(min-width: 741px)");
-    const onResize = () => {
-      if (desktop.matches)
-        setOpen(false);
-    };
-    desktop.addEventListener("change", onResize);
-    return () => {
-      desktop.removeEventListener("change", onResize);
-      document.body.style.overflow = previousOverflow;
-      if (dialog.open)
-        dialog.close();
-    };
-  }, [open]);
+  const closeDrawer = useCallback(() => setOpen(false), []);
   return <div className="admin-workspace">
     <a className="admin-skip" href="#admin-content">Skip to workspace</a>
     <aside className="admin-sidebar">
@@ -99,14 +75,11 @@ export function AdminShell({ name, children }: {
       <AdminNavigation pathname={pathname} />
       <AdminSidebarFooter />
     </aside>
-    <dialog ref={drawer} id="admin-mobile-drawer" className="admin-drawer" aria-label="Administration menu" onCancel={() => setOpen(false)} onClose={() => setOpen(false)} onClick={event => {
-      if (event.target === event.currentTarget)
-        setOpen(false);
-    }}>
+    <MobilePortalDrawer id="admin-mobile-drawer" label="Administration menu" open={open} onClose={closeDrawer}>
       <div className="admin-drawer-inner">
         <div className="admin-drawer-heading">
           <AdminBrand />
-          <button type="button" className="admin-menu-button" onClick={() => setOpen(false)} autoFocus aria-label="Close administration menu">Close ×</button>
+          <PortalDrawerCloseButton label="Close administration menu" onClick={closeDrawer} />
         </div>
         <div className="admin-user admin-drawer-user">
           <span className="admin-avatar" aria-hidden="true">
@@ -120,7 +93,7 @@ export function AdminShell({ name, children }: {
         <AdminNavigation pathname={pathname} onNavigate={() => setOpen(false)} />
         <AdminSidebarFooter />
       </div>
-    </dialog>
+    </MobilePortalDrawer>
     <div className="admin-main">
       <header className="admin-topbar">
         <div className="admin-header-identity">

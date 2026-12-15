@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArchMark } from "./site";
 import { StaffSignOut } from "./staff-sign-out";
+import { MobilePortalDrawer, PortalDrawerCloseButton } from "./mobile-portal-drawer";
 import { guardUnsavedHistory } from "@/lib/unsaved-navigation";
 import { useConfirmation } from "./portal-feedback";
 
@@ -70,10 +71,10 @@ export function AgentShell({ name, photoUrl, children }: {
   const askConfirmation = confirmation.ask;
   const [open, setOpen] = useState(false);
   const [account, setAccount] = useState({ name, photoUrl });
-  const drawer = useRef<HTMLDialogElement>(null);
   const dirty = useRef(false);
   const confirming = useRef(false);
   const markDirty = useCallback((value: boolean) => { dirty.current = value; }, []);
+  const closeDrawer = useCallback(() => setOpen(false), []);
   const context = pathname.endsWith("/new") ? "Create property" : pathname.startsWith("/agent/properties/") ? "Property" : pathname.startsWith("/agent/properties") ? "My properties" : pathname.startsWith("/agent/inquiries") ? "Inquiries" : pathname.startsWith("/agent/profile") ? "My profile" : "Overview";
   useEffect(() => {
     const updated = (event: Event) => {
@@ -136,38 +137,12 @@ export function AgentShell({ name, photoUrl, children }: {
     document.addEventListener("click", beforeNavigate, true);
     return () => { stopHistoryGuard(); window.removeEventListener("beforeunload", beforeUnload); document.removeEventListener("click", beforeNavigate, true); };
   }, [askConfirmation, router]);
-  useEffect(() => {
-    const dialog = drawer.current;
-    if (!dialog)
-      return;
-    if (!open) {
-      if (dialog.open)
-        dialog.close();
-      return;
-    }
-    dialog.showModal();
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const desktop = window.matchMedia("(min-width: 741px)");
-    const resize = () => {
-      if (desktop.matches)
-        setOpen(false);
-    };
-    desktop.addEventListener("change", resize);
-    return () => {
-      desktop.removeEventListener("change", resize); document.body.style.overflow = previousOverflow; if (dialog.open)
-        dialog.close();
-    };
-  }, [open]);
   return <UnsavedContext value={markDirty}><div className="admin-workspace agent-workspace">{confirmation.element}
     <a className="admin-skip" href="#agent-content">Skip to workspace</a>
     <aside className="admin-sidebar"><AgentBrand /><AgentNavigation pathname={pathname} /><SignOut /></aside>
-    <dialog ref={drawer} id="agent-mobile-drawer" className="admin-drawer" aria-label="Agent menu" onCancel={() => setOpen(false)} onClose={() => setOpen(false)} onClick={event => {
-      if (event.target === event.currentTarget)
-        setOpen(false);
-    }}>
-      <div className="admin-drawer-inner"><div className="admin-drawer-heading"><AgentBrand /><button className="admin-menu-button" type="button" autoFocus onClick={() => setOpen(false)} aria-label="Close agent menu">Close ×</button></div><Account {...account} drawer /><AgentNavigation pathname={pathname} close={() => setOpen(false)} /><SignOut /></div>
-    </dialog>
+    <MobilePortalDrawer id="agent-mobile-drawer" label="Agent menu" open={open} onClose={closeDrawer}>
+      <div className="admin-drawer-inner"><div className="admin-drawer-heading"><AgentBrand /><PortalDrawerCloseButton label="Close agent menu" onClick={closeDrawer} /></div><Account {...account} drawer /><AgentNavigation pathname={pathname} close={closeDrawer} /><SignOut /></div>
+    </MobilePortalDrawer>
     <div className="admin-main"><header className="admin-topbar"><div className="admin-header-identity"><div className="admin-header-brand"><AgentBrand /></div><p className="admin-page-context"><span>Agent workspace <i>/</i> </span>{context}</p></div><Account {...account} /><button
       className="admin-menu-button"
       type="button"
