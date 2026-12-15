@@ -467,9 +467,11 @@ test("dashboard and private preview enforce current role/owner, bounded data and
   await db.property.update({ where: { id: draft.id }, data: { rejectionReason: "Fictional correction required" } });
   for (let index = 0; index < 7; index++) await db.inquiry.create({ data: { propertyId: draft.id, name: "Fictional visitor", phone: "+2348000000001", email: "visitor@example.test", message: "Fictional inquiry message", inquiryType: "GENERAL", consentAcceptedAt: new Date() } });
   const dashboard = await properties.dashboard(...args(owner));
-  assert.equal(dashboard.countsByStatus.DRAFT, 1); assert.equal(dashboard.countsByStatus.CLOSED, 0); assert.equal(dashboard.rejectedCount, 1); assert.equal(dashboard.latestInquiries.length, 5);
+  assert.equal(dashboard.countsByStatus.DRAFT, 1); assert.equal(dashboard.countsByStatus.CLOSED, 0); assert.equal(dashboard.rejectedCount, 1); assert.equal(dashboard.latestInquiries.length, 2);
   await assert.rejects(properties.dashboard(...args(admin)), denied(403));
-  assert.equal((await request("/agent/dashboard", owner)).status, 200);
+  const dashboardResponse = await request("/agent/dashboard", owner);
+  assert.equal(dashboardResponse.status, 200);
+  assert.equal((await dashboardResponse.json()).data.latestInquiries.length, 2);
   assert.equal((await request("/agent/dashboard?ownerId=" + outsider.user.id, owner)).status, 400);
   const preview = await request("/properties/" + draft.id + "/preview", owner); assert.equal(preview.status, 200); assert.match(preview.headers.get("Cache-Control")!, /no-store/); assert.equal(preview.headers.get("X-Robots-Tag"), "noindex, nofollow");
   const result = (await preview.json()).data; assert.equal(result.isPreview, true); assert.equal(result.reference, draft.reference);

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useConfirmation, ToastNotice } from "./portal-feedback";
 import { ArchLoader } from "./arch-loader";
-import { inquiryActions, inquiryError, inquiryRequest, inquiryStatuses, type Inquiry, type InquiryPage, type Note, type Notification } from "@/lib/inquiries";
+import { inquiryActions, inquiryDetailHref, inquiryError, inquiryRequest, inquiryStatuses, InquiryRequestError, type Inquiry, type InquiryPage, type Note, type Notification } from "@/lib/inquiries";
 import { AutoFilterForm } from "./auto-filter-form";
 
 type Role = "agent" | "admin";
@@ -16,9 +16,23 @@ type Page<T> = {
 
 const date = (value: string) => new Date(value).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Lagos" });
 
-export function InquiryManagement({ role, query }: {
+function VisitorIcon({ kind }: { kind: "person" | "phone" | "email" }) {
+  const path = {
+    person: <><circle cx="12" cy="8" r="3.5" /><path d="M5 20c.4-3.6 2.8-5.5 7-5.5s6.6 1.9 7 5.5" /></>,
+    phone: <path d="M6.5 3.5h3l1.3 4-2 1.8a15 15 0 0 0 5.9 5.9l1.8-2 4 1.3v3A2.5 2.5 0 0 1 18 20C10.3 19.6 4.4 13.7 4 6a2.5 2.5 0 0 1 2.5-2.5Z" />,
+    email: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" /></>,
+  }[kind];
+
+  return <svg className="inquiry-visitor-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    {path}
+  </svg>;
+}
+
+export function InquiryManagement({ role, query, id, returnHref }: {
   role: Role;
   query: string;
+  id?: string;
+  returnHref?: string;
 }) {
   const admin = role === "admin", base = `/${role}/inquiries`;
   const params = new URLSearchParams(query);
@@ -27,7 +41,8 @@ export function InquiryManagement({ role, query }: {
   const [error, setError] = useState("");
   const [detail, setDetail] = useState<Inquiry | null>(null);
   const [detailError, setDetailError] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detailUnavailable, setDetailUnavailable] = useState(false);
+  const selectedId = id ?? null;
   const [notes, setNotes] = useState<Page<Note> | null>(null);
   const [notesPage, setNotesPage] = useState(1);
   const [notifications, setNotifications] = useState<Notification[] | null>(null);
@@ -46,6 +61,8 @@ export function InquiryManagement({ role, query }: {
   }[]>([]);
   const busy = useRef(false);
   useEffect(() => {
+    if (id)
+      return;
     const controller = new AbortController();
     const properties = admin ? "/api/v1/admin/properties?page=1&pageSize=50" : "/api/v1/agent/properties?page=1&pageSize=50";
     fetch(properties, { cache: "no-store", credentials: "same-origin", signal: controller.signal }).then(response => response.json()).then(payload => {
@@ -70,8 +87,10 @@ export function InquiryManagement({ role, query }: {
           }) => ({ id: item.id, name: item.name })));
       }).catch(() => { });
     return () => controller.abort();
-  }, [admin]);
+  }, [admin, id]);
   useEffect(() => {
+    if (id)
+      return;
     const controller = new AbortController();
     queueMicrotask(() => {
       if (!controller.signal.aborted) {
@@ -89,11 +108,20 @@ export function InquiryManagement({ role, query }: {
           setError(inquiryError(caught));
       });
     return () => controller.abort();
-  }, [role, query, revision]);
+  }, [role, query, revision, id]);
   useEffect(() => {
     if (!selectedId)
       return;
     const controller = new AbortController();
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) {
+        setDetail(null);
+        setNotes(null);
+        setNotifications(null);
+        setDetailError("");
+        setDetailUnavailable(false);
+      }
+    });
     void Promise.all([
       inquiryRequest<{
         data: Inquiry;
@@ -108,8 +136,12 @@ export function InquiryManagement({ role, query }: {
       setDetail({ ...inquiry.data, etag: item.etag ?? inquiry.data.etag });
       setNotes(noteResult.payload as Page<Note>);
     }).catch(caught => {
-      if (!controller.signal.aborted)
-        setDetailError(inquiryError(caught));
+      if (!controller.signal.aborted) {
+        setDetailUnavailable(true);
+        setDetailError(caught instanceof InquiryRequestError && caught.status === 404
+          ? "This inquiry is unavailable or is no longer assigned to you."
+          : inquiryError(caught));
+      }
     });
     if (admin)
       void inquiryRequest<{
@@ -125,8 +157,18 @@ export function InquiryManagement({ role, query }: {
         });
     return () => controller.abort();
   }, [selectedId, admin, revision]);
-  function refresh() { setList(null); setError(""); setDetail(null); setNotes(null); setNotesPage(1); setNotifications(null); setNotificationError(""); setDetailError(""); setRevision(value => value + 1); }
-  function select(id: string) { setSelectedId(id); setDetail(null); setNotes(null); setNotifications(null); setNotificationError(""); setDetailError(""); setNotesPage(1); setNoteBody(""); }
+  function refresh() {
+    setList(null);
+    setError("");
+    setDetail(null);
+    setNotes(null);
+    setNotesPage(1);
+    setNotifications(null);
+    setNotificationError("");
+    setDetailError("");
+    setDetailUnavailable(false);
+    setRevision(value => value + 1);
+  }
   function pageHref(page: number) { const next = new URLSearchParams(query); next.set("page", String(page)); return `${base}?${next}`; }
   async function changeStatus(action: ReturnType<typeof inquiryActions>[number]) {
     if (!detail || busy.current)
@@ -183,19 +225,22 @@ export function InquiryManagement({ role, query }: {
   return <>
     {confirmation.element}
     <ToastNotice message={notice} onDismiss={() => setNotice("")} />
-    <div className="admin-page-heading">
+    <div className="admin-page-heading inquiry-page-heading">
       <div>
         <p className="admin-eyebrow">
           {admin ? "AGENCY OVERSIGHT" : "YOUR PORTFOLIO"}
         </p>
-        <h1>Inquiries</h1>
+        <h1>{id ? "Inquiry details" : "Inquiries"}</h1>
         <p>
-          {admin ? "Review property and general contact inquiries across the agency." : "Respond to visitors interested in properties assigned to you."}
+          {id ? <Link className="admin-text-link" href={returnHref ?? base}>← Back to inquiries</Link>
+            : admin ? "Review property and general contact inquiries across the agency." : "Respond to visitors interested in properties assigned to you."}
         </p>
       </div>
-      <button type="button" className="admin-button secondary" onClick={refresh}>Refresh</button>
+      <button type="button" className="admin-button secondary" onClick={refresh} disabled={pending}>
+        {id ? "Refresh details" : "Refresh"}
+      </button>
     </div>
-    <section className="admin-card admin-roster" aria-label="Inquiry inventory">
+    {!id && <section className="admin-card admin-roster" aria-label="Inquiry inventory">
       <AutoFilterForm
       className="admin-filters"
       action={base}
@@ -245,12 +290,7 @@ export function InquiryManagement({ role, query }: {
           {list.pagination.total.toLocaleString("en-NG")} matching inquiries</p>
         <ul className="inquiry-list">
           {list.data.map(item => <li key={item.id}>
-            <button
-        type="button"
-        className={selectedId === item.id ? "is-selected" : ""}
-        onClick={() => select(item.id)}
-        aria-pressed={selectedId === item.id}
-      >
+            <Link href={inquiryDetailHref(role, item.id, query)} aria-label={`View inquiry from ${item.name ?? "a visitor"}`}>
               <span className="inquiry-list-top">
                 <strong>
                   {item.propertySnapshot?.title || (item.propertyId ? "Property inquiry" : "General contact")}
@@ -265,7 +305,7 @@ export function InquiryManagement({ role, query }: {
               <small>
                 {date(item.createdAt)} · {item.propertySnapshot?.reference ?? "Agency"}
               </small>
-            </button>
+            </Link>
           </li>)}
         </ul>
         <nav className="admin-pagination" aria-label="Inquiry pages">
@@ -277,37 +317,36 @@ export function InquiryManagement({ role, query }: {
           </div>
         </nav>
       </>}
-    </section>
-    {selectedId && <section className="admin-card inquiry-detail" aria-labelledby="inquiry-detail-title">
-      <div className="admin-section-heading">
-        <h2 id="inquiry-detail-title">Inquiry details</h2>
-        <button type="button" className="admin-button secondary" onClick={refresh}>Reload details</button>
-      </div>
+    </section>}
+    {selectedId && <section className="admin-card inquiry-detail" aria-label="Inquiry details">
       {detailError && <p className="admin-alert error" role="alert">
         {detailError}
       </p>}
-      {!detail ? <div role="status">
+      {!detail ? detailUnavailable ? <div className="admin-state">
+        <h3>Inquiry unavailable</h3>
+        <p>Return to the list or retry if the connection was interrupted.</p>
+      </div> : <div role="status">
         <ArchLoader label="Loading inquiry details" />
       </div> : <>
-        <p className="admin-eyebrow">
-          {detail.propertySnapshot?.reference ?? "GENERAL CONTACT"} · {inquiryStatuses[detail.status]} · {date(detail.createdAt)}
-        </p>
+        <div className="inquiry-detail-meta">
+          <strong className="inquiry-detail-reference">{detail.propertySnapshot?.reference ?? "General contact"}</strong>
+          <span className="admin-badge">{inquiryStatuses[detail.status]}</span>
+          <time dateTime={detail.createdAt}>{date(detail.createdAt)}</time>
+        </div>
         <div className="inquiry-detail-grid">
           <div>
             <h3>Visitor</h3>
-            <p>
-              {detail.name ?? "Contact details removed"}
-            </p>
-            {detail.phone && <p>
-              <a href={`tel:${detail.phone}`}>
-                {detail.phone}
-              </a>
-            </p>}
-            {detail.email && <p>
-              <a href={`mailto:${detail.email}`}>
-                {detail.email}
-              </a>
-            </p>}
+            <div className="inquiry-visitor-info">
+              <p><VisitorIcon kind="person" /><span>{detail.name ?? "Contact details removed"}</span></p>
+              {detail.phone && <p>
+                <VisitorIcon kind="phone" />
+                <a href={`tel:${detail.phone}`}>{detail.phone}</a>
+              </p>}
+              {detail.email && <p>
+                <VisitorIcon kind="email" />
+                <a href={`mailto:${detail.email}`}>{detail.email}</a>
+              </p>}
+            </div>
           </div>
           <div>
             <h3>Request</h3>
@@ -325,7 +364,7 @@ export function InquiryManagement({ role, query }: {
         </p>
         {!detail.anonymizedAt && detail.name !== null && <div className="inquiry-status-actions">
           <h3>Update status</h3>
-          <div className="agent-row-actions">
+          <div className="agent-row-actions inquiry-status-buttons">
             {inquiryActions(detail.status).map(action => <button key={action.status} type="button" className="admin-button secondary" disabled={pending} onClick={() => void changeStatus(action)}>
               {action.label}
             </button>)}

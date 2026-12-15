@@ -88,6 +88,10 @@ export function inquiryQuery(input: Record<string, string | string[] | undefined
   return query.toString();
 }
 
+export function inquiryDetailHref(role: "agent" | "admin", id: string, query = "") {
+  return `/${role}/inquiries/${id}${query ? `?${query}` : ""}`;
+}
+
 export class InquiryRequestError extends Error {
   constructor(message: string, public status: number, public fields: {
     path: string;

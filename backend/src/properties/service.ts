@@ -353,7 +353,7 @@ export class PropertyService {
       const groups = await tx.property.groupBy({ by: ["status"], where: { ownerId: actor.id, status: { not: "ARCHIVED" } }, _count: { _all: true } });
       const countsByStatus = Object.fromEntries(["DRAFT", "PENDING_REVIEW", "PUBLISHED", "UNDER_OFFER", "CLOSED"].map(status => [status, groups.find(group => group.status === status)?._count._all ?? 0]));
       const rejectedCount = await tx.property.count({ where: { ownerId: actor.id, status: "DRAFT", rejectionReason: { not: null } } });
-      const inquiries = await tx.inquiry.findMany({ where: { property: { ownerId: actor.id } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 5 });
+      const inquiries = await tx.inquiry.findMany({ where: { property: { ownerId: actor.id } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 2 });
       return { countsByStatus, rejectedCount, latestInquiries: inquiries.map(row => inquiryProjection(row, new Date())) };
     }, options);
   }

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { agentRequest, agentError } from "@/lib/agent-client";
 import { statuses, type PropertyStatus } from "@/lib/agent-properties";
+import { inquiryDetailHref } from "@/lib/inquiries";
 import { ArchLoader } from "./arch-loader";
 import { ArchMark } from "./site";
 
@@ -96,14 +97,14 @@ export function AgentOverview({ name }: {
           <h2>Recent inquiries</h2>
           <Link className="admin-text-link" href="/agent/inquiries">View all inquiries ↗</Link>
         </div>
-        <p className="admin-fine-print">Latest five inquiries for properties currently assigned to you.</p>
+        <p className="admin-fine-print">Two most recent inquiries for properties currently assigned to you.</p>
       {error ? <p>Inquiries are unavailable until the overview can be refreshed.</p> : !data ? <div className="admin-loading" role="status">
           <ArchLoader label="Loading recent inquiries" />
         </div> : !data.latestInquiries.length ? <div className="agent-empty">
           <h3>No inquiries yet</h3>
           <p>New property inquiries will appear here.</p>
         </div> : <ul className="agent-inquiries">
-          {data.latestInquiries.map(inquiry => <li key={inquiry.id}>
+          {data.latestInquiries.map(inquiry => <li key={inquiry.id}><Link href={inquiryDetailHref("agent", inquiry.id)} aria-label={`View inquiry from ${inquiry.name ?? "a visitor"}`}>
             <div className="agent-inquiry-heading">
               <strong>
                 {inquiry.name ?? "Contact details removed"}
@@ -123,7 +124,7 @@ export function AgentOverview({ name }: {
             <time dateTime={inquiry.createdAt}>
               {new Date(inquiry.createdAt).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Lagos" })}
             </time>
-          </li>)}
+          </Link></li>)}
         </ul>}
     </section>
       <section className="admin-card agent-draft-intro">

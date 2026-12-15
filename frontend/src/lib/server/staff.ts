@@ -23,7 +23,7 @@ function project(value: unknown, operation: "dashboard" | "preview") {
     throw new Error("Invalid staff data");
   if (operation === "dashboard") {
     const countsByStatus = fields(value.countsByStatus, ["DRAFT", "PENDING_REVIEW", "PUBLISHED", "UNDER_OFFER", "CLOSED"]);
-    if (Object.values(countsByStatus).some(count => !Number.isSafeInteger(count) || Number(count) < 0) || !Number.isSafeInteger(value.rejectedCount) || Number(value.rejectedCount) < 0 || !Array.isArray(value.latestInquiries) || value.latestInquiries.length > 5)
+    if (Object.values(countsByStatus).some(count => !Number.isSafeInteger(count) || Number(count) < 0) || !Number.isSafeInteger(value.rejectedCount) || Number(value.rejectedCount) < 0 || !Array.isArray(value.latestInquiries) || value.latestInquiries.length > 2)
       throw new Error("Invalid dashboard");
     return { countsByStatus, rejectedCount: value.rejectedCount, latestInquiries: value.latestInquiries.map(inquiry) };
   }

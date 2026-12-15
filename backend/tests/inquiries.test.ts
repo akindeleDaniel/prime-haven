@@ -155,6 +155,7 @@ test("current owners alone inspect inquiries and notes; filters follow reassignm
   const currentUser = await db.user.findUniqueOrThrow({ where: { id: agent.user.id } });
   assert.equal(currentUser.accountStatus, "ACTIVE"); assert(currentUser.passwordHash); assert(currentUser.passwordActivatedAt);
   const row = await service.read(...actor(agent), inquiry.id); assert.equal(row.propertySnapshot?.reference?.startsWith("PH-"), true);
+  await assert.rejects(service.read(...actor(admin), "33333333-3333-4333-8333-333333333333"), denied(404));
   await assert.rejects(service.read(...actor(other), inquiry.id), denied(404));
   await service.addNote(...actor(agent), inquiry.id, { body: "Private fictional follow-up note" });
   await db.property.update({ where: { id: propertyId }, data: { ownerId: other.user.id } });
