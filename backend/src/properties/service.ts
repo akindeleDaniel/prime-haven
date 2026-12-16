@@ -402,13 +402,11 @@ export class PropertyService {
         ownerId: actor.id, status: query.status ?? { not: "ARCHIVED" },
         ...(query.rejectedOnly === "true" ? { rejectionReason: { not: null } } : {})
       };
-      const [rows, total] = await Promise.all([
-        tx.property.findMany({
-          where, include, skip: (query.page - 1) * query.pageSize, take: query.pageSize,
-          orderBy: query.sort === "created_desc" ? [{ createdAt: "desc" }, { id: "desc" }] : [{ updatedAt: "desc" }, { id: "desc" }]
-        }),
-        tx.property.count({ where }),
-      ]);
+      const rows = await tx.property.findMany({
+        where, include, skip: (query.page - 1) * query.pageSize, take: query.pageSize,
+        orderBy: query.sort === "created_desc" ? [{ createdAt: "desc" }, { id: "desc" }] : [{ updatedAt: "desc" }, { id: "desc" }]
+      });
+      const total = await tx.property.count({ where });
       return { data: rows.map(projection), pagination: { page: query.page, pageSize: query.pageSize, total, totalPages: Math.ceil(total / query.pageSize) } };
     }, options);
   }

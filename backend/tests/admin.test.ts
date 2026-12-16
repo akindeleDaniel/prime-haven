@@ -78,6 +78,25 @@ after(async () => {
   }
 });
 
+test("agent property listing keeps owner, status, sort and pagination boundaries", async () => {
+  const earlier = await db.property.create({ data: { ownerId: agent.user.id, title: "Earlier private draft", createdAt: new Date("2026-01-01T00:00:00.000Z") } });
+  const later = await db.property.create({ data: { ownerId: agent.user.id, title: "Later private draft", createdAt: new Date("2026-01-02T00:00:00.000Z") } });
+  const otherOwner = await db.property.create({ data: { ownerId: other.user.id, title: "Other owner draft" } });
+  try {
+    const first = await properties.list(...args(agent), new URLSearchParams("status=DRAFT&pageSize=1&page=1&sort=created_desc"));
+    const second = await properties.list(...args(agent), new URLSearchParams("status=DRAFT&pageSize=1&page=2&sort=created_desc"));
+    assert.equal(first.pagination.total, 2);
+    assert.equal(first.pagination.totalPages, 2);
+    assert.equal(first.data[0]?.id, later.id);
+    assert.equal(second.data[0]?.id, earlier.id);
+    assert.equal((await properties.list(...args(agent), new URLSearchParams("status=PENDING_REVIEW"))).pagination.total, 0);
+    assert.equal((await properties.list(...args(other), new URLSearchParams())).data[0]?.id, otherOwner.id);
+    await assert.rejects(properties.list(...args(admin), new URLSearchParams()), denied(403));
+  } finally {
+    await db.property.deleteMany({ where: { id: { in: [earlier.id, later.id, otherOwner.id] } } });
+  }
+});
+
 test("administration requires a live Administrator; agent roster is bounded and safely projected", async () => {
   for (const path of ["/admin/agents", "/admin/settings", "/admin/amenities", "/admin/audit-logs"]) {
     assert.equal((await request(path)).status, 401); assert.equal((await request(path, agent)).status, 403);
