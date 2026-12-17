@@ -2,7 +2,7 @@
 
 **Baseline:** [FRS v1.5](01_REQUIREMENTS_BASELINE_FRS_v1.2.md) and [40 approved REV decisions](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md)
 
-**Updated:** 11 December 2026
+**Updated:** 17 December 2026
 
 **Authority:** Canonical task IDs, dependencies and status. DOC-03 maps requirements to these tasks; it does not maintain another competing phase sequence.
 
@@ -17,6 +17,8 @@
 **6 December 2026 — transactional email provider replacement, awaiting review:** The owner directed a single-provider switch to Resend. The server-only SDK now handles invitations, resets and inquiry notifications through shared branded HTML/plain-text templates; disabled delivery remains the default. Existing persisted inquiry states, guarded retry, token hashing and session revocation remain in force. Password recovery request and completion screens now use existing BFF routes. Development-sender testing and any live delivery remain unapproved and unperformed. Earlier provider notes below describe historical implementation, not current configuration.
 
 The scope audit and earlier implementation slices below are historical evidence. REV-039 retains agent-only property-content editing. REV-040 narrows administrator visibility to properties ever submitted or published, restricts permanent deletion to the owner and provides count-only private draft preservation/recovery. Task 07I.4A changes are implemented locally and await owner review. Deployment and owner acceptance remain separate.
+
+**17 December 2026 — Task 07I.4B cancelled by the owner:** Do not add an administrator inquiry deletion interface. Retain the protected Q10 verified-deletion backend and automatic 24-month anonymisation. The absent interface is not a portfolio release blocker; Q10 still requires independent identity, authority and retention-obligation checks before its operator-issued reference can be used.
 
 | Work | Observed evidence | Status / limits |
 |---|---|---|
