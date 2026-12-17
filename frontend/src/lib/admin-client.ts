@@ -17,6 +17,7 @@ export type AgentAccount = {
     status: "NONE" | "PENDING" | "EXPIRED" | "ACCEPTED";
     expiresAt: string | null;
   };
+  privateDrafts?: { count: number; etag: string };
 };
 
 export type Pagination = {
@@ -58,7 +59,7 @@ export function agentQuery(input: Record<string, string | string[] | undefined>)
 
 export async function adminRequest<T>(path: string, options?: {
   method: "POST" | "PATCH" | "DELETE";
-  body: object;
+  body?: object;
   etag?: string;
 }, signal?: AbortSignal): Promise<{
   payload: T;
@@ -66,7 +67,7 @@ export async function adminRequest<T>(path: string, options?: {
 }> {
   const response = await fetch(path, {
     method: options?.method ?? "GET", cache: "no-store", credentials: "same-origin", signal,
-    ...(options ? { headers: { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1", ...(options.etag ? { "X-Resource-Version": options.etag } : {}) }, body: JSON.stringify(options.body) } : {}),
+    ...(options ? { headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), "X-Prime-Haven-CSRF": "1", ...(options.etag ? { "X-Resource-Version": options.etag } : {}) }, ...(options.body ? { body: JSON.stringify(options.body) } : {}) } : {}),
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
@@ -81,6 +82,11 @@ export async function adminRequest<T>(path: string, options?: {
               : response.status >= 500 ? "The administration service is unavailable. Please try again shortly."
                 : payload?.error?.message ?? "The request could not be completed.";
     throw new AdminRequestError(message, response.status, payload?.error?.fields ?? []);
+  }
+  if (options?.method === "DELETE") {
+    if (response.status !== 204)
+      throw new AdminRequestError("Deletion was not confirmed. Reload before trying again.");
+    return { payload: undefined as T, etag: null };
   }
   if (!payload || typeof payload !== "object" || !("data" in payload))
     throw new AdminRequestError("The service returned an invalid response.");

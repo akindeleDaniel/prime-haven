@@ -34,7 +34,7 @@ export function trustedTransport(config: Pick<Environment, "appOrigin" | "bffSha
       const imageUpload = request.method === "PUT" && /^\/properties\/[0-9a-f-]{36}\/uploads\/[0-9a-f-]{36}\/content$/i.test(request.path);
       if ((imageUpload || profileUpload) && request.get("Content-Encoding") && request.get("Content-Encoding") !== "identity")
         throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Compressed image requests are not supported.");
-      const propertyDeletion = request.method === "DELETE" && /^\/(admin|agent)\/properties\/[0-9a-f-]{36}$/i.test(request.path);
+      const propertyDeletion = request.method === "DELETE" && /^\/agent\/properties\/[0-9a-f-]{36}$/i.test(request.path);
       if (!propertyDeletion && (profileUpload ? !request.is("multipart/form-data") : imageUpload ? !["image/jpeg", "image/png", "image/webp"].some(type => request.is(type)) : !request.is("application/json"))) {
         throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", imageUpload ? "Use JPEG, PNG or WebP image bytes." : "Use application/json.");
       }

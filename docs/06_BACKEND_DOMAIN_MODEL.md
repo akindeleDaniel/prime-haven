@@ -1,6 +1,6 @@
 # Prime Haven Properties - Backend Domain Model
 
-**Authority:** [FRS v1.4](01_REQUIREMENTS_BASELINE_FRS_v1.2.md), [REV-001 through REV-039](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md), DOC-02
+**Authority:** [FRS v1.5](01_REQUIREMENTS_BASELINE_FRS_v1.2.md), [REV-001 through REV-040](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md), DOC-02
 
 **Task:** PH-DESIGN-001 (logical and physical design together)
 
@@ -52,7 +52,7 @@ One listing with one owning Agent, unique reference, lifecycle state, current co
 | Land | Positive plot size and validated non-empty title-document description text; no legal enum/upload/verification or floor-area requirement. |
 | Commercial/Office/Shop | Positive floor area and non-negative parking required on submission. Inapplicable fields cleared, not required. |
 | Drafts | New Drafts may lack content; validate supplied values. Only complete content enters review/public states. Existing public listing edits cannot persist incomplete replacement content. |
-| Workflow | Draft, Pending Review, Published, Under Offer, Closed, Archived. submittedAt orders current review submissions; publishedAt is original first publication and is never reset. |
+| Workflow | Draft, Pending Review, Published, Under Offer, Closed, Archived. submittedAt orders current review submissions; its non-null presence or non-null publishedAt establishes administrator scope. Both null means an owner-private never-submitted property, including after archival. publishedAt is original first publication and is never reset. |
 | Badges | Admin-controlled Verified with actor/time; material price/purpose/type/location change clears it. Featured only for eligible public listings, global 0-6; clear when entering review/becoming ineligible. |
 | Reasons/history | Required rejection/unpublish reason, concise significant-event audit; no full snapshots or revision history. |
 
@@ -158,9 +158,9 @@ No new state is added. Opening edit form and invalid submission do not mutate pu
 
 ### 4.2 Reassignment and deactivation
 
-Normal deactivation requires reassignment of owned properties to another active, activated Agent first; check again in the deactivation transaction so concurrent creation/reassignment cannot leave unmanaged properties. Reassignment alone preserves current status, does not require approval, invalidates stale edits and immediately transfers inquiry/notes authorization and future notification responsibility. Do not change historical note authorship/audit actors.
+Normal deactivation requires reassignment of previously submitted or published properties to another active, activated Agent first. Count never-submitted properties without exposing contents; require preservation or transfer to an active, activated Agent. Preserve drafts when the owner is deactivated and permit later count-only recovery reassignment. Reassignment preserves status, increments resource version, invalidates stale edits and transfers inquiry/notes authorization where applicable. Audit private transfers with reference only. Do not change historical note authorship/audit actors.
 
-Urgent security deactivation cannot wait for a replacement. Atomically deactivate/revoke sessions and unpublish Published/Under Offer properties using the existing Draft state with an audited security reason, clearing Featured. Retain owner FK until reassignment and preserve publication identity/history. Reactivation/reassignment does not silently undo this separate unpublication; existing explicit submit/approve rules apply. Other private statuses remain private and administratively accessible.
+Urgent security deactivation cannot wait for a replacement. Atomically deactivate/revoke sessions and unpublish Published/Under Offer properties using the existing Draft state with an audited security reason, clearing Featured. Preserve never-submitted private drafts for later recovery; do not transfer them in the emergency transaction. Retain owner FK until reassignment and preserve publication identity/history. Reactivation/reassignment does not silently undo this separate unpublication; existing explicit submit/approve rules apply. Administrator content access starts only after first submission and persists through withdrawal/rejection/archival.
 
 ### 4.3 Public visibility, private preview and caching
 
@@ -180,7 +180,7 @@ Serialize global six-Featured selection and at-least-one active administrator. A
 
 ## 5. Traceability and implementation gates
 
-| Topic | FRS v1.4 | REV authority |
+| Topic | FRS v1.5 | REV authority |
 |---|---|---|
 | Accounts/sessions | 6.1-6.2, 7.1, 9 | 021, 030; retained DEC-014, DEC-027 |
 | Fields/images/drafts/duplicate/preview | 4.1-4.5, 6.4 | 001-005, 010-011, 023, 025-026, 028, 038 |

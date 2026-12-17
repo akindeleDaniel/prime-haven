@@ -8,9 +8,13 @@ export function agentProjection(value: unknown) {
     !["NONE", "PENDING", "EXPIRED", "ACCEPTED"].includes(String(value.invitation.status)) ||
     [value.photoUrl, value.biography, value.passwordActivatedAt, value.invitation.expiresAt].some(field => field !== null && typeof field !== "string"))
     return null;
+  const privateDrafts = value.privateDrafts;
+  if (privateDrafts !== undefined && (!object(privateDrafts) || !Number.isSafeInteger(privateDrafts.count) || Number(privateDrafts.count) < 0 || typeof privateDrafts.etag !== "string" || !/^"[0-9a-f]{64}"$/.test(privateDrafts.etag)))
+    return null;
   return {
     ...pick(value, ["id", "role", "name", "email", "phone", "photoUrl", "biography", "accountStatus", "passwordActivatedAt", "createdAt", "updatedAt", "etag"]),
-    invitation: pick(value.invitation, ["expiresAt", "status"])
+    invitation: pick(value.invitation, ["expiresAt", "status"]),
+    ...(object(privateDrafts) ? { privateDrafts: pick(privateDrafts, ["count", "etag"]) } : {}),
   };
 }
 

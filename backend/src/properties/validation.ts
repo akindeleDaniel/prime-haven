@@ -73,7 +73,7 @@ const integer = (max: number) => z.string().regex(/^[1-9]\d*$/).refine(value => 
 
 const querySchema = z.strictObject({
   page: integer(1000000).default(1), pageSize: integer(50).default(20),
-  status: z.enum(["DRAFT", "PENDING_REVIEW", "PUBLISHED", "UNDER_OFFER", "CLOSED"]).optional(),
+  status: z.enum(["DRAFT", "PENDING_REVIEW", "PUBLISHED", "UNDER_OFFER", "CLOSED", "ARCHIVED"]).optional(),
   rejectedOnly: z.enum(["true", "false"]).optional(),
   sort: z.enum(["updated_desc", "created_desc"]).default("updated_desc"),
 });

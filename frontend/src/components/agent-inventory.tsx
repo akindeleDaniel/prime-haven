@@ -9,6 +9,7 @@ import { ArchLoader } from "./arch-loader";
 import { ToastNotice, useConfirmation } from "./portal-feedback";
 import { AutoFilterForm } from "./auto-filter-form";
 import { notifyError, notifySuccess } from "@/lib/action-notifications";
+import { runConfirmedPropertyDeletion } from "@/lib/confirmed-property-deletion";
 
 export function AgentInventory({ query }: {
   query: string;
@@ -21,6 +22,7 @@ export function AgentInventory({ query }: {
   const [notice, setNotice] = useState("");
   const [duplicating, setDuplicating] = useState<string | null>(null);
   const [changing, setChanging] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const actionPending = useRef(false);
   const [revision, setRevision] = useState(0);
   const params = new URLSearchParams(query);
@@ -89,6 +91,37 @@ export function AgentInventory({ query }: {
       actionPending.current = false;
       setChanging(null);
     }
+  }
+  async function remove(property: PrivateProperty) {
+    if (actionPending.current || !property.canPermanentlyDelete)
+      return;
+    const name = property.content.title?.trim() || "Untitled property";
+    setActionError("");
+    await runConfirmedPropertyDeletion({
+      pending: actionPending,
+      confirm: () => confirmation.ask(
+        "Permanently delete property?",
+        `Permanently delete ${property.reference} — ${name}? This cannot be undone. Archive keeps a property record; this action removes the draft and schedules its images for cleanup.`,
+        "Permanently delete",
+      ),
+      setPending: pending => setDeleting(pending ? property.id : null),
+      remove: () => agentRequest(`/api/v1/agent/properties/${property.id}`, { method: "DELETE", etag: property.etag }),
+      onDeleted: () => {
+        notifySuccess(`${property.reference} was permanently deleted.`, "Property deleted");
+        window.dispatchEvent(new Event("agent-properties-changed"));
+        if (result?.data.length === 1 && result.pagination.page > 1)
+          router.replace(pageHref(result.pagination.page - 1));
+        else
+          reload();
+        router.refresh();
+      },
+      onError: caught => {
+        notifyError("Deletion was not confirmed. Refresh the inventory before trying again.", "Property deletion unconfirmed");
+        setActionError(caught instanceof AgentRequestError && [409, 412, 428].includes(caught.status)
+          ? `${agentError(caught)} Refresh the inventory to check current eligibility before trying again.`
+          : agentError(caught));
+      },
+    });
   }
   return <>
     {confirmation.element}
@@ -201,7 +234,7 @@ export function AgentInventory({ query }: {
           key={item.status}
           className="admin-button secondary"
           type="button"
-          disabled={changing !== null || duplicating !== null}
+          disabled={changing !== null || duplicating !== null || deleting !== null}
           onClick={() => void changeStatus(property, item)}
         >
                   {changing === property.id ? "Working..." : item.label}
@@ -209,13 +242,22 @@ export function AgentInventory({ query }: {
                 <button
           className="admin-button secondary"
           type="button"
-          disabled={duplicating !== null || changing !== null}
+          disabled={duplicating !== null || changing !== null || deleting !== null}
           onClick={() => void duplicate(property)}
           aria-label={`Duplicate ${property.reference}`}
         >
                   {duplicating === property.id ? <>
                     <ArchLoader label="Duplicating property" />Duplicating...</> : "Duplicate"}
                 </button>
+                {property.canPermanentlyDelete && <button
+          className="admin-button secondary admin-button-danger"
+          type="button"
+          disabled={duplicating !== null || changing !== null || deleting !== null}
+          onClick={() => void remove(property)}
+          aria-label={`Permanently delete ${property.reference}`}
+        >
+                  {deleting === property.id ? "Deleting..." : "Permanently delete"}
+                </button>}
               </div>
             </div>
           </li>)}

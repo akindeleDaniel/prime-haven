@@ -1,6 +1,6 @@
 # Prime Haven Properties - Physical Database Design
 
-**Authority:** [FRS v1.4](01_REQUIREMENTS_BASELINE_FRS_v1.2.md), [REV-001 through REV-039](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md), DOC-02 and [DOC-06](06_BACKEND_DOMAIN_MODEL.md)
+**Authority:** [FRS v1.5](01_REQUIREMENTS_BASELINE_FRS_v1.2.md), [REV-001 through REV-040](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md), DOC-02 and [DOC-06](06_BACKEND_DOMAIN_MODEL.md)
 
 **Task:** PH-DESIGN-001; future implementation PH-DATA-001
 
@@ -62,7 +62,7 @@ id UUID, userId UUID RESTRICT, tokenHash text unique, createdAt/lastActivityAt/i
 
 Owner User FK RESTRICT. Service requires active activated Agent on creation/reassignment but permits emergency-inactive ownership until transfer; do not CHECK that every retained owner stays active. Verifier User FK RESTRICT and Administrator authorization on verification. Distinct owner/verifier relation names and inverse fields are necessary.
 
-Sequence-backed reference (e.g. PH-000123) is unique, not gapless. Slug stays null until first publication then immutable with original publishedAt through review/rejection/archive/republication. Require both null or both present; PUBLISHED/UNDER_OFFER/CLOSED require publication identity. submittedAt updates on every submission and is required for Pending Review. Archived status and archivedAt are consistent.
+Sequence-backed reference (e.g. PH-000123) is unique, not gapless. Slug stays null until first publication then immutable with original publishedAt through review/rejection/archive/republication. Require both null or both present; PUBLISHED/UNDER_OFFER/CLOSED require publication identity. submittedAt updates on every submission and is required for Pending Review. Its non-null presence, or non-null publishedAt, establishes administrator visibility; both null means an owner-private never-submitted property. Archived status and archivedAt are consistent. No new column is needed for first-submission visibility.
 
 Verified CHECK: true requires verifier/time; false clears both. Material price/purpose/type/location changes clear metadata atomically, on agent edits. Rejection/unpublish reasons are private business data, not automatically safe audit text.
 
@@ -216,13 +216,13 @@ Under READ COMMITTED, after waiting for parent lock perform child count/eligibil
 
 Separate well-known transaction-scoped locks serialize global Featured selections and active-administrator eligibility. Every path affecting an invariant takes its lock before row locks, counts actual rows and enforces <=6 or >=1. Bootstrap creates the first eligible administrator atomically. Deactivation clears now-ineligible Featured selections; eligibility changes cannot produce a seventh selection.
 
-Normal deactivation locks target User/owned properties, rechecks no properties remain assigned, revokes sessions/changes account status/audits atomically. Creation/reassignment also lock/check owner eligibility, preventing new assignments to a concurrently deactivated owner. Reassignment locks old/new User and Property in stable order, requires active activated Agent, preserves current listing status, increments version and audits; existing inquiry/notes permissions follow current owner. Do not rewrite historical authorship. Future/unsent notifications resolve the new owner.
+Normal deactivation locks target User, rechecks that no submitted properties remain assigned, and compares the count-only private draft snapshot/version before preserving or transferring private drafts. Session revocation, account status, transfer and audit commit atomically. Creation/reassignment also lock/check owner eligibility, preventing new assignments to a concurrently deactivated owner. Reassignment locks old/new User and Property in stable order, requires active activated Agent, preserves current listing status, increments version and audits; existing inquiry/notes permissions follow current owner. Deactivated owners' preserved private drafts can be reassigned later through a separate version-checked count-only operation. Do not rewrite historical authorship. Future/unsent notifications resolve the new owner.
 
-Urgent security deactivation never waits for replacement: revoke/deactivate immediately and move owned PUBLISHED/UNDER_OFFER to existing DRAFT with security-unpublish reason, clearing Featured and retaining original slug/publication/owner history. Reassignment itself is not an approval event, but cannot undo this separate unpublication. Explicit existing submit/approve workflow restores public status. No new suspension state or nullable owner is needed. Other retained private statuses remain private/admin-accessible.
+Urgent security deactivation never waits for replacement: revoke/deactivate immediately and move owned PUBLISHED/UNDER_OFFER to existing DRAFT with security-unpublish reason, clearing Featured and retaining original slug/publication/owner history. Preserve never-submitted drafts for later recovery; do not delay revocation for transfer. Reassignment itself is not an approval event, but cannot undo this separate unpublication. Explicit existing submit/approve workflow restores public status. No new suspension state or nullable owner is needed. Never-submitted properties remain owner-private; submitted properties remain administrator-visible.
 
 ### 5.4 Permanent deletion and media lifecycle
 
-Delete only an eligible DRAFT with publishedAt null and no dependent business records, under Property lock. Inquiry RESTRICT independently protects dependents. Remove attachment/amenity/count children, preserve audit event/non-PII subject reference and mark relevant assets DELETE_PENDING before deleting eligible Property; all metadata operations commit or roll back together. Cloudinary success is separate. Do not add lifetime hasInquiry tracking.
+Only the owning Agent may delete an eligible DRAFT with publishedAt null and no dependent business records, under Property lock. Inquiry RESTRICT independently protects dependents. Remove attachment/amenity/count children, preserve audit event/non-PII subject reference and mark relevant assets DELETE_PENDING before deleting eligible Property; all metadata operations commit or roll back together. Cloudinary success is separate. Do not add lifetime hasInquiry tracking.
 
 Attach locks Property then Asset and checks current ownership/scope/READY before insert. Removal/cleanup use the same order, recheck references, validate remaining cover/count and retire attachability before any network request. Once DELETE_PENDING, public ID never returns READY or gets reused. Repeated remote delete/absent reconciliation is safe; errors remain pending/recoverable. No database transaction spans Cloudinary calls; no browser-selected arbitrary publicId deletion.
 

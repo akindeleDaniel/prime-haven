@@ -3,13 +3,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { boundedBody, configuration, failure, NO_STORE } from "./auth";
 import { forwardResourceVersionRequest, forwardResourceVersionResponse } from "../resource-version";
 
-type Operation = "list" | "create" | "read" | "edit" | "duplicate" | "submit" | "status" | "adminList" | "adminRead" | "moderate" | "badges" | "owner" | "delete" | "adminDelete";
+type Operation = "list" | "create" | "read" | "edit" | "duplicate" | "submit" | "status" | "adminList" | "adminRead" | "moderate" | "badges" | "owner" | "delete";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const contentKeys = ["title", "description", "purpose", "propertyType", "priceNaira", "negotiable", "state", "city", "neighbourhood", "exactAddress", "showExactAddress", "rentPeriod", "bedrooms", "bathrooms", "toilets", "furnishing", "parkingSpaces", "floorAreaSqm", "plotSizeSqm", "titleDocumentType"];
 
-const scalarKeys = ["id", "ownerId", "reference", "version", "etag", "status", "slug", "publishedAt", "submittedAt", "archivedAt", "rejectionReason", "verified", "verifiedById", "verifiedAt", "featured", "featuredAt", "viewCount", "createdAt", "updatedAt"];
+const scalarKeys = ["id", "ownerId", "reference", "version", "etag", "status", "canPermanentlyDelete", "slug", "publishedAt", "submittedAt", "archivedAt", "rejectionReason", "verified", "verifiedById", "verifiedAt", "featured", "featuredAt", "viewCount", "createdAt", "updatedAt"];
 
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object" && !Array.isArray(value); }
 
@@ -17,7 +17,8 @@ export function project(value: unknown) {
   if (!object(value) || typeof value.id !== "string" || !uuid.test(value.id) || !(["DRAFT", "PENDING_REVIEW", "PUBLISHED", "UNDER_OFFER", "CLOSED", "ARCHIVED"] as unknown[]).includes(value.status) || !object(value.content) ||
     !Array.isArray(value.amenityIds) || !value.amenityIds.every(id => typeof id === "string" && uuid.test(id)) ||
     !Array.isArray(value.amenities) || !Array.isArray(value.missingRequirements) ||
-    !Array.isArray(value.gallery) || value.gallery.length > 15)
+    !Array.isArray(value.gallery) || value.gallery.length > 15 ||
+    (value.canPermanentlyDelete !== undefined && typeof value.canPermanentlyDelete !== "boolean"))
     return null;
   const gallery = value.gallery.map(item => object(item) &&
     ["id", "assetId", "url", "caption", "altText"].every(key => typeof item[key] === "string") &&
@@ -26,6 +27,8 @@ export function project(value: unknown) {
   if (gallery.includes(null))
     return null;
   const scalars = Object.fromEntries(scalarKeys.map(key => [key, value[key]]));
+  // A frontend deployed before its backend keeps deletion hidden during version skew.
+  scalars.canPermanentlyDelete = value.canPermanentlyDelete === true;
   if (Object.values(scalars).some(item => item !== null && !["string", "number", "boolean"].includes(typeof item)))
     return null;
   const content = Object.fromEntries(contentKeys.map(key => [key, (value.content as Record<string, unknown>)[key]]));
@@ -47,10 +50,10 @@ export async function handleProperties(request: NextRequest, operation: Operatio
   } catch {
     return failure(503, "SERVICE_UNAVAILABLE", "Server transport is not configured.");
   }
-  const remove = operation === "delete" || operation === "adminDelete";
+  const remove = operation === "delete";
   const mutate = ["create", "edit", "duplicate", "submit", "status", "moderate", "badges", "owner"].includes(operation) || remove;
   const list = operation === "list" || operation === "adminList";
-  const admin = ["adminList", "adminRead", "moderate", "badges", "owner", "adminDelete"].includes(operation);
+  const admin = ["adminList", "adminRead", "moderate", "badges", "owner"].includes(operation);
   const origin = request.headers.get("origin");
   const site = request.headers.get("sec-fetch-site");
   if ((origin && origin !== config.origin) || (site && !["same-origin", "none"].includes(site)) ||
@@ -74,7 +77,7 @@ export async function handleProperties(request: NextRequest, operation: Operatio
   const headers = new Headers({ "X-BFF-Key": config.key });
   if (token && /^[A-Za-z0-9_-]{43}$/.test(token))
     headers.set("Authorization", `Bearer ${token}`);
-  if (["edit", "submit", "status", "moderate", "badges", "owner", "delete", "adminDelete"].includes(operation))
+  if (["edit", "submit", "status", "moderate", "badges", "owner", "delete"].includes(operation))
     forwardResourceVersionRequest(request, headers);
   let body: string | undefined;
   try {

@@ -5,7 +5,7 @@ export const propertyTypes = {
 
 export type PropertyType = keyof typeof propertyTypes;
 
-export const statuses = { DRAFT: "Draft", PENDING_REVIEW: "Pending review", PUBLISHED: "Published", UNDER_OFFER: "Under offer", CLOSED: "Closed" } as const;
+export const statuses = { DRAFT: "Draft", PENDING_REVIEW: "Pending review", PUBLISHED: "Published", UNDER_OFFER: "Under offer", CLOSED: "Closed", ARCHIVED: "Archived" } as const;
 
 export type PropertyStatus = keyof typeof statuses;
 
@@ -52,6 +52,7 @@ export type PrivateProperty = {
   reference: string;
   etag: string;
   status: PropertyStatus;
+  canPermanentlyDelete: boolean;
   content: PropertyContent;
   amenityIds: string[];
   amenities: Amenity[];
@@ -108,6 +109,7 @@ export function lifecycleActions(property: PrivateProperty): LifecycleAction[] {
       { status: "CLOSED", label: closeLabel, title: `${closeLabel}?`, message: `Close ${reference}? It will leave public search.`, success: `Property closed as ${closeLabel === "Close as Let" ? "Let" : "Sold"}.` },
     ];
     case "CLOSED": return [{ status: "ARCHIVED", label: "Archive", title: "Archive closed property?", message: `Archive ${reference}? It will leave your property list while retaining its history.`, success: "Closed property archived." }];
+    case "ARCHIVED": return [{ status: "DRAFT", label: "Restore draft", title: "Restore private draft?", message: `Restore ${reference} to your drafts?`, success: "Private draft restored." }];
   }
 }
 

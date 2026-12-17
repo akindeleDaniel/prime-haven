@@ -1,6 +1,6 @@
 # Prime Haven Properties - Delivery and Requirements Traceability
 
-**Baseline:** [FRS v1.4](01_REQUIREMENTS_BASELINE_FRS_v1.2.md) / [approved scope record](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md)
+**Baseline:** [FRS v1.5](01_REQUIREMENTS_BASELINE_FRS_v1.2.md) / [approved scope record](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md)
 
 **Status:** Scope audit complete; synchronized documentation prepared for review. Entries below are planned coverage, not implementation/test evidence.
 
@@ -106,6 +106,7 @@ All rows below are product-owner approvals from the consolidated record. Enginee
 | REV-037 | 4.8 | FR-LST-007 | Same Under Offer edit review |
 | REV-038 | 4.2 | FR-LST-001 | Validated text Land title description |
 | REV-039 | 4.8, 7.2 | FR-LST-007, FR-ADM-001 | Agent-only content/image/amenity writes; administrator direct-edit denial; correction feedback and moderation actions |
+| REV-040 | 4.11, 7.1-7.2 | FR-LST-008, FR-LST-010, FR-ADM-001 | Never-submitted privacy, owner-only deletion, archived private restoration, count-only deactivation choice and recovery, audit privacy |
 
 ## 4. Evidence and task template
 

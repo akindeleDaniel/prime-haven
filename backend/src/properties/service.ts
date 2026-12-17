@@ -11,7 +11,13 @@ import { propertyEtag, generatePropertySlug } from "./identity.js";
 import { featuredLock, lockUsers } from "../admin/common.js";
 import { badgeSchema, ownerSchema } from "../admin/validation.js";
 
-export const propertyInclude = { amenities: { include: { amenity: true } }, images: { include: { asset: true }, orderBy: { position: "asc" as const } }, views: { select: { viewCount: true } } } as const;
+export const propertyInclude = {
+  amenities: { include: { amenity: true } },
+  images: { include: { asset: true }, orderBy: { position: "asc" as const } },
+  views: { select: { viewCount: true } },
+  // The staff projection needs one relation count to offer deletion without per-row queries.
+  _count: { select: { inquiries: true } },
+} as const;
 
 const include = propertyInclude;
 
@@ -22,6 +28,9 @@ type Row = Prisma.PropertyGetPayload<{
 const options = { maxWait: 15000, timeout: 15000 };
 
 const notFound = () => new ApiError(404, "NOT_FOUND", "Property not found.");
+
+const administratorVisible: Prisma.PropertyWhereInput = { OR: [{ submittedAt: { not: null } }, { publishedAt: { not: null } }] };
+const privateProperty: Prisma.PropertyWhereInput = { submittedAt: null, publishedAt: null };
 
 function contentOf(row: Row): Content {
   const values = Object.fromEntries(contentKeys.map(key => [key, row[key]]));
@@ -44,7 +53,9 @@ export function propertyProjection(row: Row) {
   const content = contentOf(row);
   return {
     id: row.id, ownerId: row.ownerId, reference: row.reference, version: row.version, etag: propertyEtag(row),
-    status: row.status, content, gallery: row.images.map(image => ({
+    status: row.status,
+    canPermanentlyDelete: row.status === "DRAFT" && !row.publishedAt && !row.slug && row._count.inquiries === 0,
+    content, gallery: row.images.map(image => ({
       id: image.id, assetId: image.assetId, url: image.asset.deliveryUrl,
       width: image.asset.width, height: image.asset.height, position: image.position, isCover: image.isCover, caption: image.caption, altText: image.altText
     })),
@@ -96,7 +107,7 @@ export class PropertyService {
     await this.agent(tx, actor, token, "ADMINISTRATOR");
     await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${id}::uuid FOR UPDATE`;
     const row = await tx.property.findUnique({ where: { id }, include });
-    if (!row)
+    if (!row || (!row.submittedAt && !row.publishedAt))
       throw notFound();
     if (row.ownerId !== initial.ownerId)
       throw new ApiError(409, "STALE_RESOURCE", "Property ownership changed; reload before continuing.");
@@ -142,7 +153,7 @@ export class PropertyService {
 
   async adminRead(actor: CurrentUser, token: string, inputId: unknown) {
     const id = parseId(inputId);
-    return this.db.$transaction(async (tx) => projection(await this.administratorProperty(tx, actor, token, id)), options);
+    return this.db.$transaction(async (tx) => ({ ...projection(await this.administratorProperty(tx, actor, token, id)), canPermanentlyDelete: false }), options);
   }
 
   async adminList(actor: CurrentUser, token: string, params: URLSearchParams) {
@@ -150,7 +161,7 @@ export class PropertyService {
     return this.db.$transaction(async (tx) => {
       await this.agent(tx, actor, token, "ADMINISTRATOR");
       const where: Prisma.PropertyWhereInput = {
-        status: query.status, ownerId: query.ownerId,
+        ...administratorVisible, status: query.status, ownerId: query.ownerId,
         ...(query.verified ? { verified: query.verified === "true" } : {}), ...(query.featured ? { featured: query.featured === "true" } : {})
       };
       const rows = await tx.property.findMany({
@@ -158,7 +169,7 @@ export class PropertyService {
         orderBy: query.sort === "submitted_asc" ? [{ submittedAt: { sort: "asc", nulls: "last" } }, { id: "asc" }] : [{ updatedAt: "desc" }, { id: "desc" }]
       });
       const total = await tx.property.count({ where });
-      return { data: rows.map(projection), pagination: { page: query.page, pageSize: query.pageSize, total, totalPages: Math.ceil(total / query.pageSize) } };
+      return { data: rows.map(row => ({ ...projection(row), canPermanentlyDelete: false })), pagination: { page: query.page, pageSize: query.pageSize, total, totalPages: Math.ceil(total / query.pageSize) } };
     }, { ...options, isolationLevel: "RepeatableRead" });
   }
 
@@ -171,13 +182,13 @@ export class PropertyService {
         previous = await this.administratorProperty(tx, actor, token, id);
       else {
         await this.agent(tx, actor, token);
-        previous = await this.owned(tx, actor.id, id);
+        previous = await this.owned(tx, actor.id, id, true);
       }
       this.precondition(previous, ifMatch);
       const from = previous.status, to = data.status;
       const allowed = admin
         ? (from === "PENDING_REVIEW" && ["PUBLISHED", "DRAFT"].includes(to)) || (["PUBLISHED", "UNDER_OFFER"].includes(from) && to === "DRAFT") || (from !== "ARCHIVED" && to === "ARCHIVED") || (from === "ARCHIVED" && to === "DRAFT")
-        : (from === "PENDING_REVIEW" && to === "DRAFT") || (from === "PUBLISHED" && to === "UNDER_OFFER") || (from === "UNDER_OFFER" && to === "PUBLISHED") || (["PUBLISHED", "UNDER_OFFER"].includes(from) && to === "CLOSED") || (["DRAFT", "CLOSED"].includes(from) && to === "ARCHIVED");
+        : (from === "PENDING_REVIEW" && to === "DRAFT") || (from === "ARCHIVED" && !previous.submittedAt && !previous.publishedAt && to === "DRAFT") || (from === "PUBLISHED" && to === "UNDER_OFFER") || (from === "UNDER_OFFER" && to === "PUBLISHED") || (["PUBLISHED", "UNDER_OFFER"].includes(from) && to === "CLOSED") || (["DRAFT", "CLOSED"].includes(from) && to === "ARCHIVED");
       if (!allowed)
         throw new ApiError(409, "INVALID_TRANSITION", "This status transition is not allowed.");
       const requiresReason = admin && to === "DRAFT" && ["PENDING_REVIEW", "PUBLISHED", "UNDER_OFFER"].includes(from);
@@ -202,7 +213,8 @@ export class PropertyService {
         }, include
       });
       await this.audit(tx, actor.id, row, admin && from === "PENDING_REVIEW" ? to === "PUBLISHED" ? "PROPERTY_APPROVED" : to === "DRAFT" ? "PROPERTY_REJECTED" : "PROPERTY_STATUS_CHANGED" : "PROPERTY_STATUS_CHANGED");
-      return !admin && to === "ARCHIVED" ? { id: row.id, status: "ARCHIVED" as const } : projection(row);
+      return !admin && to === "ARCHIVED" ? { id: row.id, status: "ARCHIVED" as const } :
+        admin ? { ...projection(row), canPermanentlyDelete: false } : projection(row);
     }, options);
   }
   /** Agent-only gallery changes for a Closed listing. */
@@ -245,7 +257,7 @@ export class PropertyService {
         }, include
       });
       await tx.auditLog.create({ data: { actorId: actor.id, propertyId: id, action: "PROPERTY_BADGES_CHANGED", subjectType: "PROPERTY", subjectReference: row.reference, summary: `Badges: Verified ${previous.verified} -> ${row.verified}; Featured ${previous.featured} -> ${row.featured}.` } });
-      return projection(row);
+      return { ...projection(row), canPermanentlyDelete: false };
     }, options);
   }
 
@@ -255,37 +267,32 @@ export class PropertyService {
       const initial = await tx.property.findUnique({ where: { id }, select: { ownerId: true } });
       if (!initial)
         throw notFound();
-      const target = await tx.user.findUnique({ where: { id: data.ownerId }, select: { role: true } });
-      if (target?.role !== "AGENT")
-        throw new ApiError(422, "OWNER_INELIGIBLE", "Select an active, activated Agent.");
       await lockUsers(tx, [actor.id, initial.ownerId, data.ownerId]);
       await this.agent(tx, actor, token, "ADMINISTRATOR");
       await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${id}::uuid FOR UPDATE`;
       const previous = await tx.property.findUnique({ where: { id }, include });
-      if (!previous)
+      if (!previous || (!previous.submittedAt && !previous.publishedAt))
         throw notFound();
       if (previous.ownerId !== initial.ownerId)
         throw new ApiError(409, "STALE_RESOURCE", "Ownership changed; reload before continuing.");
+      const target = await tx.user.findUnique({ where: { id: data.ownerId }, select: { role: true } });
+      if (target?.role !== "AGENT")
+        throw new ApiError(422, "OWNER_INELIGIBLE", "Select an active, activated Agent.");
       this.precondition(previous, ifMatch);
       const owner = await tx.user.findUnique({ where: { id: data.ownerId } });
       if (!owner || owner.role !== "AGENT" || owner.accountStatus !== "ACTIVE" || !owner.passwordActivatedAt || !owner.passwordHash)
         throw new ApiError(409, "OWNER_INELIGIBLE", "Select an active, activated Agent.");
       const row = await tx.property.update({ where: { id }, data: { ownerId: owner.id, version: { increment: 1 } }, include });
       await tx.auditLog.create({ data: { actorId: actor.id, propertyId: id, action: "PROPERTY_REASSIGNED", subjectType: "PROPERTY", subjectReference: row.reference, summary: `Property reassigned from ${previous.ownerId} to ${row.ownerId}.` } });
-      return projection(row);
+      return { ...projection(row), canPermanentlyDelete: false };
     }, options);
   }
 
-  async remove(actor: CurrentUser, token: string, inputId: unknown, ifMatch?: string, admin = true) {
+  async remove(actor: CurrentUser, token: string, inputId: unknown, ifMatch?: string) {
     const id = parseId(inputId);
     await this.db.$transaction(async (tx) => {
-      let row: Row;
-      if (admin)
-        row = await this.administratorProperty(tx, actor, token, id);
-      else {
-        await this.agent(tx, actor, token);
-        row = await this.owned(tx, actor.id, id);
-      }
+      await this.agent(tx, actor, token);
+      const row = await this.owned(tx, actor.id, id);
       this.precondition(row, ifMatch);
       if (row.status !== "DRAFT" || row.publishedAt || row.slug)
         throw new ApiError(409, "INVALID_TRANSITION", "Only never-published drafts may be permanently deleted.");
@@ -314,9 +321,14 @@ export class PropertyService {
       throw new ApiError(403, "FORBIDDEN", "This operation requires the appropriate staff role.");
   }
 
-  private async owned(tx: Prisma.TransactionClient, ownerId: string, id: string): Promise<Row> {
+  private async owned(tx: Prisma.TransactionClient, ownerId: string, id: string, allowPrivateArchive = false): Promise<Row> {
     await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${id}::uuid FOR UPDATE`;
-    const property = await tx.property.findFirst({ where: { id, ownerId, status: { not: "ARCHIVED" } }, include });
+    const property = await tx.property.findFirst({ where: {
+      id, ownerId,
+      ...(!allowPrivateArchive ? { status: { not: "ARCHIVED" as const } } : {
+        OR: [{ status: { not: "ARCHIVED" as const } }, { status: "ARCHIVED" as const, ...privateProperty }]
+      })
+    }, include });
     if (!property)
       throw notFound();
     return property;
@@ -366,7 +378,7 @@ export class PropertyService {
         row = await this.administratorProperty(tx, actor, token, id);
       else {
         await this.agent(tx, actor, token);
-        row = await this.owned(tx, actor.id, id);
+        row = await this.owned(tx, actor.id, id, true);
       }
       const owner = await tx.user.findUniqueOrThrow({ where: { id: row.ownerId }, select: { name: true, phone: true, photoUrl: true, biography: true } });
       return {
@@ -391,7 +403,7 @@ export class PropertyService {
 
   async read(actor: CurrentUser, token: string, inputId: unknown) {
     const id = parseId(inputId);
-    return this.db.$transaction(async (tx) => { await this.agent(tx, actor, token); return projection(await this.owned(tx, actor.id, id)); }, options);
+    return this.db.$transaction(async (tx) => { await this.agent(tx, actor, token); return projection(await this.owned(tx, actor.id, id, true)); }, options);
   }
 
   async list(actor: CurrentUser, token: string, params: URLSearchParams) {
@@ -400,6 +412,7 @@ export class PropertyService {
       await this.agent(tx, actor, token);
       const where: Prisma.PropertyWhereInput = {
         ownerId: actor.id, status: query.status ?? { not: "ARCHIVED" },
+        ...(query.status === "ARCHIVED" ? privateProperty : {}),
         ...(query.rejectedOnly === "true" ? { rejectionReason: { not: null } } : {})
       };
       const rows = await tx.property.findMany({

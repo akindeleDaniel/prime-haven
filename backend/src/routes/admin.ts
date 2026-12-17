@@ -24,6 +24,13 @@ export function administrationRouter(auth: AuthService, service: AdministrationS
     setResourceVersion(res, data.etag);
     res.json({ data });
   });
+  router.patch("/admin/agents/:id/private-drafts/reassign", async (req, res) => {
+    if (query(req.originalUrl).size)
+      throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported.");
+    const data = await service.recoverPrivateDrafts(currentUser(req), bearer(req)!, req.params.id, req.body, resourceVersionFromRequest(req));
+    setResourceVersion(res, data.etag);
+    res.json({ data });
+  });
   router.use("/admin/settings", (req, _res, next) => {
     if (query(req.originalUrl).size)
       throw new ApiError(400, "INVALID_REQUEST", "Query parameters are not supported."); next();

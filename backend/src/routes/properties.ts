@@ -94,12 +94,11 @@ export function propertyRouter(auth: AuthService, service: PropertyService): Rou
     setResourceVersion(res, data.etag);
     res.json({ data });
   });
-  for (const scope of ["admin", "agent"])
-    router.delete("/" + scope + "/properties/:id", async (req, res) => {
+  router.delete("/agent/properties/:id", async (req, res) => {
       if ((req.get("Content-Length") ?? "0") !== "0" || req.get("Transfer-Encoding"))
         throw new ApiError(400, "INVALID_REQUEST", "Deletion does not accept a request body.");
-      await service.remove(currentUser(req), bearer(req)!, req.params.id, resourceVersionFromRequest(req), scope === "admin");
+      await service.remove(currentUser(req), bearer(req)!, req.params.id, resourceVersionFromRequest(req));
       res.status(204).end();
-    });
+  });
   return router;
 }

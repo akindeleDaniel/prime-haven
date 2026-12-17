@@ -44,6 +44,7 @@ async function account(role: "AGENT" | "ADMINISTRATOR", active = true) {
 const request = (path: string, actor?: typeof admin, options: RequestInit = {}) => fetch(api + path, { ...options, headers: { "X-BFF-Key": key, Origin: origin, "X-Prime-Haven-CSRF": "1", "Content-Type": "application/json", ...(actor ? { Authorization: `Bearer ${actor.token}` } : {}), ...options.headers } });
 async function listing(owner = agent, published = false) {
   const row = await db.property.create({ data: { ownerId: owner.user.id, title: "Fictional administration test property", description: "This fictional property exists only for automated local backend testing.", purpose: "FOR_SALE", propertyType: "HOUSE", priceNaira: 1000000n, state: "Lagos", city: "Ikeja", neighbourhood: "Fictional district", exactAddress: "Private fictional address", bedrooms: 2, bathrooms: 2, toilets: 2, furnishing: "UNFURNISHED", parkingSpaces: 1,
+    submittedAt: new Date(),
     ...(published ? { status: "PUBLISHED", slug: `fictional-${randomUUID()}`, publishedAt: new Date() } : {}) } });
   for (let i = 0; i < 3; i++) {
     const asset = await db.cloudinaryAsset.create({ data: { propertyId: row.id, uploadedById: owner.user.id, cloudinaryPublicId: `mock/${randomUUID()}`, lifecycle: "READY", declaredMimeType: "image/jpeg", declaredByteSize: 100, authorizedUntil: new Date(Date.now() + 300000), contentHash: "a".repeat(64), verifiedAt: new Date(), mimeType: "image/jpeg", format: "jpg", byteSize: 100, width: 800, height: 600, deliveryUrl: "https://res.cloudinary.com/mock/image/upload/fictional.jpg" } });
@@ -291,8 +292,11 @@ test("reassignment transfers existing inquiry access and failed notification del
 
 test("normal deactivation includes Archived assignments; emergency revokes sessions, unpublishes and never auto-restores", async () => {
   const owner = await account("AGENT"), property = await listing(owner, true);
-  const selected = await db.property.findFirstOrThrow({ where: { featured: true } });
-  const current = await properties.adminRead(...args(admin), selected.id); await properties.badges(...args(admin), current.id, { featured: false }, current.etag);
+  const selected = await db.property.findFirst({ where: { featured: true } });
+  if (selected) {
+    const current = await properties.adminRead(...args(admin), selected.id);
+    await properties.badges(...args(admin), current.id, { featured: false }, current.etag);
+  }
   const featured = await properties.badges(...args(admin), property.id, { verified: true, featured: true }, property.etag);
   const agentAccount = await service.agent(...args(admin), owner.user.id);
   await assert.rejects(service.accountStatus(...args(admin), owner.user.id, { accountStatus: "DEACTIVATED", mode: "NORMAL" }, agentAccount.etag), denied(409));
@@ -316,13 +320,18 @@ test("reassignment and ordinary deactivation serialize without leaving propertie
 
 test("permanent deletion rejects history/dependents and preserves audit references and recoverable asset cleanup", async () => {
   const property = await listing(), assets = property.gallery.map(image => image.assetId);
-  await assert.rejects(properties.remove(...args(other), property.id, property.etag, false), denied(404));
-  const results = await Promise.allSettled([properties.remove(...args(admin), property.id, property.etag), properties.remove(...args(admin2), property.id, property.etag)]); assert.equal(results.filter(row => row.status === "fulfilled").length, 1);
+  assert.equal(property.canPermanentlyDelete, false);
+  assert.equal((await properties.read(...args(agent), property.id)).canPermanentlyDelete, true);
+  const listed = await properties.list(...args(agent), new URLSearchParams("status=DRAFT"));
+  assert.equal(listed.data.find(item => item.id === property.id)?.canPermanentlyDelete, true);
+  await assert.rejects(properties.remove(...args(other), property.id, property.etag), denied(404));
+  await assert.rejects(properties.remove(...args(admin), property.id, property.etag), denied(403));
+  const results = await Promise.allSettled([properties.remove(...args(agent), property.id, property.etag), properties.remove(...args(agent), property.id, property.etag)]); assert.equal(results.filter(row => row.status === "fulfilled").length, 1);
   assert.equal(await db.property.findUnique({ where: { id: property.id } }), null);
   const pending = await db.cloudinaryAsset.findMany({ where: { id: { in: assets } } }); assert(pending.every(row => row.propertyId === null && row.lifecycle === "DELETE_PENDING" && row.deleteAfter));
   const event = await db.auditLog.findFirstOrThrow({ where: { action: "PROPERTY_DELETED", subjectReference: property.reference } }); assert.equal(event.propertyId, null);
-  const history = await listing(agent, true); await db.property.update({ where: { id: history.id }, data: { status: "DRAFT" } }); const read = await properties.adminRead(...args(admin), history.id); await assert.rejects(properties.remove(...args(admin), read.id, read.etag), denied(409));
-  const dependent = await listing(); await db.inquiry.create({ data: { propertyId: dependent.id, inquiryType: "GENERAL", consentAcceptedAt: new Date() } }); await assert.rejects(properties.remove(...args(admin), dependent.id, dependent.etag), denied(409));
+  const history = await listing(agent, true); await db.property.update({ where: { id: history.id }, data: { status: "DRAFT" } }); const read = await properties.read(...args(agent), history.id); assert.equal(read.canPermanentlyDelete, false); await assert.rejects(properties.remove(...args(agent), read.id, read.etag), denied(409));
+  const dependent = await listing(); await db.inquiry.create({ data: { propertyId: dependent.id, inquiryType: "GENERAL", consentAcceptedAt: new Date() } }); const current = await properties.read(...args(agent), dependent.id); assert.equal(current.canPermanentlyDelete, false); await assert.rejects(properties.remove(...args(agent), dependent.id, dependent.etag), denied(409));
 });
 
 test("audit browsing filters immutable safe records with stable bounded pagination", async () => {
@@ -355,7 +364,7 @@ test("only the Closed owner may change the gallery; failed cleanup remains retry
   const closed = await properties.read(...args(agent), property.id);
   await assert.rejects(images.gallery(...args(agent), property.id, { gallery: gallery.slice(0, 2) }, closed.etag), denied(422));
   const saved = await images.gallery(...args(agent), property.id, { gallery }, closed.etag); assert.equal(saved.gallery.length, 3);
-  const draft = await listing(); await properties.remove(...args(admin), draft.id, draft.etag);
+  const draft = await listing(); await properties.remove(...args(agent), draft.id, draft.etag);
   const result = await images.cleanup(100); assert(result.failed >= 3);
   const assets = await db.cloudinaryAsset.findMany({ where: { id: { in: draft.gallery.map(image => image.assetId) } } });
   assert(assets.every(row => row.lifecycle === "DELETE_PENDING" && row.lastErrorCode === "CLOUDINARY_DELETE_FAILED" && row.deleteAfter! > new Date()));
@@ -363,9 +372,100 @@ test("only the Closed owner may change the gallery; failed cleanup remains retry
 
 test("HTTP deletion accepts no body, rejects supplied JSON and enforces preconditions", async () => {
   const property = await listing();
-  assert.equal((await request(`/admin/properties/${property.id}`, admin, { method: "DELETE", body: "{}", headers: { "If-Match": property.etag } })).status, 400);
-  assert.equal((await request(`/admin/properties/${property.id}`, admin, { method: "DELETE" })).status, 428);
-  assert.equal((await request(`/admin/properties/${property.id}`, admin, { method: "DELETE", headers: { "If-Match": property.etag } })).status, 204);
+  assert.equal((await request(`/admin/properties/${property.id}`, admin, { method: "DELETE", body: "{}", headers: { "If-Match": property.etag } })).status, 404);
+  assert.equal((await request(`/agent/properties/${property.id}`, agent, { method: "DELETE", body: "{}", headers: { "If-Match": property.etag } })).status, 400);
+  assert.equal((await request(`/agent/properties/${property.id}`, agent, { method: "DELETE" })).status, 428);
+  assert.equal((await request(`/agent/properties/${property.id}`, agent, { method: "DELETE", headers: { "If-Match": property.etag } })).status, 204);
+});
+
+test("never-submitted properties stay private, including archived drafts; owner can restore and delete", async () => {
+  const row = await db.property.create({ data: { ownerId: agent.user.id, title: "Private draft test" } });
+  const owned = await properties.read(...args(agent), row.id);
+  assert.equal(owned.canPermanentlyDelete, true);
+  assert.equal((await properties.adminList(...args(admin), new URLSearchParams())).data.some(item => item.id === row.id), false);
+  await assert.rejects(properties.adminRead(...args(admin), row.id), denied(404));
+  await assert.rejects(properties.preview(...args(admin), row.id), denied(404));
+  await assert.rejects(properties.changeStatus(...args(admin), row.id, { status: "ARCHIVED" }, owned.etag, true), denied(404));
+  await assert.rejects(properties.reassign(...args(admin), row.id, { ownerId: other.user.id }, owned.etag), denied(404));
+  await assert.rejects(properties.reassign(...args(admin), row.id, { ownerId: randomUUID() }, owned.etag), denied(404));
+  const archived = await properties.changeStatus(...args(agent), row.id, { status: "ARCHIVED" }, owned.etag);
+  assert.equal((await properties.list(...args(agent), new URLSearchParams("status=ARCHIVED"))).data.some(item => item.id === row.id), true);
+  const archivedRead = await properties.read(...args(agent), row.id);
+  assert.equal(archivedRead.status, "ARCHIVED");
+  await properties.changeStatus(...args(agent), row.id, { status: "DRAFT" }, archivedRead.etag);
+  const restored = await properties.read(...args(agent), row.id);
+  await properties.remove(...args(agent), row.id, restored.etag);
+  assert.equal(await db.property.findUnique({ where: { id: row.id } }), null);
+  assert.equal(archived.status, "ARCHIVED");
+});
+
+test("private drafts can be preserved on deactivation and recovered by count only", async () => {
+  const source = await account("AGENT");
+  const row = await db.property.create({ data: { ownerId: source.user.id, title: "Secret title for privacy assertion" } });
+  const detail = await service.agent(...args(admin), source.user.id);
+  assert.equal(detail.privateDrafts.count, 1);
+  assert(!JSON.stringify(detail).includes(row.title!));
+  await assert.rejects(service.accountStatus(...args(admin), source.user.id, { accountStatus: "DEACTIVATED", mode: "NORMAL" }, detail.etag), denied(409));
+  const inactive = await service.accountStatus(...args(admin), source.user.id, {
+    accountStatus: "DEACTIVATED", mode: "NORMAL", privateDraftDisposition: "PRESERVE", privateDraftsEtag: detail.privateDrafts.etag,
+  }, detail.etag);
+  assert.equal(inactive.accountStatus, "DEACTIVATED");
+  await assert.rejects(auth.authenticate(source.token), denied(401));
+  const preserved = await service.agent(...args(admin), source.user.id);
+  assert.equal(preserved.privateDrafts.count, 1);
+  await assert.rejects(service.recoverPrivateDrafts(...args(admin), source.user.id, { targetAgentId: other.user.id, privateDraftsEtag: '"' + "0".repeat(64) + '"' }, preserved.etag), denied(412));
+  await assert.rejects(service.recoverPrivateDrafts(...args(agent), source.user.id, { targetAgentId: other.user.id, privateDraftsEtag: preserved.privateDrafts.etag }, preserved.etag), denied(403));
+  const recovered = await service.recoverPrivateDrafts(...args(admin), source.user.id, { targetAgentId: other.user.id, privateDraftsEtag: preserved.privateDrafts.etag }, preserved.etag);
+  assert.equal(recovered.privateDrafts.count, 0);
+  assert.equal((await db.property.findUniqueOrThrow({ where: { id: row.id } })).ownerId, other.user.id);
+  assert.equal((await properties.read(...args(other), row.id)).content.title, row.title);
+  await assert.rejects(properties.adminRead(...args(admin), row.id), denied(404));
+  const audit = await db.auditLog.findFirstOrThrow({ where: { propertyId: row.id, action: "PROPERTY_REASSIGNED" } });
+  assert(!JSON.stringify(audit).includes(row.title!));
+});
+
+test("normal deactivation transfers private drafts atomically; emergency revokes before recovery", async () => {
+  const source = await account("AGENT");
+  const draft = await db.property.create({ data: { ownerId: source.user.id, title: "Private transfer test" } });
+  const detail = await service.agent(...args(admin), source.user.id);
+  await assert.rejects(service.accountStatus(...args(admin), source.user.id, {
+    accountStatus: "DEACTIVATED", mode: "NORMAL", privateDraftDisposition: "REASSIGN",
+    privateDraftTargetAgentId: other.user.id, privateDraftsEtag: '"' + "0".repeat(64) + '"',
+  }, detail.etag), denied(412));
+  assert.equal((await db.property.findUniqueOrThrow({ where: { id: draft.id } })).ownerId, source.user.id);
+  await service.accountStatus(...args(admin), source.user.id, {
+    accountStatus: "DEACTIVATED", mode: "NORMAL", privateDraftDisposition: "REASSIGN",
+    privateDraftTargetAgentId: other.user.id, privateDraftsEtag: detail.privateDrafts.etag,
+  }, detail.etag);
+  assert.equal((await db.property.findUniqueOrThrow({ where: { id: draft.id } })).ownerId, other.user.id);
+  const emergencyOwner = await account("AGENT");
+  const preserved = await db.property.create({ data: { ownerId: emergencyOwner.user.id, title: "Emergency private test" } });
+  const emergencyDetail = await service.agent(...args(admin), emergencyOwner.user.id);
+  await service.accountStatus(...args(admin), emergencyOwner.user.id, {
+    accountStatus: "DEACTIVATED", mode: "EMERGENCY", reason: "Fictional security test",
+  }, emergencyDetail.etag);
+  assert.equal((await db.property.findUniqueOrThrow({ where: { id: preserved.id } })).ownerId, emergencyOwner.user.id);
+  await assert.rejects(auth.authenticate(emergencyOwner.token), denied(401));
+});
+
+test("concurrent count-only recovery transfers private drafts once", async () => {
+  const source = await account("AGENT");
+  const draft = await db.property.create({ data: { ownerId: source.user.id, title: "Concurrency private test" } });
+  const initial = await service.agent(...args(admin), source.user.id);
+  await service.accountStatus(...args(admin), source.user.id, {
+    accountStatus: "DEACTIVATED", mode: "NORMAL", privateDraftDisposition: "PRESERVE",
+    privateDraftsEtag: initial.privateDrafts.etag,
+  }, initial.etag);
+  const snapshot = await service.agent(...args(admin), source.user.id);
+  const attempts = await Promise.allSettled([
+    service.recoverPrivateDrafts(...args(admin), source.user.id, { targetAgentId: other.user.id, privateDraftsEtag: snapshot.privateDrafts.etag }, snapshot.etag),
+    service.recoverPrivateDrafts(...args(admin2), source.user.id, { targetAgentId: agent.user.id, privateDraftsEtag: snapshot.privateDrafts.etag }, snapshot.etag),
+  ]);
+  assert.equal(attempts.filter(item => item.status === "fulfilled").length, 1);
+  assert(attempts.some(item => item.status === "rejected" && denied(412)(item.reason)));
+  const current = await db.property.findUniqueOrThrow({ where: { id: draft.id } });
+  assert([other.user.id, agent.user.id].includes(current.ownerId));
+  assert.equal(await db.auditLog.count({ where: { propertyId: draft.id, action: "PROPERTY_REASSIGNED" } }), 1);
 });
 
 

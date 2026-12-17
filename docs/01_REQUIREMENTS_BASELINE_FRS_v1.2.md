@@ -2,7 +2,7 @@
 
 **Document type:** Functional and non-functional requirements specification
 
-**Requirements version:** FRS v1.4
+**Requirements version:** FRS v1.5
 
 **Status:** Current owner-approved requirements; implementation and acceptance evidence tracked separately
 
@@ -10,13 +10,13 @@
 
 ## Source and version control
 
-This FRS v1.4 retains unchanged v1.2 requirements and applies all REV-001 through REV-039 in [the approved scope record](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md). That record is the explicit approval evidence for these changes. The original source PDF remains unchanged. Git preserves previous tracked versions; the version and changelog in this existing file identify the current baseline. The filename is retained for stable references. Historical statements are not active requirements or proof of earlier approval.
+This FRS v1.5 retains unchanged v1.2 requirements and applies all REV-001 through REV-040 in [the approved scope record](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md). That record is the explicit approval evidence for these changes. The original source PDF remains unchanged. Git preserves previous tracked versions; the version and changelog in this existing file identify the current baseline. The filename is retained for stable references. Historical statements are not active requirements or proof of earlier approval.
 
-**Interpretation rule:** v1.4 is the active consolidated FRS. The approved scope record supersedes older conflicting requirements; do not infer new approvals from technical proposals. Preserve unchanged requirements. Architecture and ordinary implementation choices belong in DOC-02 and the detailed designs. The 10 December 2026 hosting/upload/maintenance decisions are recorded in DOC-02 and the approved scope record; Task 01 authorizes only serverless foundation and database configuration.
+**Interpretation rule:** v1.5 is the active consolidated FRS. The approved scope record supersedes older conflicting requirements; do not infer new approvals from technical proposals. Preserve unchanged requirements. Architecture and ordinary implementation choices belong in DOC-02 and the detailed designs. The 10 December 2026 hosting/upload/maintenance decisions are recorded in DOC-02 and the approved scope record; Task 01 authorizes only serverless foundation and database configuration.
 
 ---
 
-# Prime Haven Properties — Functional and Non-Functional Requirements (FRS v1.4)
+# Prime Haven Properties — Functional and Non-Functional Requirements (FRS v1.5)
 
 
 ## 1. Purpose and concept notice
@@ -128,7 +128,7 @@ Only administrators set Verified or Featured. Verified represents simulated addi
 Select zero to six eligible public listings globally as Featured. Administrators configure how many selected properties appear on the homepage, from zero to six; show the first eligible selections in stable publication-date and ID order, up to that count. Hide the section when the configured count is zero or no eligible selections remain. Unfeature a listing before selecting a seventh. Clear Featured when returning to review and whenever a listing becomes ineligible; enforce the cap under concurrent administration. Featuring and unfeaturing do not change verification, publication status or listing content.
 
 ### 4.11 Deletion and archiving
-Only a Draft that has never been published and has no dependent business records (including inquiries) qualifies for permanent deletion by its owner or an administrator. All others use archival. Images and audit records alone must not prevent eligible deletion: remove attachment metadata, schedule recoverable external cleanup and preserve relevant non-identifying audit references. Do not add lifetime inquiry tracking solely to decide deletion eligibility.
+Only a Draft that has never been published and has no dependent business records (including inquiries) qualifies for permanent deletion by its owning Agent. Returning a published property to Draft does not restore eligibility. All others use archival. Owners may view and restore their never-submitted archived drafts. Images and audit records alone must not prevent eligible deletion: remove attachment metadata, schedule recoverable external cleanup and preserve relevant non-identifying audit references. Do not add lifetime inquiry tracking solely to decide deletion eligibility.
 
 ## 5. Public Website
 
@@ -215,12 +215,12 @@ Name, WhatsApp-capable phone, photo and short biography displayed on listing age
 ### 7.1 Agent management
 Securely initialize the first administrator. Administrators create/invite agents (name/email/phone), resend invitations and deactivate/reactivate accounts. Password reset is ordinary self-service; no administrator-triggered reset feature or routine permanent account deletion. Always retain at least one active, activated administrator, including under concurrent changes.
 
-Before normal deactivation, reassign the agent's properties to another active, activated agent. Deactivation blocks sign-in and immediately revokes all sessions. For urgent security needs, deactivate immediately even without a replacement; unpublish unmanaged public listings and reassign later. Preserve ownership/history until reassignment, keep private records available to administrators and audit the action.
+Before normal deactivation, reassign properties ever submitted or published to another active, activated agent. Show the count of never-submitted private properties and require a choice to preserve them for reactivation or reassign them to another active, activated agent. Reassigned drafts remain private to their new owner; audit the transfer without exposing contents. Deactivation blocks sign-in and immediately revokes all sessions. For urgent security needs, deactivate immediately even without a replacement; unpublish unmanaged public listings, preserve private drafts and allow later count-only recovery reassignment. Emergency revocation takes priority over reassignment. Never delete private drafts automatically.
 
 Reassignment alone preserves listing status and does not require another publication approval. It transfers existing inquiry responsibility and future notifications. Emergency unpublication is a separate action and must not be silently reversed by reactivation or reassignment; use the existing explicit publication workflow.
 
 ### 7.2 Moderation queue
-Pending Review listings appear oldest by latest submission time first. Administrator can approve, reject with required reason, unpublish with required reason, verify, feature, archive, restore and reassign listings according to status. Public-listing edits submitted by agents follow 4.8: the current stored listing is reviewed while unavailable.
+Pending Review listings appear oldest by latest submission time first. Administrator visibility begins on first submission and persists after withdrawal, rejection, archival and return to Draft. Never-submitted drafts, including archived private drafts, are outside ordinary administrator inventory, direct access, moderation, archival, reassignment and deletion. Administrators may see counts and minimal non-identifying audit metadata for controlled recovery. Within their scope, administrators can approve, reject with required reason, unpublish with required reason, verify, feature, archive, restore and reassign listings according to status. Public-listing edits submitted by agents follow 4.8: the current stored listing is reviewed while unavailable.
 
 **Version 1 moderation policy:** every new listing is manually reviewed by an administrator. Review covers completeness, platform policy, image suitability and suspicious/inconsistent information. The agent remains responsible for supplied property details and asking price. Approval is not a professional valuation. A future production direction may use automated validation and risk-based human review; it is not in Version 1.
 
@@ -330,11 +330,11 @@ These are planned acceptance checks, not verification evidence.
 7. Published/Under Offer edit forms and invalid submissions leave public content unchanged. Valid agent submissions atomically save content/gallery/amenities, enter review, clear Featured, invalidate material-change Verified, set submittedAt and audit; preserve original publication date/slug. Rejection does not restore old content. Administrators do not directly edit content; corrections use rejection or unpublication feedback.
 8. Inquiry and visitor success response survive email outage; all required recipients have persisted status; admin manual retry is authorized, concurrency-safe and uses current owner. Interrupted sends are visible/recoverable; no exactly-once claim.
 9. Five failed sign-ins lock for 15 minutes; expired/revoked sessions and consumed invitation/reset links cannot be reused, including concurrently.
-10. Normal deactivation requires reassignment; urgent deactivation revokes sessions and hides unmanaged public listings without waiting. Reassignment does not itself trigger approval; emergency unpublication requires explicit restoration through existing workflow.
+10. Normal deactivation requires reassignment of submitted properties and an explicit preserve or transfer choice for counted private drafts. Urgent deactivation revokes sessions and hides unmanaged public listings without waiting, preserving private drafts for later count-only recovery. Reassignment does not itself trigger approval; emergency unpublication requires explicit restoration through existing workflow.
 11. WhatsApp/share actions contain the title and URL; social previews show appropriate description/cover without private information.
 12. Meet Section 10 performance/accessibility/SEO targets using documented device/network/dataset/method; record cold/warm provider behaviour separately.
 13. Close inquiries from any status; reopen to Contacted; Viewing Scheduled only after agreement; private notes remain authorized; no unread mechanism.
-14. Concurrent feature selection cannot exceed six eligible selections; zero hides the section. Draft deletion rejects previously published/dependent-business records, preserves audit references and schedules image cleanup.
+14. Concurrent feature selection cannot exceed six eligible selections; zero hides the section. Only an owning Agent can delete an eligible never-published Draft. Deletion rejects previously published/dependent-business records, preserves audit references and schedules image cleanup. Never-submitted drafts are excluded from administrator inventory and direct access, including after archival; owners can restore them.
 15. Duplicate produces a fresh Draft/reference without images, history, approval, badges or views. Approximate views use browser repeat prevention and atomic server increments without visitor markers.
 16. Signed uploads reject corrupt/unsupported/oversized content, including 5,000,001 bytes; verify ownership, gallery limits and attachment/cleanup races. Orphan and remote-deletion failures recover safely.
 17. Automatic 24-month anonymisation and verified deletion remove identifying contact/text/note/delivery data, cancel pending sends and preserve permitted non-identifying history; restored backups do not reactivate removed data or notifications.
@@ -350,5 +350,6 @@ These are planned acceptance checks, not verification evidence.
 | v1.2 | Previous consolidated baseline: retains the approved requirements clarifications recorded in v1.1 and records the approved hosting change: Vercel replaces Cloudflare Workers as the Next.js frontend host; vinext is removed from the deployment direction. Backend, database, ORM, image, email and session decisions remain unchanged. The original v1.0 PDF remains unmodified. |
 | v1.3 | 26 November 2026: applies owner-approved REV-001 through REV-038 and confirmed upload allowlist. Simplifies editing/drafts, accounts, notifications, settings, views and audit; resolves reassignment/emergency deactivation, privacy, deletion, field/image rules and scope exclusions. Retains unchanged requirements and approved stack/BFF; see the consolidated scope record and DOC-03 coverage matrix. |
 | v1.4 | 3 December 2026: applies REV-039, removing administrator direct property content, image and amenity editing at every stage; retains moderation, publication, badges, reassignment and audit controls. |
+| v1.5 | 16 December 2026: applies REV-040, owner-private never-submitted drafts, owner-only permanent deletion, owner restoration of private archived drafts and count-only preservation/reassignment during or after deactivation. |
 
 **10 December 2026 architecture addendum to v1.4:** Separate Vercel Hobby frontend/Express projects and Neon Free supersede Render hosting; signed browser-to-Cloudinary image transfer preserves the 5,000,000-byte and verification requirements; maintenance is scheduled daily; hosting spend is strictly zero. No other functional requirement is changed.

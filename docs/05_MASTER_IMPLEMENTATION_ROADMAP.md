@@ -1,6 +1,6 @@
 # Prime Haven Properties - Master Implementation Roadmap
 
-**Baseline:** [FRS v1.4](01_REQUIREMENTS_BASELINE_FRS_v1.2.md) and [39 approved REV decisions](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md)
+**Baseline:** [FRS v1.5](01_REQUIREMENTS_BASELINE_FRS_v1.2.md) and [40 approved REV decisions](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md)
 
 **Updated:** 11 December 2026
 
@@ -16,7 +16,7 @@
 
 **6 December 2026 — transactional email provider replacement, awaiting review:** The owner directed a single-provider switch to Resend. The server-only SDK now handles invitations, resets and inquiry notifications through shared branded HTML/plain-text templates; disabled delivery remains the default. Existing persisted inquiry states, guarded retry, token hashing and session revocation remain in force. Password recovery request and completion screens now use existing BFF routes. Development-sender testing and any live delivery remain unapproved and unperformed. Earlier provider notes below describe historical implementation, not current configuration.
 
-The scope audit and earlier implementation slices below are historical evidence. The current owner direction REV-039 removes administrator property-content editing while retaining moderation, badges, reassignment and archive/restore. The new portal controls and Express/BFF restrictions are implemented locally and await owner review. Deployment and owner acceptance remain separate.
+The scope audit and earlier implementation slices below are historical evidence. REV-039 retains agent-only property-content editing. REV-040 narrows administrator visibility to properties ever submitted or published, restricts permanent deletion to the owner and provides count-only private draft preservation/recovery. Task 07I.4A changes are implemented locally and await owner review. Deployment and owner acceptance remain separate.
 
 | Work | Observed evidence | Status / limits |
 |---|---|---|

@@ -10,13 +10,29 @@ export const nonEmptyPatch = (value: object) => Object.keys(value).length > 0;
 
 const text = (min: number, max: number) => z.string().trim().min(min).max(max).refine(value => !/[\u0000-\u001f\u007f]/.test(value));
 
-export const accountSchema = z.strictObject({ accountStatus: z.enum(["ACTIVE", "DEACTIVATED"]), mode: z.enum(["NORMAL", "EMERGENCY"]).optional(), reason: text(1, 1000).optional() }).superRefine((data, ctx) => {
+export const accountSchema = z.strictObject({
+  accountStatus: z.enum(["ACTIVE", "DEACTIVATED"]),
+  mode: z.enum(["NORMAL", "EMERGENCY"]).optional(),
+  reason: text(1, 1000).optional(),
+  privateDraftDisposition: z.enum(["PRESERVE", "REASSIGN"]).optional(),
+  privateDraftsEtag: z.string().regex(/^"[0-9a-f]{64}"$/).optional(),
+  privateDraftTargetAgentId: z.string().uuid().optional(),
+}).superRefine((data, ctx) => {
   if (data.accountStatus === "DEACTIVATED" && !data.mode)
     ctx.addIssue({ code: "custom", path: ["mode"], message: "Select normal or emergency deactivation." });
   if (data.accountStatus === "DEACTIVATED" && data.mode === "EMERGENCY" && !data.reason)
     ctx.addIssue({ code: "custom", path: ["reason"], message: "Emergency reason is required." });
-  if (data.accountStatus === "ACTIVE" && (data.mode || data.reason))
+  if (data.accountStatus === "ACTIVE" && (data.mode || data.reason || data.privateDraftDisposition || data.privateDraftsEtag || data.privateDraftTargetAgentId))
     ctx.addIssue({ code: "custom", path: ["mode"], message: "Reactivation does not accept deactivation fields." });
+  if (data.privateDraftDisposition === "REASSIGN" && !data.privateDraftTargetAgentId)
+    ctx.addIssue({ code: "custom", path: ["privateDraftTargetAgentId"], message: "Select an active recipient agent." });
+  if (data.privateDraftDisposition !== "REASSIGN" && data.privateDraftTargetAgentId)
+    ctx.addIssue({ code: "custom", path: ["privateDraftTargetAgentId"], message: "A recipient applies only to reassignment." });
+});
+
+export const privateDraftRecovery = z.strictObject({
+  targetAgentId: z.string().uuid(),
+  privateDraftsEtag: z.string().regex(/^"[0-9a-f]{64}"$/),
 });
 
 export const ownerSchema = z.strictObject({ ownerId: z.string().uuid() });

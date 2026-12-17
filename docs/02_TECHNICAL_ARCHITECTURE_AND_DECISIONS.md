@@ -6,7 +6,7 @@
 
 **Project:** Fictional Nigerian real-estate listings platform
 
-**Requirements baseline:** [FRS v1.4](01_REQUIREMENTS_BASELINE_FRS_v1.2.md); [REV-001 through REV-039](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md)
+**Requirements baseline:** [FRS v1.5](01_REQUIREMENTS_BASELINE_FRS_v1.2.md); [REV-001 through REV-040](PRIME_HAVEN_APPROVED_SCOPE_DECISIONS.md)
 
 The original FRS v1.0 PDF is historical and unchanged. The architecture below records the approved direction; it does not imply that deployment, provider plans or detailed security configuration have already been validated.
 
@@ -260,7 +260,7 @@ Engineers choose routine safe details within approved architecture and report th
 | DEC-023 | Admin review standard | Check completeness, policy, image suitability and suspicious/inconsistent information; not professional valuation | Approved clarification | Distinguishes platform moderation from valuation. |
 | DEC-024 | Forms/drafts | Manual incomplete new Drafts; complete submission with type-specific validation and required exact address; no autosave | Updated by REV-002, REV-010, REV-011, REV-028, REV-038 | Land title-document type is validated text; public-edit content cannot be saved as incomplete replacement. |
 | DEC-025 | Backup policy | Independent weekly exports for demo and before major migrations; production should have stronger automated backup/PITR | Approved direction | Provider restore window alone is insufficient. |
-| DEC-026 | Baseline/history | Current FRS v1.4 inside the existing FRS file; preserve original PDF and Git history | Updated by REV-001 through REV-039 | Record supersession and version changes in existing documents; use Git for prior tracked versions. Prior text is not new approval evidence. |
+| DEC-026 | Baseline/history | Current FRS v1.5 inside the existing FRS file; preserve original PDF and Git history | Updated by REV-001 through REV-040 | Record supersession and version changes in existing documents; use Git for prior tracked versions. Prior text is not new approval evidence. |
 | DEC-027 | Frontend/backend communication | Next.js server-mediated application APIs (BFF) | Approved; narrow upload exception 10 December 2026 | Browser application API requests use same-origin Next.js route handlers and server-only HTTPS Express. Signed image bytes transfer directly to Cloudinary; Express authorizes and verifies assets. |
 
 ### DEC-027 — Approved conditions and implications

@@ -6,7 +6,7 @@ import { forwardResourceVersionRequest, forwardResourceVersionResponse } from ".
 
 type Resource = "agents" | "settings" | "amenities" | "audit-logs";
 
-export async function handleAdmin(request: NextRequest, resource: Resource, id?: string, accountStatus = false, deletionPreview = false) {
+export async function handleAdmin(request: NextRequest, resource: Resource, id?: string, accountStatus = false, deletionPreview = false, privateDraftRecovery = false) {
   let config: ReturnType<typeof configuration>;
   try {
     config = configuration();
@@ -44,7 +44,7 @@ export async function handleAdmin(request: NextRequest, resource: Resource, id?:
       return failure(error instanceof RangeError ? 413 : 400, error instanceof RangeError ? "PAYLOAD_TOO_LARGE" : "INVALID_REQUEST", "Invalid request body.");
     }
   }
-  const path = `/api/v1/admin/${resource}${id ? `/${id}` : ""}${accountStatus ? "/account-status" : ""}${deletionPreview ? "/deletion-preview" : ""}${list ? request.nextUrl.search : ""}`;
+  const path = `/api/v1/admin/${resource}${id ? `/${id}` : ""}${accountStatus ? "/account-status" : ""}${deletionPreview ? "/deletion-preview" : ""}${privateDraftRecovery ? "/private-drafts/reassign" : ""}${list ? request.nextUrl.search : ""}`;
   let upstream: Response;
   try {
     upstream = await fetch(config.api + path, { method: request.method, headers, body, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000) });

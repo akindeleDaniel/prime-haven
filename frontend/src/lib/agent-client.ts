@@ -9,8 +9,8 @@ export class AgentRequestError extends Error {
 }
 
 export async function agentRequest<T>(path: string, options?: {
-  method: "POST" | "PATCH" | "PUT";
-  body: object;
+  method: "POST" | "PATCH" | "PUT" | "DELETE";
+  body?: object;
   etag?: string;
 }, signal?: AbortSignal): Promise<{
   payload: T;
@@ -18,7 +18,7 @@ export async function agentRequest<T>(path: string, options?: {
 }> {
   const response = await fetch(path, {
     method: options?.method ?? "GET", cache: "no-store", credentials: "same-origin", signal,
-    ...(options ? { headers: { "Content-Type": "application/json", "X-Prime-Haven-CSRF": "1", ...(options.etag ? { "X-Resource-Version": options.etag } : {}) }, body: JSON.stringify(options.body) } : {}),
+    ...(options ? { headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), "X-Prime-Haven-CSRF": "1", ...(options.etag ? { "X-Resource-Version": options.etag } : {}) }, ...(options.body ? { body: JSON.stringify(options.body) } : {}) } : {}),
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
@@ -32,6 +32,11 @@ export async function agentRequest<T>(path: string, options?: {
               : response.status >= 500 ? "The property service is unavailable. Please try again shortly."
                 : payload?.error?.message ?? "The request could not be completed.";
     throw new AgentRequestError(message, response.status, payload?.error?.fields ?? [], typeof payload?.error?.code === "string" ? payload.error.code : undefined, typeof payload?.error?.requestId === "string" ? payload.error.requestId : undefined);
+  }
+  if (options?.method === "DELETE") {
+    if (response.status !== 204)
+      throw new AgentRequestError("Deletion was not confirmed. Reload before trying again.");
+    return { payload: undefined as T, etag: null };
   }
   if (!payload || typeof payload !== "object" || !("data" in payload))
     throw new AgentRequestError("The service returned an invalid response. Reload before repeating the action.");
