@@ -9,7 +9,7 @@ import { ArchLoader } from "./arch-loader";
 import { ArchMark } from "./site";
 
 type Dashboard = {
-  countsByStatus: Record<PropertyStatus, number>;
+  countsByStatus: Record<Exclude<PropertyStatus, "ARCHIVED">, number>;
   rejectedCount: number;
   latestInquiries: {
     id: string;
@@ -75,7 +75,7 @@ export function AgentOverview({ name }: {
         {error}
       </p>
     </section> : <div className="admin-metrics agent-metrics" aria-busy={!data}>
-      {[...Object.entries(statuses), ["REJECTED", "Rejected"]].map(([status, label]) => <Link
+      {[...Object.entries(statuses).filter(([status]) => status !== "ARCHIVED"), ["REJECTED", "Rejected"]].map(([status, label]) => <Link
       className="admin-metric agent-metric"
       key={status}
       href={`/agent/properties?${status === "REJECTED" ? "status=DRAFT&rejectedOnly=true" : `status=${status}`}`}
@@ -84,7 +84,7 @@ export function AgentOverview({ name }: {
           {label}
         </h3>
         <strong>
-          {data ? (status === "REJECTED" ? data.rejectedCount : data.countsByStatus[status as PropertyStatus]).toLocaleString("en-NG") : <ArchLoader label={`Loading ${label.toLowerCase()} count`} />}
+          {data ? (status === "REJECTED" ? data.rejectedCount : data.countsByStatus[status as Exclude<PropertyStatus, "ARCHIVED">]).toLocaleString("en-NG") : <ArchLoader label={`Loading ${label.toLowerCase()} count`} />}
         </strong>
         <p>
           {status === "REJECTED" ? "Drafts returned with feedback" : "View listings"} <span aria-hidden="true">↗</span>
