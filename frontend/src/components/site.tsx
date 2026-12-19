@@ -70,7 +70,7 @@ export function SiteHeader({ featured = false, active = "" }: {
       {propertyLink}<Link href="/favourites" aria-current={active === "favourites" ? "page" : undefined}>Favourites</Link><Link href="/about" aria-current={active === "about" ? "page" : undefined}>About us</Link><Link href="/contact" aria-current={active === "contact" ? "page" : undefined}>Contact</Link>
     </nav>
     <Link className="header-cta" href="/properties">Begin your search <svg className="header-arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 15 15 4M6 4h9v9" /></svg></Link>
-    <details className="mobile-site-menu"><summary>Menu</summary><nav aria-label="Mobile navigation">{propertyLink}<Link href="/favourites" aria-current={active === "favourites" ? "page" : undefined}>Favourites</Link>{featured && <Link href="/#featured">Featured</Link>}<Link href="/about" aria-current={active === "about" ? "page" : undefined}>About us</Link><Link href="/contact" aria-current={active === "contact" ? "page" : undefined}>Contact</Link><Link href="/properties">Begin your search ↗</Link></nav></details>
+    <details className="mobile-site-menu"><summary aria-label="Open mobile menu"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M4 7h16M4 12h16M4 17h16" /></svg></summary><nav aria-label="Mobile navigation">{propertyLink}<Link href="/favourites" aria-current={active === "favourites" ? "page" : undefined}>Favourites</Link>{featured && <Link href="/#featured">Featured</Link>}<Link href="/about" aria-current={active === "about" ? "page" : undefined}>About us</Link><Link href="/contact" aria-current={active === "contact" ? "page" : undefined}>Contact</Link><Link href="/properties">Begin your search ↗</Link></nav></details>
   </header>;
 }
 

@@ -33,7 +33,11 @@ function AgentNavigation({ pathname, close }: {
       key={item.label}
       href={item.href}
       aria-current={(item.href === "/agent" || item.href.endsWith("new") ? pathname === item.href : pathname.startsWith(item.href) && !pathname.endsWith("/new")) ? "page" : undefined}
-      onClick={close}
+      onClick={() => {
+        close?.();
+        if (item.href === "/agent/properties/new" && pathname === item.href)
+          window.dispatchEvent(new Event("agent-new-property"));
+      }}
     ><span aria-hidden="true">0{index + 1}</span>{item.label}</Link>
     : <span key={item.label} className="admin-nav-future" aria-disabled="true"><span aria-hidden="true">0{index + 1}</span>{item.label}<small>Later</small></span>)}
     <Link className="admin-public-link" href="/" onClick={close}>View public website <span aria-hidden="true">↗</span></Link></nav>;
@@ -118,9 +122,11 @@ export function AgentShell({ name, photoUrl, children }: {
           if (href) {
             const destination = new URL(href, window.location.href);
             dirty.current = false;
-            if (destination.origin === window.location.origin)
+            if (destination.origin === window.location.origin) {
+              if (destination.pathname === "/agent/properties/new" && window.location.pathname === destination.pathname)
+                window.dispatchEvent(new Event("agent-new-property"));
               router.push(destination.pathname + destination.search + destination.hash);
-            else
+            } else
               window.location.assign(destination.href);
           }
         } else if (signOut instanceof HTMLElement) {
@@ -150,7 +156,7 @@ export function AgentShell({ name, photoUrl, children }: {
       aria-expanded={open}
       aria-controls="agent-mobile-drawer"
       onClick={() => setOpen(true)}
-    ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M4 7h16M4 12h16M4 17h16" /></svg><span>Menu</span></button></header>
+    ><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M4 7h16M4 12h16M4 17h16" /></svg></button></header>
       <main id="agent-content" className="admin-content" tabIndex={-1}>{children}</main><footer className="admin-footer">Prime Haven Properties <span>·</span> Concept project: listings are fictional</footer></div>
   </div></UnsavedContext>;
 }

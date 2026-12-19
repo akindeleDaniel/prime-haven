@@ -217,8 +217,8 @@ button.admin-text-link:disabled { color: #77736d; cursor: not-allowed; }
   .admin-workspace { grid-template-columns: minmax(0, 1fr); }
   .admin-sidebar { display: none; }
   .admin-brand { padding: 0; } .admin-brand svg { width: 28px; height: 33px; }
-  .admin-menu-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; align-self: center; min-height: 44px; background: transparent; color: var(--pearl); border: 1px solid #675a56; padding: 8px 12px; font-size: 11px; }
-  .admin-menu-button svg { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+  .admin-menu-button { display: inline-flex; align-items: center; justify-content: center; align-self: center; width: 44px; height: 44px; min-width: 44px; padding: 0; background: transparent; color: var(--pearl); border: 0; cursor: pointer; }
+  .admin-menu-button svg { width: 24px; height: 24px; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
   .admin-topbar { position: sticky; top: 0; z-index: 10; padding: 10px 18px; min-height: 64px; gap: 14px; background: var(--obsidian); color: var(--pearl); }
   .admin-header-identity { margin-right: auto; }
   .admin-header-brand { display: block; }

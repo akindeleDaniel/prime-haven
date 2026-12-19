@@ -83,6 +83,17 @@ function paint(canvas: HTMLCanvasElement, image: ImageBitmap, frame: Frame, rota
   }
 }
 
+function paintOriginalPreview(canvas: HTMLCanvasElement, image: ImageBitmap) {
+  const context = canvas.getContext("2d");
+  if (!context)
+    throw new Error("This image could not be previewed. Try another image.");
+  const scale = Math.min(canvas.width / image.width, canvas.height / image.height);
+  const width = image.width * scale;
+  const height = image.height * scale;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+}
+
 export function ImageEditor({ file, mode, onSave, onCancel, onSkip, position }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -102,7 +113,7 @@ export function ImageEditor({ file, mode, onSave, onCancel, onSkip, position }: 
   const [y, setY] = useState(0);
   const [widthPercent, setWidthPercent] = useState(90);
   const [heightPercent, setHeightPercent] = useState(88);
-  const [keepOriginal, setKeepOriginal] = useState(false);
+  const [keepOriginal, setKeepOriginal] = useState(mode === "property");
   const frame = useMemo(() => cropFrame(mode, widthPercent, heightPercent), [mode, widthPercent, heightPercent]);
   useEffect(() => {
     const element = dialog.current;
@@ -131,7 +142,10 @@ export function ImageEditor({ file, mode, onSave, onCancel, onSkip, position }: 
     if (!ready || !image.current || !canvas.current)
       return;
     try {
-      paint(canvas.current, image.current, frame, rotation, zoom, x, y);
+      if (mode === "property" && keepOriginal)
+        paintOriginalPreview(canvas.current, image.current);
+      else
+        paint(canvas.current, image.current, frame, rotation, zoom, x, y);
       if (mode === "profile" && preview.current) {
         const previewCanvas = preview.current;
         const ctx = previewCanvas.getContext("2d");
@@ -163,8 +177,8 @@ export function ImageEditor({ file, mode, onSave, onCancel, onSkip, position }: 
       setReady(false);
       setError("This image could not be previewed. Try another image or skip it. Your other changes are still here.");
     }
-  }, [ready, mode, frame, rotation, zoom, x, y]);
-  function reset() { setRotation(0); setZoom(1); setX(0); setY(0); setWidthPercent(90); setHeightPercent(88); setKeepOriginal(false); }
+  }, [ready, mode, keepOriginal, frame, rotation, zoom, x, y]);
+  function reset() { setRotation(0); setZoom(1); setX(0); setY(0); setWidthPercent(90); setHeightPercent(88); setKeepOriginal(mode === "property"); }
   function drag(event: PointerEvent<HTMLCanvasElement>) {
     const previous = pointer.current;
     if (keepOriginal || !previous || previous.id !== event.pointerId)
@@ -231,6 +245,7 @@ export function ImageEditor({ file, mode, onSave, onCancel, onSkip, position }: 
     event.preventDefault(); if (!saving)
       onCancel();
   }}>
+    <div className="image-editor-body">
     <div className="image-editor-heading">
       <div>
         <p className="admin-eyebrow">IMAGE PREPARATION{position ? ` · ${position}` : ""}
@@ -246,7 +261,7 @@ export function ImageEditor({ file, mode, onSave, onCancel, onSkip, position }: 
     </div>
     <div className="image-editor-layout">
       <div className="image-editor-workspace">
-        <canvas ref={canvas} width={PREVIEW_WIDTH} height={PREVIEW_HEIGHT} className="image-editor-canvas" role="img" tabIndex={keepOriginal ? -1 : 0} aria-label="Image crop preview. Drag to reposition, or focus and use arrow keys." onKeyDown={event => {
+        <canvas ref={canvas} width={PREVIEW_WIDTH} height={PREVIEW_HEIGHT} className="image-editor-canvas" role="img" tabIndex={keepOriginal ? -1 : 0} aria-label={keepOriginal ? "Full image preview with original framing." : "Image crop preview. Drag to reposition, or focus and use arrow keys."} onKeyDown={event => {
       if (keepOriginal)
         return; if (event.key === "ArrowLeft")
         setX(value => value - 10);
@@ -297,6 +312,7 @@ export function ImageEditor({ file, mode, onSave, onCancel, onSkip, position }: 
     {error && <p className="admin-alert error" role="alert">
       {error}
     </p>}
+    </div>
     <div className="image-editor-actions">
       <button className="admin-button secondary" type="button" disabled={saving} onClick={onCancel}>Cancel</button>
       {error && onSkip && <button className="admin-button secondary" type="button" disabled={saving} onClick={onSkip}>Skip this image</button>}

@@ -5,6 +5,7 @@
 .image-editor-heading p:last-child { color: #625b54; font-size: 12px; line-height: 1.6; margin: 0; }
 .image-editor-close { width: 40px; height: 40px; flex: 0 0 40px; border: 0; background: transparent; font-size: 25px; cursor: pointer; }
 .image-editor-layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(240px, .8fr); gap: 22px; margin-top: 16px; align-items: start; }
+.image-editor-body { min-width: 0; }
 .image-editor-workspace { display: flex; justify-content: center; min-width: 0; }
 .image-editor-canvas { display: block; width: min(100%, calc(51dvh * 4 / 3)); aspect-ratio: 4 / 3; height: auto; background: #d5d0c9; cursor: grab; touch-action: none; }
 .image-editor-canvas:active { cursor: grabbing; }
@@ -18,5 +19,23 @@
 .image-editor-rotate { display: flex; flex-wrap: wrap; gap: 8px; }
 .image-editor-controls fieldset:disabled { opacity: .5; }
 .image-editor-actions { display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 14px; }
-@media (max-width: 730px) { .image-editor-layout { grid-template-columns: 1fr; gap: 16px; } .image-editor-dialog { max-height: calc(100dvh - 12px); } .image-editor-canvas { width: min(100%, calc(43dvh * 4 / 3)); } }
+@media (max-width: 730px) {
+  .image-editor-dialog { width: calc(100vw - 12px); height: calc(100dvh - 12px); max-height: none; padding: 12px 12px 0; overflow: hidden; }
+  .image-editor-dialog[open] { display: flex; flex-direction: column; }
+  .image-editor-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+  .image-editor-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .image-editor-heading { gap: 8px; }
+  .image-editor-heading h2 { overflow-wrap: anywhere; }
+  .image-editor-close { width: 44px; height: 44px; flex-basis: 44px; }
+  .image-editor-canvas { width: min(100%, calc(43dvh * 4 / 3)); max-width: 100%; }
+  .image-editor-controls { min-width: 0; padding-bottom: 12px; }
+  .image-editor-controls .agent-check { min-height: 44px; align-items: center; }
+  .image-editor-controls .agent-check input { width: 20px; height: 20px; margin: 0; }
+  .image-editor-rotate { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .image-editor-rotate .admin-button, .image-editor-controls > .admin-button { min-height: 44px; min-width: 0; white-space: normal; }
+  .image-editor-controls label input[type=range] { height: 44px; margin: 0; min-width: 0; }
+  .image-editor-actions { position: sticky; bottom: 0; flex: 0 0 auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0 -12px; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); background: var(--pearl); }
+  .image-editor-actions .admin-button { min-width: 0; min-height: 44px; white-space: normal; justify-content: center; text-align: center; }
+  .image-editor-actions .admin-button:nth-child(2):not(:last-child) { grid-column: 1 / -1; grid-row: 2; }
+}
 @media (prefers-reduced-motion: no-preference) { .image-editor-dialog[open] { animation: image-editor-enter .18s ease-out; } @keyframes image-editor-enter { from { opacity: .6; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } } }

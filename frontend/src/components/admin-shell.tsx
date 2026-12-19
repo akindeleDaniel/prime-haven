@@ -125,7 +125,6 @@ export function AdminShell({ name, children }: {
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
             <path d="M4 7h16M4 12h16M4 17h16" />
           </svg>
-          <span>Menu</span>
         </button>
       </header>
       <main id="admin-content" tabIndex={-1} className="admin-content">

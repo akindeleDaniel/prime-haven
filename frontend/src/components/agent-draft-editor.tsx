@@ -13,9 +13,10 @@ import { draftActionReady, fromGallery, galleryErrors, galleryInput, readiness, 
 import { useConfirmation } from "./portal-feedback";
 import { notifyError, notifySuccess } from "@/lib/action-notifications";
 
-export function AgentDraftEditor({ id, duplicated = false }: {
+export function AgentDraftEditor({ id, duplicated = false, submitted = false }: {
   id?: string;
   duplicated?: boolean;
+  submitted?: boolean;
 }) {
   const [property, setProperty] = useState<PrivateProperty | null>(null);
   const [error, setError] = useState("");
@@ -35,6 +36,13 @@ export function AgentDraftEditor({ id, duplicated = false }: {
     });
     return () => controller.abort();
   }, [id, revision]);
+  useEffect(() => {
+    if (id)
+      return;
+    const resetNewDraft = () => { setProperty(null); setError(""); setRevision(value => value + 1); };
+    window.addEventListener("agent-new-property", resetNewDraft);
+    return () => window.removeEventListener("agent-new-property", resetNewDraft);
+  }, [id]);
   function reload() { setProperty(null); setError(""); setRevision(value => value + 1); }
   if (id && error)
     return <section className="admin-card admin-state" role="alert">
@@ -52,6 +60,8 @@ export function AgentDraftEditor({ id, duplicated = false }: {
       <ArchLoader label="Loading property draft" />
       <p>Loading your property…</p>
     </div>;
+  if (property?.status === "PENDING_REVIEW" && submitted)
+    return <SubmittedConfirmation record={property} />;
   if (property && !["DRAFT", "PUBLISHED", "UNDER_OFFER"].includes(property.status))
     return <section className="admin-card">
       <p className="admin-eyebrow">
@@ -69,6 +79,19 @@ export function AgentDraftEditor({ id, duplicated = false }: {
       </div>
     </section>;
   return <DraftForm key={`${id ?? "new"}-${revision}`} property={property} duplicated={duplicated} reload={reload} />;
+}
+
+function SubmittedConfirmation({ record }: { record: PrivateProperty }) {
+  return <section className="admin-card agent-submitted-confirmation" role="status">
+    <p className="admin-eyebrow">{record.reference} · PENDING REVIEW</p>
+    <h1>Submitted for review</h1>
+    <p>Your listing is now Pending Review. An administrator must approve it before publication. Editing is locked while it awaits review.</p>
+    <div className="agent-row-actions">
+      <Link className="admin-button" href="/agent">View updated overview</Link>
+      <Link className="admin-button secondary" href="/agent/properties?status=PENDING_REVIEW">Pending review listings</Link>
+      <Link className="admin-button secondary" href={`/agent/properties/${record.id}/preview`}>Private preview</Link>
+    </div>
+  </section>;
 }
 
 function DraftForm({ property, duplicated, reload }: {
@@ -182,7 +205,6 @@ function DraftForm({ property, duplicated, reload }: {
           data: PrivateProperty;
         }>("/api/v1/agent/properties", { method: "POST", body: {} });
         const next = acceptRecord(payload.data, etag);
-        window.history.replaceState(null, "", `/agent/properties/${next.id}`);
         return next.id;
       } catch (caught) {
         setError("The private draft could not be confirmed. Check My properties before creating another draft; your entries remain here.");
@@ -240,6 +262,7 @@ function DraftForm({ property, duplicated, reload }: {
         setSubmitted(true);
         notifySuccess("The property is pending administrator review.", "Submitted for review");
         window.dispatchEvent(new Event("agent-properties-changed"));
+        router.replace(`/agent/properties/${id}?submitted=1`);
         return;
       }
       const { payload, etag: nextEtag } = await agentRequest<{
@@ -263,6 +286,8 @@ function DraftForm({ property, duplicated, reload }: {
       window.dispatchEvent(new Event("agent-properties-changed"));
       if (mode === "preview")
         router.push(`/agent/properties/${id}/preview`);
+      else if (!property)
+        router.replace(`/agent/properties/${id}`);
     } catch (caught) {
       showError(caught);
     } finally {
@@ -275,18 +300,8 @@ function DraftForm({ property, duplicated, reload }: {
   const amenities = [...(options ?? []), ...(property?.amenities ?? []).filter(item => !options?.some(option => option.id === item.id))];
   const fieldProps = { values, errors, update };
   const checklist = readiness(values, gallery);
-  if (submitted)
-    return <section className="admin-card" role="status">
-      <p className="admin-eyebrow">
-        {record?.reference} · PENDING REVIEW</p>
-      <h1>Submitted for review</h1>
-      <p>Your listing is now Pending Review. An administrator must approve it before publication. Editing is locked while it awaits review.</p>
-      <div className="agent-row-actions">
-        <Link className="admin-button" href="/agent">View updated overview</Link>
-        <Link className="admin-button secondary" href="/agent/properties?status=PENDING_REVIEW">Pending review listings</Link>
-        <Link className="admin-button secondary" href={`/agent/properties/${record?.id}/preview`}>Private preview</Link>
-      </div>
-    </section>;
+  if (submitted && record)
+    return <SubmittedConfirmation record={record} />;
   return <>
     <Link className="admin-back-link" href="/agent/properties">← My properties</Link>
     <div className="admin-page-heading">

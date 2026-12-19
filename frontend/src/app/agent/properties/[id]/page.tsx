@@ -15,5 +15,6 @@ export default async function EditPropertyPage({ params, searchParams }: {
   const { id } = await params;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
     notFound();
-  return <AgentDraftEditor key={id} id={id} duplicated={(await searchParams).duplicated === "1"} />;
+  const query = await searchParams;
+  return <AgentDraftEditor key={id} id={id} duplicated={query.duplicated === "1"} submitted={query.submitted === "1"} />;
 }

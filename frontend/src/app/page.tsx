@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import Image from "next/image";
+import Link from "next/link";
 import { fetchDiscovery } from "@/lib/server/discovery";
 import { ArchMark, LoadingState, PropertyGrid, PropertySearch, SiteFooter, SiteHeader, StatePanel } from "@/components/site";
 
@@ -83,7 +84,7 @@ async function listings(params: URLSearchParams): Promise<Result> {
 async function HomeContent({ searchParams }: HomeProps) {
   await connection();
   const search = await searchParams;
-  const query = new URLSearchParams({ page: "1", pageSize: "12" });
+  const query = new URLSearchParams({ page: "1", pageSize: "3" });
   const scalarFilters = ["purpose", "propertyType", "location", "maxPriceNaira"] as const;
   for (const key of scalarFilters) {
     const value = search[key];
@@ -91,10 +92,10 @@ async function HomeContent({ searchParams }: HomeProps) {
       query.set(key, value.trim());
   }
   const hasSearch = scalarFilters.some(key => typeof search[key] === "string" && !!search[key]);
-  const featuredParams = new URLSearchParams({ page: "1", pageSize: "12", featuredOnly: "true" });
+  const featuredParams = new URLSearchParams({ page: "1", pageSize: "3", featuredOnly: "true" });
   const [recent, featured, count] = await Promise.all([listings(query), listings(featuredParams), featuredCount()]);
-  const recentHomes = recent.data.slice(0, 8);
-  const featuredHomes = featured.data.slice(0, count);
+  const featuredHomes = featured.data.slice(0, Math.min(count, 3));
+  const recentHomes = recent.data.slice(0, 3 - featuredHomes.length);
   return <>
     <SiteHeader featured={featuredHomes.length > 0} />
     <main>
@@ -143,9 +144,10 @@ async function HomeContent({ searchParams }: HomeProps) {
           </span>
         </div>
         <PropertyGrid properties={featuredHomes} variant="featured" />
+        {!recentHomes.length && <Link className="text-link" href="/properties">View all properties <span aria-hidden="true">↗</span></Link>}
       </section>}
 
-      <section className="section recent-section" aria-labelledby="recent-title">
+      {(recentHomes.length > 0 || !featuredHomes.length) && <section className="section recent-section" aria-labelledby="recent-title">
         <div className="section-heading">
           <div>
             <p className="eyebrow">New to the collection</p>
@@ -155,7 +157,8 @@ async function HomeContent({ searchParams }: HomeProps) {
           <span className="section-note">The latest reviewed homes</span>
         </div>
         {recentHomes.length ? <PropertyGrid properties={recentHomes} /> : <StatePanel kind={recent.status === "error" ? "unavailable" : hasSearch ? "empty-search" : "empty"} />}
-      </section>
+        <Link className="text-link" href="/properties">View all properties <span aria-hidden="true">↗</span></Link>
+      </section>}
 
       <section className="editorial" aria-labelledby="editorial-title">
         <div className="editorial-photo-wrap">
