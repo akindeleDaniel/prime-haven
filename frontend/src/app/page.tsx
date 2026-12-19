@@ -84,7 +84,7 @@ async function listings(params: URLSearchParams): Promise<Result> {
 async function HomeContent({ searchParams }: HomeProps) {
   await connection();
   const search = await searchParams;
-  const query = new URLSearchParams({ page: "1", pageSize: "3" });
+  const query = new URLSearchParams({ page: "1", pageSize: "12" });
   const scalarFilters = ["purpose", "propertyType", "location", "maxPriceNaira"] as const;
   for (const key of scalarFilters) {
     const value = search[key];
@@ -92,7 +92,7 @@ async function HomeContent({ searchParams }: HomeProps) {
       query.set(key, value.trim());
   }
   const hasSearch = scalarFilters.some(key => typeof search[key] === "string" && !!search[key]);
-  const featuredParams = new URLSearchParams({ page: "1", pageSize: "3", featuredOnly: "true" });
+  const featuredParams = new URLSearchParams({ page: "1", pageSize: "12", featuredOnly: "true" });
   const [recent, featured, count] = await Promise.all([listings(query), listings(featuredParams), featuredCount()]);
   const featuredHomes = featured.data.slice(0, Math.min(count, 3));
   const recentHomes = recent.data.slice(0, 3 - featuredHomes.length);
