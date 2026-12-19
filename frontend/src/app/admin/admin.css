@@ -28,7 +28,10 @@
 .admin-drawer-user .admin-user-name small { color: #c1b8b4; }
 .admin-drawer-user .admin-avatar { width: 38px; height: 38px; }
 .admin-drawer { padding: 0; border: 0; margin: 0; width: min(320px, 88vw); max-width: none; height: 100dvh; max-height: 100dvh; background: var(--obsidian); color: var(--pearl); overflow-y: auto; touch-action: pan-y; }
-.admin-drawer[open] { animation: admin-drawer-enter .22s ease-out both; }
+.admin-drawer[open] { animation: admin-drawer-enter var(--motion-base) var(--motion-ease) both; }
+.admin-drawer[open] .admin-nav > a { animation: staff-copy-enter var(--motion-base) var(--motion-ease) both; }
+.admin-drawer[open] .admin-nav > a:nth-of-type(2) { animation-delay: var(--motion-stagger); }
+.admin-drawer[open] .admin-nav > a:nth-of-type(n + 3) { animation-delay: calc(2 * var(--motion-stagger)); }
 .admin-drawer.is-dragging { animation: none; }
 .admin-drawer::backdrop { background: rgba(0, 0, 0, .5); }
 .admin-drawer-inner { min-height: 100%; display: flex; flex-direction: column; padding: 22px 16px; }
@@ -69,7 +72,8 @@
 .admin-content h3 { font-size: 13px; margin: 0 0 12px; }
 .admin-section-heading { display: flex; gap: 15px; justify-content: space-between; align-items: center; margin-bottom: 17px; }
 .admin-section-heading h2 { margin: 0; }
-.admin-button { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 42px; padding: 11px 16px; border: 1px solid var(--crimson); background: var(--crimson); color: white; font-size: 11px; font-weight: 600; line-height: 1.5; cursor: pointer; transition: background .2s, border-color .2s; }
+.admin-button { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 42px; padding: 11px 16px; border: 1px solid var(--crimson); background: var(--crimson); color: white; font-size: 11px; font-weight: 600; line-height: 1.5; cursor: pointer; transition: background var(--motion-fast), border-color var(--motion-fast), transform var(--motion-fast); }
+.admin-button:active:not(:disabled) { transform: translateY(1px); }
 .admin-button:hover:not(:disabled) { background: #8b1028; border-color: #8b1028; }
 .admin-button.secondary { background: transparent; border-color: #b8b2a9; color: var(--obsidian); }
 .admin-button.secondary:hover:not(:disabled) { background: #e9e6df; border-color: #7c736a; }
@@ -78,6 +82,9 @@
 .admin-button:disabled { opacity: .5; cursor: not-allowed; }
 .admin-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; margin-bottom: 24px; }
 .admin-metric { border: 1px solid var(--line); border-top: 2px solid #9f6170; background: #f9f8f4; padding: 20px; }
+.admin-metrics > .admin-metric { animation: rise-in var(--motion-reveal) var(--motion-ease) both; }
+.admin-metrics > .admin-metric:nth-child(2) { animation-delay: var(--motion-stagger); }
+.admin-metrics > .admin-metric:nth-child(n + 3) { animation-delay: calc(2 * var(--motion-stagger)); }
 .admin-metric h3 { font-weight: 500; color: #625b54; font-size: 11px; }
 .admin-metric strong { display: block; font-size: 29px; font-weight: 500; color: var(--obsidian); overflow-wrap: anywhere; }
 .admin-metric p { font-size: 10px; color: #70675e; margin: 12px 0 0; line-height: 1.6; }
@@ -263,7 +270,7 @@ button.admin-text-link:disabled { color: #77736d; cursor: not-allowed; }
   .admin-footer { padding: 17px 20px; }
 }
 @media (max-width: 390px) { .admin-topbar { padding: 9px 12px; gap: 10px; } .admin-header-brand .admin-brand { gap: 6px; } .admin-header-brand .admin-brand svg { width: 24px; height: 28px; } .admin-header-brand .admin-brand > span { font-size: 8px; } .admin-topbar .admin-menu-button { padding: 8px 10px; } }
-@media (prefers-reduced-motion: reduce) { .admin-content, .admin-drawer[open], .admin-loader-arch { animation: none; } .admin-loader-arch { opacity: .8; } .admin-nav > a, .admin-button, .admin-sidebar-bottom .staff-sign-out, .admin-create-panel, .admin-metric-link { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .admin-content, .admin-drawer[open], .admin-drawer[open] .admin-nav > a, .admin-metrics > .admin-metric, .admin-loader-arch { animation: none; } .admin-loader-arch { opacity: .8; } .admin-nav > a, .admin-button, .admin-sidebar-bottom .staff-sign-out, .admin-create-panel, .admin-metric-link { transition: none; } }
 .portal-confirm { position: fixed; inset: 0; margin: auto; border: 1px solid var(--line); background: var(--pearl); color: var(--obsidian); padding: 0; width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; box-shadow: 0 20px 70px rgba(22, 22, 22, .25); }
 .portal-confirm[open] { animation: portal-confirm-enter .2s ease-out both; }
 @keyframes portal-confirm-enter { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }

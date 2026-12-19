@@ -9,6 +9,11 @@
   --font-sans: var(--font-body), Arial, sans-serif;
   --font-serif: var(--font-display), Georgia, serif;
   --space-page: clamp(1.25rem, 6.2vw, 7.25rem);
+  --motion-fast: 160ms;
+  --motion-base: 220ms;
+  --motion-reveal: 440ms;
+  --motion-stagger: 65ms;
+  --motion-ease: cubic-bezier(.2, .7, .2, 1);
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%23161616' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   color-scheme: light;
 }
@@ -85,7 +90,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .section-heading { display: flex; justify-content: space-between; align-items: end; gap: 2rem; margin-bottom: 34px; }.section-heading .eyebrow { margin-bottom: 9px; }.section-heading h2 { font: 400 clamp(2.8rem, 5.3vw, 5.2rem)/.9 var(--font-serif); letter-spacing: -.05em; margin: 0; }.section-heading h2 em { color: var(--crimson); font-weight: 400; }
 .section-count, .section-note { color: #5f5d58; font-size: 9px; letter-spacing: .1em; padding-bottom: 5px; }.section-count i { color: var(--crimson); font-style: normal; padding: 0 4px; }
 .property-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1rem, 2.4vw, 2rem); }.featured-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 34px; }
-.property-card { min-width: 0; animation: rise-in .55s both; }.property-card:nth-child(2) { animation-delay: .07s; }.property-card:nth-child(3) { animation-delay: .14s; }.property-card:nth-child(4) { animation-delay: .2s; }.card-offset { margin-top: 28px; }
+.property-card { min-width: 0; animation: rise-in var(--motion-reveal) var(--motion-ease) both; }
+.property-card:nth-child(3n + 2) { animation-delay: var(--motion-stagger); }
+.property-card:nth-child(3n) { animation-delay: calc(2 * var(--motion-stagger)); }
+.card-offset { margin-top: 28px; }
 .card-image-wrap { position: relative; overflow: hidden; background: #d3d0c8; aspect-ratio: 1.24; }.card-image-wrap::after { content: ""; position: absolute; inset: 55% 0 0; background: linear-gradient(transparent, rgba(0,0,0,.24)); pointer-events: none; }.card-image { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .65s cubic-bezier(.2,.65,.25,1); }.property-card:hover .card-image { transform: scale(1.04); }
 .card-kind, .card-featured { position: absolute; z-index: 1; left: 12px; top: 12px; color: white; padding: 8px 10px; background: rgba(22,22,22,.86); text-transform: uppercase; letter-spacing: .08em; font-size: 10px; }.card-featured { left: auto; right: 12px; background: var(--crimson); }
 .favourite-button { z-index: 2; position: absolute; right: 12px; bottom: 12px; width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--pearl); cursor: pointer; transition: background .2s ease, transform .2s ease; }.favourite-button:hover { transform: scale(1.07); }.favourite-button svg { width: 17px; height: 17px; fill: transparent; stroke: var(--obsidian); stroke-width: 1.5; transition: fill .18s ease, stroke .18s ease; }.favourite-button.is-saved svg { fill: var(--crimson); stroke: var(--crimson); }
@@ -106,8 +114,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @keyframes pulse { from { opacity: .3; transform: scale(.8); } to { opacity: 1; transform: scale(1); } }
 @keyframes watermark-drift { from { translate: 0 0; } to { translate: 0 -12px; } }
 @supports (animation-timeline: view()) {
-  .property-card, .assurance-heading, .assurance-detail { animation: rise-in linear both; animation-timeline: view(); animation-range: entry 0% entry 32%; }
+  .section-heading, .assurance-heading, .assurance-detail, .editorial-copy { animation: rise-in linear both; animation-timeline: view(); animation-range: entry 0% entry 30%; }
 }
+
+.mobile-site-menu[open] nav { animation: rise-in var(--motion-base) var(--motion-ease) both; }
+.mobile-site-menu > summary svg { transition: transform var(--motion-base) var(--motion-ease); }
+.mobile-site-menu[open] > summary svg { transform: rotate(90deg); }
+.hero-cta, .header-cta, .search-submit, .filter-apply, .staff-submit { transition-duration: var(--motion-fast); }
+:is(.hero-cta, .header-cta, .search-submit, .filter-apply, .staff-submit):active { transform: translateY(1px); }
 
 @media (min-width: 1500px) { :root { --space-page: max(7.25rem, calc((100vw - 1440px) / 2)); } }
 @media (max-width: 1050px) {

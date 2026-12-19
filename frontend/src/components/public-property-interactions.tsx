@@ -55,7 +55,7 @@ export function PublicGallery({ images, title }: {
       }
       touchStart.current = null;
     }}>
-      <picture>
+      <picture key={current.id} className="detail-gallery-image">
         <source srcSet={cloudinarySrcSet(current.url, [480, 960, 1440, 2400])} sizes="(max-width: 900px) 100vw, 70vw" />
         <Image
         src={cloudinaryDelivery(current.url, 1440)}
@@ -104,7 +104,7 @@ export function PublicGallery({ images, title }: {
           aria-label="Previous image"
         >‹</button>
         <figure>
-          <picture>
+          <picture key={current.id} className="detail-gallery-image">
             <source srcSet={cloudinarySrcSet(current.url, [480, 960, 1440, 2400])} sizes="100vw" />
             <Image
           src={cloudinaryDelivery(current.url, 1440)}

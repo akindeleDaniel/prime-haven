@@ -89,7 +89,7 @@ export function MobilePortalDrawer({ id, label, open, onClose, children }: {
 
     closing.current = close;
     dialog.classList.add("is-dragging");
-    dialog.style.transition = reducedMotion ? "none" : "transform 220ms cubic-bezier(.2,.7,.2,1)";
+    dialog.style.transition = reducedMotion ? "none" : "transform var(--motion-base) var(--motion-ease)";
     dialog.style.transform = close ? "translateX(-100%)" : "translateX(0)";
     if (settleTimer.current)
       clearTimeout(settleTimer.current);
@@ -99,7 +99,7 @@ export function MobilePortalDrawer({ id, label, open, onClose, children }: {
         onClose();
       else
         dialog.style.transition = "";
-    }, reducedMotion ? 0 : 220);
+    }, reducedMotion ? 0 : Number.parseFloat(getComputedStyle(dialog).getPropertyValue("--motion-base")) || 220);
   }
 
   function pointerDown(event: PointerEvent<HTMLDialogElement>) {
