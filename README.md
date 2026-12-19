@@ -185,4 +185,27 @@ The application is deployed as a fictional portfolio demonstration. Final produc
 
 Full-stack developer focused on building secure, maintainable and scalable web applications.
 
+## Screenshots
+
+### Public Homepage
+![Prime Haven Homepage](docs/screenshots/homepage.webp)
+
+### Property Discovery
+![Property Listings](docs/screenshots/property-listings.webp)
+
+### Property Details
+![Property Details](docs/screenshots/property-details.webp)
+
+### Agent Workspace
+![Agent Dashboard](docs/screenshots/agent-dashboard.webp)
+
+### Property Management
+![Property Editor](docs/screenshots/property-editor.webp)
+
+### Administrator Portal
+![Admin Dashboard](docs/screenshots/admin-dashboard.webp)
+
+### Contact Us
+![Contact Us](docs/screenshots/contact-us.webp)
+
 [GitHub](https://github.com/akindeleDaniel)
