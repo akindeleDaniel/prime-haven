@@ -1,4 +1,5 @@
 import { contactPhoneNumber } from "./public-contact";
+import { formatPropertyLocation } from "./property-location";
 
 export type PublicImage = {
   id: string;
@@ -82,7 +83,7 @@ export function whatsappHref(phone: string | null | undefined, title: string, ur
 
 export function listingDescription(listing: Pick<PublicListing, "description" | "title" | "city" | "state">) {
   const summary = listing.description.replace(/\s+/g, " ").trim();
-  return `${(summary || `${listing.title} in ${listing.city}, ${listing.state}.`).slice(0, 155)} Concept project: listings are fictional.`;
+  return `${(summary || `${listing.title} in ${formatPropertyLocation(listing.city, listing.state)}.`).slice(0, 155)} Concept project: listings are fictional.`;
 }
 
 export function socialCoverUrl(source: string) {
