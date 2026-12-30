@@ -6,6 +6,7 @@ import { AutoFilterForm } from "./auto-filter-form";
 import { CollectionLink } from "./collection-link";
 import { OutlineIcon } from "./property-icons";
 import { propertyAttributes } from "@/lib/property-attributes";
+import { formatPropertyLocation } from "@/lib/property-location";
 
 type Property = {
   id: string;
@@ -114,7 +115,7 @@ function PropertyCard({ property, index }: {
 }) {
   const price = new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(BigInt(property.priceNaira));
   const term = property.rentPeriod === "PER_MONTH" ? " / month" : property.rentPeriod === "PER_YEAR" ? " / year" : "";
-  const location = property.city.toLowerCase() === property.state.toLowerCase() ? property.city : `${property.city}, ${property.state}`;
+  const location = formatPropertyLocation(property.neighbourhood, property.city, property.state);
   return <article className={`property-card${index % 3 === 1 ? " card-offset" : ""}`}>
     <div className="card-image-wrap">
       <Link className="card-image-link" href={`/properties/${property.slug}`} aria-label={`View ${property.title}`}>
@@ -135,7 +136,7 @@ function PropertyCard({ property, index }: {
     <div className="card-body">
       <div className="card-price">{price}<span>{term}</span></div>
       <h3><Link href={`/properties/${property.slug}`}>{property.title}</Link></h3>
-      <p className="card-location"><span aria-hidden="true">⌖</span> {property.neighbourhood}, {location}</p>
+      <p className="card-location"><span aria-hidden="true">⌖</span> {location}</p>
       <div className="card-meta"><span>{property.propertyType.toLowerCase().replaceAll("_", " ")}</span>
         {propertyAttributes(property).slice(0, 3).map(attribute => <span className="card-attribute" key={attribute.key}>
           <OutlineIcon name={attribute.key} />{attribute.value} {attribute.short}
