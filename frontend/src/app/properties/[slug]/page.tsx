@@ -10,6 +10,7 @@ import { PropertyViewCounter, PublicActions, PublicGallery } from "@/components/
 import { PropertyInquiryDialog } from "@/components/public-inquiry";
 import { amenityIconKey, OutlineIcon } from "@/components/property-icons";
 import { propertyAttributes } from "@/lib/property-attributes";
+import { formatPropertyLocation } from "@/lib/property-location";
 import { fetchDiscovery } from "@/lib/server/discovery";
 import { isPublicListing, listingDescription, listingPrice, socialCoverUrl, whatsappHref, type PublicDetail, type PublicListing } from "@/lib/public-detail";
 import "./property-detail.css";
@@ -157,7 +158,7 @@ export default async function PropertyDetailPage({ params }: Props) {
   const publicUrl = new URL(path, process.env.SITE_URL ?? "http://localhost:3000").toString();
   const whatsapp = whatsappHref(property.agent.phone, property.title, publicUrl)
     ?? whatsappHref(agencyWhatsApp, property.title, publicUrl);
-  const location = [property.neighbourhood, property.city, property.state].filter(Boolean).join(", ");
+  const location = formatPropertyLocation(property.neighbourhood, property.city, property.state);
   const publishedDate = new Date(property.publishedAt).toLocaleDateString("en-NG", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Lagos" });
   const structured = {
     "@context": "https://schema.org", "@type": "RealEstateListing", name: property.title,
