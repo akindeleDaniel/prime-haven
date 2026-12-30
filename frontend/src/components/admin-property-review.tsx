@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- Authorized staff delivery URLs bypass the public optimizer cache. */
 import Link from "next/link";
+import { formatPropertyLocation } from "@/lib/property-location";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { adminRequest, AdminRequestError, requestMessage, type AgentAccount, type Pagination } from "@/lib/admin-client";
 import { adminStatuses, propertyDate, type AdminProperty } from "@/lib/admin-properties";
@@ -208,7 +209,7 @@ export function AdminPropertyReview({ id }: {
           {content.title || "Untitled property"}
         </h1>
         <p>
-          {[content.neighbourhood, content.city, content.state].filter(Boolean).join(", ") || "Location not set"}
+          {formatPropertyLocation(content.neighbourhood, content.city, content.state) || "Location not set"}
         </p>
       </div>
       <span className={`admin-badge${property.status === "PUBLISHED" ? " positive" : property.status === "UNDER_OFFER" ? " info-badge--offer" : ""}`}>
