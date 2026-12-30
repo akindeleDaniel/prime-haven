@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { formatPropertyLocation } from "@/lib/property-location";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { agentRequest, agentError, AgentRequestError } from "@/lib/agent-client";
@@ -210,7 +211,7 @@ export function AgentInventory({ query }: {
                 {property.content.title || "Untitled property"}
               </h2>
               <p>
-                {property.content.propertyType ? propertyTypes[property.content.propertyType] : "Type not set"} <span aria-hidden="true">·</span> {[property.content.neighbourhood, property.content.city, property.content.state].filter(Boolean).join(", ") || "Location not set"}
+                {property.content.propertyType ? propertyTypes[property.content.propertyType] : "Type not set"} <span aria-hidden="true">·</span> {formatPropertyLocation(property.content.neighbourhood, property.content.city, property.content.state) || "Location not set"}
               </p>
               <p className="agent-property-price">
                 {propertyPrice(property.content)}
