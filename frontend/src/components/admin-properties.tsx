@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- Authorized staff delivery URLs bypass the public optimizer cache. */
 import Link from "next/link";
+import { formatPropertyLocation } from "@/lib/property-location";
 import { useEffect, useState } from "react";
 import { adminRequest, requestMessage, type AgentAccount } from "@/lib/admin-client";
 import { adminStatuses, propertyDate, type AdminPropertyList } from "@/lib/admin-properties";
@@ -168,7 +169,7 @@ export function AdminProperties({ query, reviewQueue = false }: {
                         {property.content.title || "Untitled property"}
                       </Link>
                       <small>
-                        {[property.content.neighbourhood, property.content.city, property.content.state].filter(Boolean).join(", ") || "Location not set"}
+                        {formatPropertyLocation(property.content.neighbourhood, property.content.city, property.content.state) || "Location not set"}
                       </small>
                     </span>
                   </div>
